@@ -23,6 +23,7 @@ import android.os.Vibrator
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import fi.pocketsk.AlarmActivity
+import fi.pocketsk.LegacyPlatform
 import fi.pocketsk.R
 import fi.pocketsk.bridge.BridgeProtocol.Alarm
 import fi.pocketsk.net.reporting
@@ -79,7 +80,14 @@ internal class PhoneAlarm(
     }
 
     init {
-        handler.post { reporting({ note("alarm: cannot make the alarm channel: $it") }) { createChannel() } }
+        handler.post {
+            reporting({ note("alarm: cannot make the alarm channel: $it") }) { createChannel() }
+            // An ongoing alarm notification outlives a process that died while it stood, and the
+            // plugin that comes back with the server tells the phone of alarms only once there
+            // are some: without this, a stale alarm would stay in the shade for the whole run. An
+            // alarm that still stands is sent again by the server and posted afresh.
+            reporting({}) { app.getSystemService(NotificationManager::class.java)?.cancel(ID) }
+        }
     }
 
     /** The plugin's list of the boat's alarms. */
@@ -228,10 +236,13 @@ internal class PhoneAlarm(
         vibrator = app.getSystemService(Vibrator::class.java)?.takeIf { it.hasVibrator() }?.also { v ->
             val effect = VibrationEffect.createWaveform(VIBRATION, 0)
             reporting({ note("alarm: cannot vibrate: $it") }) {
+                // With the alarm usage on every level: a vibration without it (the bare form below
+                // Android 13) is one battery saver may drop, and an anchor alarm in a pocket is
+                // then neither heard nor felt.
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     v.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM))
                 } else {
-                    v.vibrate(effect)
+                    LegacyPlatform.vibrate(v, effect, attributes)
                 }
             }
         }

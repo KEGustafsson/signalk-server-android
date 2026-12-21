@@ -127,7 +127,11 @@ internal object Json {
                             't' -> out.append('\t')
                             'u' -> {
                                 if (i + 4 > s.length) throw ParseException("short \\u escape")
-                                out.append(s.substring(i, i + 4).toIntOrNull(16)?.toChar() ?: throw ParseException("bad \\u escape at $i"))
+                                // Exactly four hex digits: toInt(16) alone would also take a sign,
+                                // so "\u+041" or "\u-001" would pass for an escape JSON has not got.
+                                val hex = s.substring(i, i + 4)
+                                if (!hex.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) throw ParseException("bad \\u escape at $i")
+                                out.append(hex.toInt(16).toChar())
                                 i += 4
                             }
                             else -> throw ParseException("bad escape \\$e")

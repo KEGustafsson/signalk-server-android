@@ -80,14 +80,22 @@ internal class BleScanner(
          */
         private val failures = Backoff(firstMs = 5_000, maxMs = 300_000)
 
+        // Android calls a ScanCallback on the main thread; in a busy marina that is hundreds of
+        // advertisements a second, so each is handed to "bridge-ble" at once.
         override fun onScanResult(callbackType: Int, result: ScanResult) {
-            failures.reset()
-            heard(result)
+            handler.post {
+                failures.reset()
+                heard(result)
+            }
         }
 
         override fun onBatchScanResults(results: MutableList<ScanResult>) {
-            if (results.isNotEmpty()) failures.reset()
-            for (r in results) heard(r)
+            if (results.isEmpty()) return
+            val batch = results.toList()
+            handler.post {
+                failures.reset()
+                for (r in batch) heard(r)
+            }
         }
 
         /**
@@ -237,16 +245,13 @@ internal class BleScanner(
         watching = emptyList()
     }
 
-    /** One result from either scan, to the plugin unless the other scan just passed the same packet on. */
+    /** One result from either scan, on [thread], to the plugin unless the other scan just passed the same packet on. */
     private fun heard(result: ScanResult) {
         val record = result.scanRecord ?: return
         val bytes = record.bytes ?: return
         val mac = result.device?.address ?: return
         val length = minOf(bytes.size, BridgeProtocol.MAX_ADV_BYTES)
-        // Synchronised with nothing else: the callbacks of both scans come on the stack's own thread.
-        synchronized(repeats) {
-            if (!repeats.fresh(mac, bytes.contentHashCode(), SystemClock.elapsedRealtime())) return
-        }
+        if (!repeats.fresh(mac, bytes.contentHashCode(), SystemClock.elapsedRealtime())) return
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) addressType(result.device) else null
         send(BridgeProtocol.adv(mac, result.rssi, bytes, length, result.isConnectable, type, System.currentTimeMillis()))
     }

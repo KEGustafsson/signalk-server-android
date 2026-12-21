@@ -100,7 +100,8 @@ app/                 the Android app
                      Bluetooth LE advertisements heard, to the plugin), PhoneAlarm (the
                      boat's alarms: notification, full-screen intent, alarm sound, vibration),
                      BridgePlugin (puts the plugin in place before every start);
-                     BridgeProtocol, Json, Readings, Attitude, SerialIds, DeviceList, AlarmBook,
+                     BridgeProtocol, LineQueue (the lines waiting for the plugin), Json, Readings,
+                     Attitude, SerialIds, DeviceList, AlarmBook,
                      BleRules (ScanBudget, Repeats) (pure, tested)
   fi.pocketsk.update AppUpdater (the app's own update: GitHub's latest release, the download, the
                      checks, the PackageInstaller session), UpdateReceiver (the installer's status

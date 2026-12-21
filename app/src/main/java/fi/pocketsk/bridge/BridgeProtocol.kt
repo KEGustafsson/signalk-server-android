@@ -338,6 +338,15 @@ internal object BridgeProtocol {
         return """{"t":"adv","mac":${Json.quote(mac)},"rssi":${rssi.coerceIn(-127, 20)},"data":"$bytes"$conn$at,"ts":$ts}"""
     }
 
+    /**
+     * Whether [line], one this object wrote, is a reading ([sensor], [serial], [adv]): one of a
+     * stream, which the next one makes good when it is lost, so a plugin that falls behind may be
+     * spared the oldest ([LineQueue]). Every other line is said once and must arrive.
+     */
+    fun isReading(line: String): Boolean = READINGS.any { line.startsWith(it) }
+
+    private val READINGS = listOf("""{"t":"sensor",""", """{"t":"serial",""", """{"t":"adv",""")
+
     /** The owner silenced the alarm [id] on the phone: the plugin silences it on the server as it may. */
     fun silence(id: String): String = """{"t":"silence","id":${Json.quote(id)}}"""
 
