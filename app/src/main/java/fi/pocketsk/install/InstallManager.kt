@@ -165,9 +165,29 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
         allowBad: Boolean = false,
         onPromoting: (String) -> Unit = {},
         listener: Listener,
-    ): State = synchronized(LOCK) {
-        Run(source, allowBad, onPromoting, listener).execute()
+    ): State {
+        // Waited for before the lock, not under it: the rollback that ends that run takes the
+        // lock too, and would wait for this wait. Under the lock the run only checks again.
+        val until = System.nanoTime() + OLD_RUN_WAIT_MS * 1_000_000
+        while (oldRunIn(Slots.inactive(liveSlot())) && System.nanoTime() < until) Thread.sleep(POLL_MS)
+        return synchronized(LOCK) { Run(source, allowBad, onPromoting, listener).execute() }
     }
+
+    /** The slot a starting or running server runs from; null when none runs. */
+    private fun runningFrom(state: ServerState): String? = when (state) {
+        is ServerState.Starting -> state.slot
+        is ServerState.Running -> state.slot
+        else -> null
+    }
+
+    /**
+     * Whether a server may still run from [slot]: right after a rollback `current` points at the
+     * other slot, but the old run ends only when the supervisor gets to its restart. A server
+     * stopping says no slot, and may be that old run until it has exited and been reaped, so it
+     * counts whatever its slot.
+     */
+    private fun oldRunIn(slot: String): Boolean =
+        ServerStatus.state.let { it == ServerState.Stopping || runningFrom(it) == slot }
 
     /**
      * Makes the other slot live again: the health gate's way out ([bad] true, the version left is
@@ -258,7 +278,7 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
         private fun attempt(): State {
             (source as? Source.Registry)?.version?.let { if (!allowBad && readHistory().isBad(it)) return refused(it) }
             runtime.ensureExtracted()
-            waitForOldRun()
+            checkOldRun()
             val dir = slotDir(slot)
             // Before the wipe: from here until the trial run passes, the slot is no version.
             val marker = installingMarker(slot)
@@ -308,26 +328,13 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
             }
         }
 
-        /** The slot a starting or running server runs from; null when none runs. */
-        private fun runningFrom(state: ServerState): String? = when (state) {
-            is ServerState.Starting -> state.slot
-            is ServerState.Running -> state.slot
-            else -> null
-        }
-
         /**
-         * Waits, at most [OLD_RUN_WAIT_MS], while the server still runs from the slot this install
-         * is about to wipe: right after a rollback `current` points at the other slot, but the
-         * old run ends only when the supervisor gets to its restart. A server stopping says no
-         * slot, and may be that old run until it has exited and been reaped, so it is waited for
-         * whatever its slot.
+         * Refuses to wipe a slot a server may still run from ([oldRunIn]). [install] waited for
+         * that before taking the lock; still so now, the install fails at once rather than hold
+         * the lock that the rollback ending the run needs.
          */
-        private fun waitForOldRun() {
-            val until = System.nanoTime() + OLD_RUN_WAIT_MS * 1_000_000
-            while (ServerStatus.state.let { it == ServerState.Stopping || runningFrom(it) == slot }) {
-                if (System.nanoTime() > until) throw IOException("the server is still running from the folder this install needs; try again in a moment")
-                Thread.sleep(POLL_MS)
-            }
+        private fun checkOldRun() {
+            if (oldRunIn(slot)) throw IOException("the server is still running from the folder this install needs; try again in a moment")
         }
 
         /**
