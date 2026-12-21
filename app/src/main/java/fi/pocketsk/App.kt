@@ -1,6 +1,7 @@
 package fi.pocketsk
 
 import android.app.Application
+import fi.pocketsk.net.Failure
 import fi.pocketsk.night.NightFilter
 import fi.pocketsk.server.ServerState
 import fi.pocketsk.server.ServerStatus
@@ -22,6 +23,8 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // First: anything below may fail, and its failure is put into words from these.
+        Failure.init(resources)
         ServerStatus.observe { state ->
             if (state != drawn) {
                 drawn = state
