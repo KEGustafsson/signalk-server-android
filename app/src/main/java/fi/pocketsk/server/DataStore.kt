@@ -43,6 +43,8 @@ internal class DataStore(
     private val note: (String) -> Unit,
     /** The bytes free on the volume of a folder ([DataVolumes.free] on the phone). */
     private val free: (File) -> Long,
+    /** Told a folder's path once its copy is made, before the old one goes: for tests alone. */
+    private val copied: (String) -> Unit = {},
 ) {
     /**
      * Brings `.signalk` in line with [root], the folder on a card (null: the phone): folders on the
@@ -121,7 +123,7 @@ internal class DataStore(
         fun scan(dir: File, prefix: String, keep: Set<String>, card: Boolean) {
             for (f in dir.listFiles().orEmpty()) {
                 val name = f.name
-                if (name in keep || name.startsWith(".") || name.endsWith(PARTIAL) || name.endsWith(MOVED)) continue
+                if (name in keep || name.startsWith(".") || name.endsWith(PARTIAL) || name.endsWith(MOVED) || name.endsWith(CHANGED)) continue
                 val rel = prefix + name
                 if (isDir(f) || (!card && linkTarget(f, rel) != null)) found += rel
             }
@@ -153,8 +155,9 @@ internal class DataStore(
         FileTree.delete(partial)
         // A move interrupted after the card's copy was renamed aside: that is the data.
         val from = if (isDir(src)) src else File(src.path + MOVED).takeIf { isDir(it) }
+        var seen = emptyMap<String, Long>()
         if (from != null) {
-            copyTree(from, partial, rel, "the phone")
+            seen = copyTree(from, partial, rel, "the phone")
         } else {
             note("$rel was on a card that is not there; it starts again empty")
             Files.createDirectories(partial.toPath())
@@ -163,24 +166,26 @@ internal class DataStore(
         Files.move(partial.toPath(), link.toPath())
         if (from != null) {
             val moved = if (from == src) File(src.path + MOVED).also { Files.move(src.toPath(), it.toPath()) } else from
-            FileTree.delete(moved)
+            retire(moved, File(src.path + CHANGED), seen, rel)
         }
     }
 
     /**
      * The folder [here] links to, [linked] on one card or the phone's shared storage, goes to
      * [there] on another: copied straight across (merged with one there), the link moved over to
-     * it in one rename, and the old copy deleted. Never by way of the phone's own storage, which
-     * would need the whole folder's size free there too.
+     * it in one rename, and the old copy deleted ([retire]: kept, should a computer have changed
+     * it meanwhile). Never by way of the phone's own storage, which would need the whole folder's
+     * size free there too.
      */
     private fun relink(here: File, linked: File, there: File, rel: String) {
         there.parentFile?.let { Files.createDirectories(it.toPath()) }
         // A move interrupted after the old copy was renamed aside: that is the data.
         val from = if (isDir(linked)) linked else File(linked.path + MOVED).takeIf { isDir(it) }
+        var seen = emptyMap<String, Long>()
         if (from != null) {
             val staging = File(there.path + PARTIAL)
             FileTree.delete(staging)
-            copyTree(from, staging, rel, "the card")
+            seen = copyTree(from, staging, rel, "the card")
             if (!exists(there)) Files.move(staging.toPath(), there.toPath()) else merge(staging, there)
         } else {
             note("$rel was on a card that is not there; it starts again empty")
@@ -192,7 +197,7 @@ internal class DataStore(
         Files.move(next.toPath(), here.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         if (from != null) {
             val moved = if (from == linked) File(linked.path + MOVED).also { Files.move(linked.toPath(), it.toPath()) } else from
-            FileTree.delete(moved)
+            retire(moved, File(linked.path + CHANGED), seen, rel)
         }
     }
 
@@ -297,8 +302,9 @@ internal class DataStore(
      * file system can: a card's has no owners or modes to copy, and a link inside a data folder is
      * copied as the file it names (a FAT card cannot hold one). Checks the room on [to]'s volume
      * first, so a card that cannot take the folder refuses it before anything is written.
+     * Returns each copied file's [signature] by its path under [from], for [retire].
      */
-    private fun copyTree(from: File, to: File, rel: String, where: String) {
+    private fun copyTree(from: File, to: File, rel: String, where: String): Map<String, Long> {
         val size = treeSize(from)
         val room = free(to.parentFile ?: to)
         if (room < size + MARGIN) {
@@ -306,6 +312,7 @@ internal class DataStore(
         }
         val src = from.toPath()
         val dst = to.toPath()
+        val seen = HashMap<String, Long>()
         Files.walkFileTree(src, object : SimpleFileVisitor<Path>() {
             override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
                 Files.createDirectories(dst.resolve(src.relativize(dir).toString()))
@@ -315,7 +322,10 @@ internal class DataStore(
             override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
                 val out = dst.resolve(src.relativize(file).toString())
                 when {
-                    attrs.isRegularFile -> copyFile(file, out)
+                    attrs.isRegularFile -> {
+                        seen[src.relativize(file).toString()] = signature(attrs)
+                        copyFile(file, out)
+                    }
                     attrs.isSymbolicLink && Files.isRegularFile(file) && phoneOnly(file) ->
                         note("$rel: left out $file, a link to a file that stays on the phone")
                     attrs.isSymbolicLink && Files.isRegularFile(file) -> copyFile(file, out)
@@ -324,6 +334,46 @@ internal class DataStore(
                 return FileVisitResult.CONTINUE
             }
         })
+        copied(rel)
+        return seen
+    }
+
+    /** A file's size and time in one number: what [copyTree] saw, for [changedSince] to compare. */
+    private fun signature(attrs: BasicFileAttributes): Long = attrs.size() * 31 + attrs.lastModifiedTime().toMillis()
+
+    /**
+     * The old copy [old] of [rel], once the link has left it: deleted, unless a computer changed it
+     * while it was copied (a file added, or one whose size or time differs from what [seen]
+     * recorded). Such a copy is a folder the computer can see over USB, and deleting it would
+     * lose that change, so it is kept as [kept] (with a number when that is taken) for the owner
+     * to take what they need from, and said in [note].
+     */
+    private fun retire(old: File, kept: File, seen: Map<String, Long>, rel: String) {
+        if (!changedSince(old, seen)) {
+            FileTree.delete(old)
+            return
+        }
+        var target = kept
+        var n = 2
+        while (exists(target)) target = File(kept.path + "-" + n++)
+        Files.move(old.toPath(), target.toPath())
+        note("$rel changed while it was being moved; the copy it was moved from is kept as ${target.name}")
+    }
+
+    /** Whether [dir] holds a file [seen] does not, or one changed since; links are not followed. */
+    private fun changedSince(dir: File, seen: Map<String, Long>): Boolean {
+        val root = dir.toPath()
+        var changed = false
+        Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
+            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                if (attrs.isRegularFile && seen[root.relativize(file).toString()] != signature(attrs)) {
+                    changed = true
+                    return FileVisitResult.TERMINATE
+                }
+                return FileVisitResult.CONTINUE
+            }
+        })
+        return changed
     }
 
     /**
@@ -387,6 +437,7 @@ internal class DataStore(
 
         private const val PARTIAL = ".partial"
         private const val MOVED = ".moved"
+        private const val CHANGED = ".changed"
         private const val FROM_PHONE = ".from-phone"
         private const val COMPARE_BUFFER = 64 * 1024
 

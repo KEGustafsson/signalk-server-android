@@ -214,6 +214,36 @@ class DataStoreTest {
     }
 
     @Test
+    fun aFolderAComputerChangedDuringAMoveKeepsItsOldCopy() {
+        server()
+        store().place(cardA)
+        // A computer adds a chart over USB after the copy was made, before the old copy goes.
+        DataStore(config, { notes += it }, { Long.MAX_VALUE / 2 }, copied = { if (it == "charts") write(File(cardA, "charts/new.mbtiles"), "new") }).place(cardB)
+        assertEquals(File(cardB, "charts"), linkOf(File(config, "charts")))
+        assertFalse(File(cardA, "charts").exists())
+        assertEquals("new", File(cardA, "charts.changed/new.mbtiles").readText())
+        assertTrue(notes.any { "charts.changed" in it })
+    }
+
+    @Test
+    fun aFolderAComputerChangedOnItsWayBackKeepsItsOldCopy() {
+        server()
+        store().place(cardA)
+        DataStore(config, { notes += it }, { Long.MAX_VALUE / 2 }, copied = { if (it == "charts") write(File(cardA, "charts/bay.mbtiles"), "tiles, edited") }).place(null)
+        assertEquals("tiles", File(config, "charts/bay.mbtiles").readText())
+        assertEquals("tiles, edited", File(cardA, "charts.changed/bay.mbtiles").readText())
+    }
+
+    @Test
+    fun anUnchangedOldCopyIsDeleted() {
+        server()
+        store().place(cardA)
+        store().place(cardB)
+        assertFalse(File(cardA, "charts.changed").exists())
+        assertFalse(File(cardA, "charts").exists())
+    }
+
+    @Test
     fun aFileOfTheSameSizeAndTimeButOtherBytesIsKept() {
         server()
         store().place(cardA)
