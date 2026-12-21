@@ -318,11 +318,13 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
         /**
          * Waits, at most [OLD_RUN_WAIT_MS], while the server still runs from the slot this install
          * is about to wipe: right after a rollback `current` points at the other slot, but the
-         * old run ends only when the supervisor gets to its restart.
+         * old run ends only when the supervisor gets to its restart. A server stopping says no
+         * slot, and may be that old run until it has exited and been reaped, so it is waited for
+         * whatever its slot.
          */
         private fun waitForOldRun() {
             val until = System.nanoTime() + OLD_RUN_WAIT_MS * 1_000_000
-            while (runningFrom(ServerStatus.state) == slot) {
+            while (ServerStatus.state.let { it == ServerState.Stopping || runningFrom(it) == slot }) {
                 if (System.nanoTime() > until) throw IOException("the server is still running from the folder this install needs; try again in a moment")
                 Thread.sleep(POLL_MS)
             }

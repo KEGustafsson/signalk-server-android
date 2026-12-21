@@ -214,6 +214,19 @@ class DataStoreTest {
     }
 
     @Test
+    fun aFileOfTheSameSizeAndTimeButOtherBytesIsKept() {
+        server()
+        store().place(cardA)
+        // The second card has its own bay.mbtiles, by chance as long and as old as the moved one.
+        val other = File(cardB, "charts/bay.mbtiles")
+        write(other, "TILES")
+        other.setLastModified(File(cardA, "charts/bay.mbtiles").lastModified())
+        store().place(cardB)
+        assertEquals("TILES", File(cardB, "charts/bay.mbtiles").readText())
+        assertEquals("tiles", File(cardB, "charts/bay.mbtiles.from-phone").readText())
+    }
+
+    @Test
     fun foldersOfOneNameMergeOneLevelDown() {
         write(File(cardA, "charts/coast/a.mbtiles"), "a")
         write(File(config, "charts/coast/b.mbtiles"), "b")

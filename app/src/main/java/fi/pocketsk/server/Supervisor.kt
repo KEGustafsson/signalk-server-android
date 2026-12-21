@@ -97,9 +97,6 @@ internal class Supervisor(
     private var rollbackFirst = false
     private var gateFailure: String? = null
 
-    /** The last reason the data could not be moved, said once: see [placeData]. */
-    private var moveFailure: String? = null
-
     /** The slot of the run in progress, set with [node]. */
     private var runSlot: String? = null
 
@@ -592,7 +589,6 @@ internal class Supervisor(
                     }
                     shown = root
                 }
-                synchronized(this) { moveFailure = null }
                 // The computer's changes to the settings files' copies, while nothing reads them.
                 mirror(running = false)
                 // What a computer left in the USB inbox, now the folders are where they belong; a
@@ -609,13 +605,11 @@ internal class Supervisor(
                     log.note("${to ?: "the card"} went while the server's data was being moved: ${e.message ?: e}")
                     continue
                 }
-                // The data is whole where it was (DataStore.place), so the server runs on it there
-                // rather than not at all; said once until the reason changes, not at every
-                // restart, and tried again at the next start.
-                val why = "The server's data could not be moved: ${Failure.text(e)}. It runs with its data where it was."
+                // Not run on what is left: a move that failed part way can leave a folder only on
+                // the card being left, which the eject watch, following the chosen card, would not
+                // guard, and the settings copies would not be taken in.
                 log.note("the server's data could not be moved: $e")
-                if (synchronized(this) { (moveFailure != why).also { moveFailure = why } }) onAlert(why, null)
-                return null
+                return failed("the server's data could not be moved: ${Failure.text(e)}")
             }
         }
     }

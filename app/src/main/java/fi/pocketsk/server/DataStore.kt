@@ -2,6 +2,7 @@ package fi.pocketsk.server
 
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.nio.file.FileVisitResult
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -210,8 +211,10 @@ internal class DataStore(
 
     /**
      * [staging]'s entries into [dest], which has some already: folders of one name are merged, a
-     * file already there whole (the same size and time: a move interrupted after its copy landed,
-     * now done again) is not copied twice, and any other name taken there gets `.from-phone`.
+     * file already there whole (the same size, time and bytes: a move interrupted after its copy
+     * landed, now done again) is not copied twice, and any other name taken there gets
+     * `.from-phone`. The bytes are compared because size and time alone could match two
+     * different files, and the one discarded would be the owner's only copy.
      */
     private fun merge(staging: File, dest: File) {
         for (f in staging.listFiles().orEmpty()) {
@@ -221,7 +224,7 @@ internal class DataStore(
                     merge(f, same)
                     continue
                 }
-                isFile(f) && isFile(same) && f.length() == same.length() && f.lastModified() == same.lastModified() -> {
+                isFile(f) && isFile(same) && f.length() == same.length() && f.lastModified() == same.lastModified() && sameBytes(f, same) -> {
                     Files.delete(f.toPath())
                     continue
                 }
@@ -236,6 +239,33 @@ internal class DataStore(
             Files.move(f.toPath(), target.toPath())
         }
         FileTree.delete(staging)
+    }
+
+    /** Whether [a] and [b] hold the same bytes, read side by side; their lengths already match. */
+    private fun sameBytes(a: File, b: File): Boolean {
+        a.inputStream().use { x ->
+            b.inputStream().use { y ->
+                val bx = ByteArray(COMPARE_BUFFER)
+                val by = ByteArray(COMPARE_BUFFER)
+                while (true) {
+                    val n = fill(x, bx)
+                    if (fill(y, by) != n) return false
+                    if (n == 0) return true
+                    for (i in 0 until n) if (bx[i] != by[i]) return false
+                }
+            }
+        }
+    }
+
+    /** Reads into [buf] until it is full or the stream ends; how many bytes it holds. */
+    private fun fill(input: InputStream, buf: ByteArray): Int {
+        var n = 0
+        while (n < buf.size) {
+            val r = input.read(buf, n, buf.size - n)
+            if (r < 0) break
+            n += r
+        }
+        return n
     }
 
     /**
@@ -358,6 +388,7 @@ internal class DataStore(
         private const val PARTIAL = ".partial"
         private const val MOVED = ".moved"
         private const val FROM_PHONE = ".from-phone"
+        private const val COMPARE_BUFFER = 64 * 1024
 
         private const val MB = 1024L * 1024
         /** Room kept free on the volume a folder is copied to, for the server's own writes after it. */
