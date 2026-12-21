@@ -36,6 +36,9 @@ class SignalKDiscovery(context: Context) {
      */
     private val resolving: MutableSet<Any> = java.util.Collections.synchronizedSet(HashSet())
 
+    /** Below API 34: moved on by [stop], so a resolve of this one's still running then reports to nobody. Guarded by [legacy]. */
+    private var generation = 0
+
     /** True when this phone has no mDNS at all; the caller then shows the manual row only. */
     val available: Boolean get() = nsd != null
 
@@ -76,7 +79,14 @@ class SignalKDiscovery(context: Context) {
                 // Already stopped by the framework; nothing to undo.
             }
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) stopResolving(manager)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            stopResolving(manager)
+        } else {
+            synchronized(legacy) {
+                waiting.removeAll { it.owner === this }
+                generation++
+            }
+        }
     }
 
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
@@ -130,20 +140,68 @@ class SignalKDiscovery(context: Context) {
         }
     }
 
-    /** Below API 34 the one-shot resolve is the only way, through [LegacyPlatform]. */
+    /**
+     * Below API 34 the one-shot resolve is the only way, through [LegacyPlatform]: queued, and
+     * run one after another ([waiting]).
+     */
     private fun resolveLegacy(manager: NsdManager, info: NsdServiceInfo, onFound: (Found) -> Unit) {
-        LegacyPlatform.resolveService(manager, info, object : NsdManager.ResolveListener {
-            override fun onResolveFailed(failed: NsdServiceInfo, errorCode: Int) = Unit
-            override fun onServiceResolved(resolved: NsdServiceInfo) {
-                urlOf(listOfNotNull(LegacyPlatform.hostOf(resolved)), resolved.port)?.let {
-                    onFound(Found(resolved.serviceName, it))
-                }
-            }
-        })
+        synchronized(legacy) {
+            waiting.addLast(Pending(info, this, generation, onFound))
+            if (legacyRunning) return
+            legacyRunning = true
+        }
+        resolveNext(manager)
     }
 
     private companion object {
         const val SERVICE_TYPE = "_signalk-http._tcp."
+
+        /** A found service waiting for its resolve, for [owner] as it was at [generation]. */
+        class Pending(val info: NsdServiceInfo, val owner: SignalKDiscovery, val generation: Int, val onFound: (Found) -> Unit)
+
+        /**
+         * Below API 34: the found services waiting for a resolve, and whether one is running. The
+         * platform's NsdService runs one resolve at a time for an app and fails the next with
+         * FAILURE_ALREADY_ACTIVE, so resolving each as it was found lost every one found while
+         * another was resolving: with LAN access on, this phone's own server is always found too,
+         * and the boat's main server often went unlisted. One queue for the process, since the app
+         * has one NsdManager whatever screen asks (a screen made again finds the old one's resolve
+         * still running). Guarded by [legacy]: the callbacks come on binder threads.
+         */
+        val legacy = Any()
+        val waiting = ArrayDeque<Pending>()
+        var legacyRunning = false
+
+        /** Resolves the next service waiting, if any; each answer, found or failed, starts the one after. */
+        fun resolveNext(manager: NsdManager) {
+            while (true) {
+                val next = synchronized(legacy) {
+                    waiting.removeFirstOrNull() ?: run {
+                        legacyRunning = false
+                        return
+                    }
+                }
+                val listener = object : NsdManager.ResolveListener {
+                    override fun onResolveFailed(failed: NsdServiceInfo, errorCode: Int) = resolveNext(manager)
+                    override fun onServiceResolved(resolved: NsdServiceInfo) {
+                        // Not for a screen that has stopped looking since it was found.
+                        val current = synchronized(legacy) { next.generation == next.owner.generation }
+                        if (current) {
+                            urlOf(listOfNotNull(LegacyPlatform.hostOf(resolved)), resolved.port)?.let {
+                                next.onFound(Found(resolved.serviceName, it))
+                            }
+                        }
+                        resolveNext(manager)
+                    }
+                }
+                try {
+                    LegacyPlatform.resolveService(manager, next.info, listener)
+                    return
+                } catch (_: IllegalArgumentException) {
+                    // Refused at once (a listener NsdManager already holds): on to the next.
+                }
+            }
+        }
 
         /**
          * An IPv4 address is what a boat network hands out and what the user recognises in the

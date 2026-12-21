@@ -111,7 +111,7 @@ internal object Satellite {
     /**
      * What the answer to `POST /signalk/v1/access/requests` means. signalk-server answers 202 with
      * the request's `href` to poll; 404 when it runs without security, where reading needs no
-     * token; 403 when it takes no device requests; 400 for a second request from a client id that
+     * token (which [afterNoSecurity] makes sure of before it is followed); 403 when it takes no device requests; 400 for a second request from a client id that
      * has one pending.
      */
     fun afterRequest(result: SignalKClient.Result<SignalKClient.Access>): Outcome = when (result) {
@@ -122,6 +122,23 @@ internal object Satellite {
             result.httpCode == HTTP_FORBIDDEN -> Outcome.Refused(Why.NO_DEVICE_REQUESTS)
             result.httpCode == HTTP_BAD_REQUEST -> Outcome.Refused(Why.ALREADY_ASKED)
             result.httpCode >= HTTP_SERVER_ERROR -> Outcome.Retry(result.detail)
+            else -> Outcome.Refused(Why.NOT_SIGNAL_K)
+        }
+    }
+
+    /**
+     * What a 404 to the access request means, by the server's discovery document (`GET /signalk`,
+     * [discovery]): signalk-server answers 404 when it runs without security, where reading needs
+     * no token, but so does any web server at an address typed wrong (a router's page, another
+     * port). Followed without a token only when the document is Signal K's, with its `v1`
+     * endpoints; a document that cannot be had now is asked for again later.
+     */
+    fun afterNoSecurity(discovery: SignalKClient.Result<Map<String, Any?>>): Outcome = when (discovery) {
+        is SignalKClient.Result.Ok ->
+            if ((discovery.value["endpoints"] as? Map<*, *>)?.get("v1") is Map<*, *>) Outcome.Approved(null) else Outcome.Refused(Why.NOT_SIGNAL_K)
+        is SignalKClient.Result.Failed -> when {
+            discovery.failure == SignalKClient.Failure.UNREACHABLE -> Outcome.Retry(discovery.detail)
+            discovery.httpCode >= HTTP_SERVER_ERROR -> Outcome.Retry(discovery.detail)
             else -> Outcome.Refused(Why.NOT_SIGNAL_K)
         }
     }
