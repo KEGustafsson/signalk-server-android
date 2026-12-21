@@ -69,7 +69,11 @@ if (hasReleaseKey && git("rev-parse", "--is-shallow-repository") == "true") {
 
 android {
     namespace = "fi.pocketsk"
-    compileSdk = 37
+    // 37.2: Compose 1.13 (the BOM 2026.12.00) asks for compiling against Android 37's second
+    // minor release; targetSdk stays 37, so nothing changes at run time.
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
     // The packaging step strips the native libraries with this module's NDK. Without one named it
     // has no llvm-strip and packages them as they are: libnode.so kept 20 MB of static symbol
     // table per ABI. Stripping leaves .dynsym, which addons and the launcher link against.
@@ -304,16 +308,16 @@ tasks.register("printVersion") {
 
 dependencies {
     implementation(project(":node-runtime"))
-    implementation("androidx.core:core-ktx:1.19.1")
+    implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.appcompat:appcompat:1.8.0")
     implementation("com.google.android.material:material:1.14.0")
     implementation("androidx.preference:preference-ktx:1.2.1")
     implementation("androidx.constraintlayout:constraintlayout:2.2.2")
     // Compose for the Dock and the setup wizard; the BOM keeps its libraries on one release.
-    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.activity:activity-compose:1.13.1")
     // USB serial adapters (FTDI, Prolific, Silicon Labs, CH34x, CDC-ACM) for the bridge; MIT.
     implementation("com.github.mik3y:usb-serial-for-android:3.11.0")
     testImplementation("junit:junit:4.13.2")
