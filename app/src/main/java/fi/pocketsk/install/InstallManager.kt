@@ -4,9 +4,13 @@ import android.content.Context
 import android.system.ErrnoException
 import android.system.Os
 import fi.pocketsk.net.Failure
+import fi.pocketsk.node.NodeProcess
 import fi.pocketsk.node.NodeRuntime
 import fi.pocketsk.server.DataStore
 import fi.pocketsk.server.DataVolumes
+import fi.pocketsk.server.FileTree
+import fi.pocketsk.server.ServerState
+import fi.pocketsk.server.ServerStatus
 import fi.pocketsk.signalk.SignalKClient
 import org.json.JSONArray
 import org.json.JSONException
@@ -31,7 +35,10 @@ import kotlin.concurrent.thread
  * The inactive slot holds the version before the live one, the one [rollback] goes back to, so
  * an install gives that up: with two slots there is room for the live version and one other.
  * A failed install empties the slot again rather than leave a server there that never passed
- * its smoke test, which [rollback] would otherwise make live.
+ * its smoke test, which [rollback] would otherwise make live. An install the app did not live to
+ * finish (killed during npm's minutes) cannot empty it: a marker beside the slot, written before
+ * the wipe and removed only once the trial run passed, keeps such a slot out of [installedVersion]
+ * and so out of [rollback], though npm may have left a whole `package.json` in it.
  *
  * Restarting the live server from the new slot and watching it ([HealthGate]) is the
  * supervisor's (§6, SignalKService); a failed gate comes back here as [rollback]. Plugins and
@@ -86,8 +93,15 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
         null
     }
 
-    /** The signalk-server version installed in [slot], read from its package.json; null if none. */
-    fun installedVersion(slot: String): String? {
+    /**
+     * The signalk-server version installed in [slot], read from its package.json; null if none,
+     * or if an install into it never finished ([installingMarker]).
+     */
+    fun installedVersion(slot: String): String? =
+        if (installingMarker(slot).exists()) null else packageVersion(slot)
+
+    /** The version npm wrote into [slot]'s package.json, finished or not. */
+    private fun packageVersion(slot: String): String? {
         val pkg = File(slotDir(slot), "lib/node_modules/signalk-server/package.json")
         return try {
             JSONObject(pkg.readText()).optString("version").ifEmpty { null }
@@ -98,8 +112,12 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
         }
     }
 
-    /** What has happened on this phone so far; empty when the file is missing or unreadable. */
-    fun history(): InstallHistory = synchronized(LOCK) { readHistory() }
+    /**
+     * What has happened on this phone so far; empty when the file is missing or unreadable. Read
+     * without the install lock, which an install holds for minutes: the file is only ever
+     * replaced whole, by a rename, so a reader sees the old one or the new one.
+     */
+    fun history(): InstallHistory = readHistory()
 
     /**
      * signalk-server's published versions, newest first, from `npm view signalk-server versions`,
@@ -113,11 +131,20 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
         val texts = if (cached != null && System.currentTimeMillis() - cached.first < maxAgeMs) {
             cached.second
         } else {
-            try {
-                fetchVersions().also { writeVersions(it) }
+            val fetched = try {
+                fetchVersions()
             } catch (e: IOException) {
                 cached?.second ?: throw e
             }
+            // Only a cache: an answer npm gave is used even when it cannot be kept.
+            if (fetched !== cached?.second) {
+                try {
+                    writeVersions(fetched)
+                } catch (_: IOException) {
+                    // Asked again next time.
+                }
+            }
+            fetched
         }
         return ServerVersion.newestFirst(texts, withPrereleases)
     }
@@ -231,9 +258,14 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
         private fun attempt(): State {
             (source as? Source.Registry)?.version?.let { if (!allowBad && readHistory().isBad(it)) return refused(it) }
             runtime.ensureExtracted()
+            waitForOldRun()
             val dir = slotDir(slot)
+            // Before the wipe: from here until the trial run passes, the slot is no version.
+            val marker = installingMarker(slot)
+            marker.parentFile?.mkdirs()
+            if (!marker.exists() && !marker.createNewFile()) throw IOException("the server's install folder could not be prepared", IOException("could not create $marker"))
             wiped = true
-            dir.deleteRecursively()
+            FileTree.delete(dir)
             // The owner reads the message; the folder, which names the install slot, goes to the log as the cause.
             if (!dir.mkdirs()) throw IOException("the server's install folder could not be made", IOException("could not create $dir"))
             logFile.parentFile?.mkdirs()
@@ -259,11 +291,12 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
                     code == null -> return@use fail("npm ran out of time after ${INSTALL_TIMEOUT_S / 60} min", log)
                     code != 0 -> return@use fail(npmError ?: "npm failed with exit code $code", log)
                 }
-                val version = installedVersion(slot) ?: return@use fail("npm finished, but Signal K Server is not where it installs to", log)
+                val version = packageVersion(slot) ?: return@use fail("npm finished, but Signal K Server is not where it installs to", log)
                 if (!allowBad && readHistory().isBad(version)) return@use refused(version, log)
                 verifying = true
                 listener.onState(State.Verifying(slot, tailText()))
                 smokeTest(dir, log)?.let { return@use fail(it, log, version) }
+                if (!marker.delete() && marker.exists()) return@use fail("the new server could not be marked as installed", log, version)
                 onPromoting(version)
                 promote(slot)
                 // Live from here on: nothing that fails afterwards may empty the slot.
@@ -272,6 +305,26 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
                 record(version, InstallHistory.Outcome.PROMOTED, null)
                 logOnly(log, "signalk-server $version is live in slot $slot")
                 State.Done(version, slot, readHistory())
+            }
+        }
+
+        /** The slot a starting or running server runs from; null when none runs. */
+        private fun runningFrom(state: ServerState): String? = when (state) {
+            is ServerState.Starting -> state.slot
+            is ServerState.Running -> state.slot
+            else -> null
+        }
+
+        /**
+         * Waits, at most [OLD_RUN_WAIT_MS], while the server still runs from the slot this install
+         * is about to wipe: right after a rollback `current` points at the other slot, but the
+         * old run ends only when the supervisor gets to its restart.
+         */
+        private fun waitForOldRun() {
+            val until = System.nanoTime() + OLD_RUN_WAIT_MS * 1_000_000
+            while (runningFrom(ServerStatus.state) == slot) {
+                if (System.nanoTime() > until) throw IOException("the server is still running from the folder this install needs; try again in a moment")
+                Thread.sleep(POLL_MS)
             }
         }
 
@@ -286,11 +339,16 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
          */
         private fun smokeTest(dir: File, log: Writer): String? {
             val verify = File(app.cacheDir, "verify")
-            verify.deleteRecursively()
+            FileTree.delete(verify)
             try {
                 copyConfig(verify, log)?.let { return it }
                 quietSettings(File(verify, "settings.json"), log)
-                logOnly(log, "$ PORT=$SMOKE_PORT signalk-server --sample-nmea0183-data   # smoke test")
+                val client = SignalKClient(app, "http://127.0.0.1:$SMOKE_PORT", null)
+                // Something else answering there would pass a test the new server never took.
+                if (client.endpoints() is SignalKClient.Result.Ok) {
+                    return "the port for its trial run ($SMOKE_PORT) is in use on this phone, so the new server could not be tried"
+                }
+                logOnly(log, "$ PORT=$SMOKE_PORT DISABLEPLUGINS=1 signalk-server --sample-nmea0183-data   # smoke test")
                 val node = runtime.spawn(
                     runtime.serverMain(dir).absolutePath, "--sample-nmea0183-data",
                     extraEnv = mapOf(
@@ -298,48 +356,63 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
                         "PORT" to "$SMOKE_PORT",
                         "TCPSTREAMPORT" to "$SMOKE_TCP_PORT",
                         "NMEA0183PORT" to "$SMOKE_NMEA_PORT",
+                        // No plugin runs in the trial: the bridge's would take the phone's sensors
+                        // and alarms from the live server, and others would talk to the boat.
+                        DISABLE_PLUGINS to "1",
                         NodeRuntime.LOOPBACK_ENV to NodeRuntime.LOOPBACK_ON,
                     ),
                 )
                 val p = node.process
-                // Read while the poll runs, or a chatty server fills its pipe and stalls.
-                val reader = thread(name = "install-smoke-log", isDaemon = true) {
-                    try {
-                        p.inputStream.bufferedReader().forEachLine { synchronized(log) { line(log, it, now = false) } }
-                    } catch (_: IOException) {
-                        // The stream closes under the reader when the group is killed.
-                    }
-                }
-                val client = SignalKClient(app, "http://127.0.0.1:$SMOKE_PORT", null)
-                val started = System.nanoTime()
-                var answered = false
-                while (p.isAlive && System.nanoTime() - started < SMOKE_TIMEOUT_NS) {
-                    if (client.endpoints() is SignalKClient.Result.Ok) {
-                        answered = true
-                        break
-                    }
-                    Thread.sleep(POLL_MS)
-                }
-                val ms = (System.nanoTime() - started) / 1_000_000
-                val exited = !p.isAlive
-                node.terminate()
-                if (!p.waitFor(STOP_TIMEOUT_S, TimeUnit.SECONDS)) node.kill()
-                p.waitFor()
-                node.reap()
-                reader.join(DRAIN_MS)
-                return synchronized(log) {
-                    when {
-                        answered -> {
-                            line(log, "(the new server answered after $ms ms)", now = true)
-                            null
+                try {
+                    // Read while the poll runs, or a chatty server fills its pipe and stalls.
+                    val reader = thread(name = "install-smoke-log", isDaemon = true) {
+                        try {
+                            p.inputStream.bufferedReader().forEachLine { synchronized(log) { line(log, it, now = false) } }
+                        } catch (_: IOException) {
+                            // The stream closes under it when the group is killed.
                         }
-                        exited -> "the new server stopped with exit code ${p.exitValue()} in its trial run, before it was used"
-                        else -> "the new server did not answer within ${SMOKE_TIMEOUT_NS / 1_000_000_000} s of its trial run, so it was not used"
                     }
+                    val started = System.nanoTime()
+                    var answered = false
+                    while (p.isAlive && System.nanoTime() - started < SMOKE_TIMEOUT_NS) {
+                        // An answer counts only while the new server still runs: its own.
+                        if (client.endpoints() is SignalKClient.Result.Ok && p.isAlive) {
+                            answered = true
+                            break
+                        }
+                        Thread.sleep(POLL_MS)
+                    }
+                    val ms = (System.nanoTime() - started) / 1_000_000
+                    val exited = !p.isAlive
+                    stop(node)
+                    reader.join(DRAIN_MS)
+                    return synchronized(log) {
+                        when {
+                            answered -> {
+                                line(log, "(the new server answered after $ms ms)", now = true)
+                                null
+                            }
+                            exited -> "the new server stopped with exit code ${p.exitValue()} in its trial run, before it was used"
+                            else -> "the new server did not answer within ${SMOKE_TIMEOUT_NS / 1_000_000_000} s of its trial run, so it was not used"
+                        }
+                    }
+                } finally {
+                    // Whatever threw meanwhile, neither the trial server nor anything it started
+                    // outlives the trial; stopping one already stopped only reaps it again.
+                    stop(node)
                 }
             } finally {
-                verify.deleteRecursively()
+                // Never deleteRecursively: the copy holds links to the live data and the bridge's plugin.
+                FileTree.deleteQuietly(verify)
             }
+        }
+
+        /** SIGTERM to the trial's process group, SIGKILL after [STOP_TIMEOUT_S], and reaped. */
+        private fun stop(node: NodeProcess) {
+            if (node.process.isAlive) node.terminate()
+            if (!node.process.waitFor(STOP_TIMEOUT_S, TimeUnit.SECONDS)) node.kill()
+            node.process.waitFor()
+            node.reap()
         }
 
         /**
@@ -393,7 +466,9 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
                 line(log, "(settings.json does not parse: the trial run uses the server's defaults)", now = true)
                 JSONObject()
             }
-            json.put("mdns", false).put("ssl", false)
+            // Nor any connection of the boat's: a trial fed sample data must not send it to a
+            // gateway or plotter, so its own sample stream is the only provider it runs.
+            json.put("mdns", false).put("ssl", false).put("pipedProviders", JSONArray())
             settings.writeText(json.toString(2))
         }
 
@@ -403,7 +478,7 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
         /** Ends the install with [reason] on screen; the log and the history get [detail]. */
         private fun fail(reason: String, log: Writer? = null, version: String? = null, detail: String = reason): State {
             log?.let { line(it, "failed: $detail", now = true) }
-            if (wiped) slotDir(slot).deleteRecursively()
+            if (wiped) FileTree.deleteQuietly(slotDir(slot))
             record(version ?: (source as? Source.Registry)?.version ?: "?", InstallHistory.Outcome.FAILED, detail)
             return State.Failed(reason, tailText())
         }
@@ -446,6 +521,9 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
     }
 
     private fun slotDir(slot: String) = File(runtime.slots, slot)
+
+    /** Beside [slot], not in it: npm's wipe and install of the slot cannot take it away. */
+    private fun installingMarker(slot: String) = File(runtime.slots, "$slot$INSTALLING")
 
     /** Points `current` at [slot] in one rename over the old link, never a moment without one. */
     private fun promote(slot: String) {
@@ -539,8 +617,12 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
         writeAtomically(historyFile, a.toString(2))
     }
 
-    /** Written beside and renamed over, so a killed app leaves the old file or the new one. */
-    private fun writeAtomically(file: File, text: String) {
+    /**
+     * Written beside and renamed over, so a killed app leaves the old file or the new one; one
+     * writer at a time, since two would share the `.part` file (two screens reading the
+     * versions at once).
+     */
+    private fun writeAtomically(file: File, text: String) = synchronized(WRITE_LOCK) {
         file.parentFile?.mkdirs()
         val part = File(file.parentFile, "${file.name}.part")
         part.writeText(text)
@@ -571,10 +653,16 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
         private const val POLL_MS = 1_000L
         private const val DRAIN_MS = 2_000L
         private const val TAIL_LINES = 300
+        private const val OLD_RUN_WAIT_MS = 30_000L
+        private const val INSTALLING = ".installing"
+
+        /** signalk-server's switch that leaves every plugin off (its interfaces/plugins.js). */
+        private const val DISABLE_PLUGINS = "DISABLEPLUGINS"
         private const val UPDATE_INTERVAL_NS = 500_000_000L
         const val VERSIONS_MAX_AGE_MS = 24 * 60 * 60_000L
 
         /** One install or rollback at a time in the process: both rewrite the slots and `current`. */
         private val LOCK = Any()
+        private val WRITE_LOCK = Any()
     }
 }

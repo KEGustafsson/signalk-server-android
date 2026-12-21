@@ -7,6 +7,7 @@ import fi.pocketsk.node.NodeRuntime
 import fi.pocketsk.node.Tar
 import org.json.JSONException
 import org.json.JSONObject
+import fi.pocketsk.server.FileTree
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
@@ -56,10 +57,10 @@ internal object BridgePlugin {
         val stamp = File(home, STAMP)
         if (stamp.isFile && stamp.readText() == sha) return
         val staging = File(home.parentFile, "android-bridge.new")
-        staging.deleteRecursively()
+        FileTree.delete(staging)
         context.assets.open(ASSET).use { Tar.extract(it, staging) }
         File(staging, STAMP).writeText(sha)
-        home.deleteRecursively()
+        FileTree.delete(home)
         if (!staging.renameTo(home)) throw IOException("could not move $staging to $home")
     }
 
@@ -72,7 +73,7 @@ internal object BridgePlugin {
         }
         if (current == target.absolutePath) return
         // A copy npm made, or a stale link: replaced by ours.
-        if (link.isDirectory && current == null) link.deleteRecursively() else link.delete()
+        if (current == null) FileTree.delete(link) else link.delete()
         try {
             Os.symlink(target.absolutePath, link.absolutePath)
         } catch (e: ErrnoException) {

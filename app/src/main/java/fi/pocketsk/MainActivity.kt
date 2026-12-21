@@ -56,6 +56,7 @@ import fi.pocketsk.server.BackupJob
 import fi.pocketsk.server.DataStore
 import fi.pocketsk.server.DataVolumes
 import fi.pocketsk.server.DiagnosticsBundle
+import fi.pocketsk.server.FileTree
 import fi.pocketsk.server.Inbox
 import fi.pocketsk.server.LanAddress
 import fi.pocketsk.server.LogFilter
@@ -1169,7 +1170,7 @@ class MainActivity : ComponentActivity() {
                 input.use { i -> partial.outputStream().use { o -> i.copyTo(o) } }
                 if (!partial.renameTo(target)) throw IOException("cannot rename $PARTIAL to $name")
             } catch (e: IOException) {
-                dir.deleteRecursively()
+                FileTree.deleteQuietly(dir)
                 throw e
             }
             runOnUiThread { pickCopied(pick, target, shown ?: name) }
@@ -1185,7 +1186,7 @@ class MainActivity : ComponentActivity() {
     private fun pickCopied(pick: Int, file: File, name: String) {
         val dir = file.parentFile ?: return
         if (pick != picks) {
-            dir.deleteRecursively()
+            FileTree.deleteQuietly(dir)
             return
         }
         model.tarball = file
@@ -1193,7 +1194,7 @@ class MainActivity : ComponentActivity() {
         if (!InstallJob.isRunning) {
             File(cacheDir, SIDELOAD_DIR).listFiles()
                 ?.filter { it != dir && !File(it, PARTIAL).exists() }
-                ?.forEach { it.deleteRecursively() }
+                ?.forEach { FileTree.deleteQuietly(it) }
         }
     }
 

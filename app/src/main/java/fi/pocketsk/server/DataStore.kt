@@ -73,10 +73,13 @@ internal class DataStore(
                     // Ours already. A card emptied on a PC gets the folder back, empty.
                     Files.createDirectories(there.toPath())
                 }
+                linked != null && there != null -> {
+                    moving(rel)
+                    relink(here, linked, there, rel)
+                }
                 linked != null -> {
                     moving(rel)
                     back(here, linked, rel)
-                    if (there != null) toCard(here, there, rel)
                 }
                 there == null -> Unit
                 isDir(here) -> {
@@ -146,7 +149,7 @@ internal class DataStore(
     /** The folder at [link] comes back to the phone from [src]: copied, the link replaced, the card's copy deleted. */
     private fun back(link: File, src: File, rel: String) {
         val partial = File(link.path + PARTIAL)
-        deleteTree(partial)
+        FileTree.delete(partial)
         // A move interrupted after the card's copy was renamed aside: that is the data.
         val from = if (isDir(src)) src else File(src.path + MOVED).takeIf { isDir(it) }
         if (from != null) {
@@ -159,7 +162,36 @@ internal class DataStore(
         Files.move(partial.toPath(), link.toPath())
         if (from != null) {
             val moved = if (from == src) File(src.path + MOVED).also { Files.move(src.toPath(), it.toPath()) } else from
-            deleteTree(moved)
+            FileTree.delete(moved)
+        }
+    }
+
+    /**
+     * The folder [here] links to, [linked] on one card or the phone's shared storage, goes to
+     * [there] on another: copied straight across (merged with one there), the link moved over to
+     * it in one rename, and the old copy deleted. Never by way of the phone's own storage, which
+     * would need the whole folder's size free there too.
+     */
+    private fun relink(here: File, linked: File, there: File, rel: String) {
+        there.parentFile?.let { Files.createDirectories(it.toPath()) }
+        // A move interrupted after the old copy was renamed aside: that is the data.
+        val from = if (isDir(linked)) linked else File(linked.path + MOVED).takeIf { isDir(it) }
+        if (from != null) {
+            val staging = File(there.path + PARTIAL)
+            FileTree.delete(staging)
+            copyTree(from, staging, rel, "the card")
+            if (!exists(there)) Files.move(staging.toPath(), there.toPath()) else merge(staging, there)
+        } else {
+            note("$rel was on a card that is not there; it starts again empty")
+            Files.createDirectories(there.toPath())
+        }
+        val next = File(here.path + PARTIAL)
+        FileTree.delete(next)
+        Files.createSymbolicLink(next.toPath(), there.toPath())
+        Files.move(next.toPath(), here.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        if (from != null) {
+            val moved = if (from == linked) File(linked.path + MOVED).also { Files.move(linked.toPath(), it.toPath()) } else from
+            FileTree.delete(moved)
         }
     }
 
@@ -167,19 +199,34 @@ internal class DataStore(
     private fun toCard(here: File, there: File, rel: String) {
         there.parentFile?.let { Files.createDirectories(it.toPath()) }
         val staging = File(there.path + PARTIAL)
-        deleteTree(staging)
+        FileTree.delete(staging)
         copyTree(here, staging, rel, "the card")
         if (!exists(there)) Files.move(staging.toPath(), there.toPath()) else merge(staging, there)
         val moved = File(here.path + MOVED)
         Files.move(here.toPath(), moved.toPath())
         Files.createSymbolicLink(here.toPath(), there.toPath())
-        deleteTree(moved)
+        FileTree.delete(moved)
     }
 
-    /** [staging]'s entries into [dest], which has some already: a name taken there gets `.from-phone`. */
+    /**
+     * [staging]'s entries into [dest], which has some already: folders of one name are merged, a
+     * file already there whole (the same size and time: a move interrupted after its copy landed,
+     * now done again) is not copied twice, and any other name taken there gets `.from-phone`.
+     */
     private fun merge(staging: File, dest: File) {
         for (f in staging.listFiles().orEmpty()) {
-            var target = File(dest, f.name)
+            val same = File(dest, f.name)
+            when {
+                isDir(f) && isDir(same) -> {
+                    merge(f, same)
+                    continue
+                }
+                isFile(f) && isFile(same) && f.length() == same.length() && f.lastModified() == same.lastModified() -> {
+                    Files.delete(f.toPath())
+                    continue
+                }
+            }
+            var target = same
             var n = 1
             while (exists(target)) {
                 target = File(dest, f.name + FROM_PHONE + if (n == 1) "" else "-$n")
@@ -188,7 +235,7 @@ internal class DataStore(
             if (target.name != f.name) note("${dest.name}/${f.name} is on the card already; the phone's copy is ${target.name}")
             Files.move(f.toPath(), target.toPath())
         }
-        deleteTree(staging)
+        FileTree.delete(staging)
     }
 
     /**
@@ -201,9 +248,9 @@ internal class DataStore(
             when {
                 f.name.endsWith(PARTIAL) -> {
                     val whole = File(dir, f.name.removeSuffix(PARTIAL))
-                    if (!exists(whole)) Files.move(f.toPath(), whole.toPath()) else deleteTree(f)
+                    if (!exists(whole)) Files.move(f.toPath(), whole.toPath()) else FileTree.delete(f)
                 }
-                f.name.endsWith(MOVED) -> deleteTree(f)
+                f.name.endsWith(MOVED) -> FileTree.delete(f)
             }
         }
     }
@@ -211,7 +258,7 @@ internal class DataStore(
     /** On a card: a `.partial` is half a copy and a `.moved` a source already copied. */
     private fun sweep(dir: File) {
         for (f in dir.listFiles().orEmpty()) {
-            if (f.name.endsWith(PARTIAL) || f.name.endsWith(MOVED)) deleteTree(f)
+            if (f.name.endsWith(PARTIAL) || f.name.endsWith(MOVED)) FileTree.delete(f)
         }
     }
 
@@ -286,29 +333,9 @@ internal class DataStore(
         return total
     }
 
-    /** Deletes [f] and, when it is a folder and not a link, all under it; never follows a link. */
-    private fun deleteTree(f: File) {
-        val path = f.toPath()
-        if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS)) return
-        if (!Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
-            Files.delete(path)
-            return
-        }
-        Files.walkFileTree(path, object : SimpleFileVisitor<Path>() {
-            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
-                Files.delete(file)
-                return FileVisitResult.CONTINUE
-            }
-
-            override fun postVisitDirectory(dir: Path, exc: IOException?): FileVisitResult {
-                if (exc != null) throw exc
-                Files.delete(dir)
-                return FileVisitResult.CONTINUE
-            }
-        })
-    }
-
     private fun isDir(f: File) = Files.isDirectory(f.toPath(), LinkOption.NOFOLLOW_LINKS)
+
+    private fun isFile(f: File) = Files.isRegularFile(f.toPath(), LinkOption.NOFOLLOW_LINKS)
 
     private fun exists(f: File) = Files.exists(f.toPath(), LinkOption.NOFOLLOW_LINKS)
 

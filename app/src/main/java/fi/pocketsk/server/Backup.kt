@@ -77,7 +77,7 @@ internal object Backup {
                 throw IOException("$name is a folder or a link in ${configDir.name}, not a file to restore over")
             }
         }
-        staging.deleteRecursively()
+        FileTree.delete(staging)
         Files.createDirectories(File(staging, DataStore.PLUGIN_DATA).toPath())
         try {
             for (e in entries) {
@@ -94,7 +94,7 @@ internal object Backup {
                 Files.move(File(staging, name).toPath(), File(configDir, name).toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
             }
         } finally {
-            staging.deleteRecursively()
+            FileTree.deleteQuietly(staging)
         }
         return names
     }

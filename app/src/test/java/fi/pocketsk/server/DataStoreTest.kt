@@ -188,6 +188,42 @@ class DataStoreTest {
     }
 
     @Test
+    fun aMoveFromOneCardToAnotherNeedsNoRoomOnThePhone() {
+        server()
+        store().place(cardA)
+        // The phone nearly full, the second card roomy: the folder goes straight across.
+        DataStore(config, { notes += it }, { if (it.path.startsWith(cardB.parentFile!!.path)) Long.MAX_VALUE / 2 else 1024 }).place(cardB)
+        assertEquals(File(cardB, "charts"), linkOf(File(config, "charts")))
+        assertEquals("tiles", File(cardB, "charts/bay.mbtiles").readText())
+        assertFalse(File(cardA, "charts").exists())
+        assertFalse(File(config, "charts.partial").exists())
+    }
+
+    @Test
+    fun aMoveDoneAgainAfterItsCopyLandedCopiesNothingTwice() {
+        server()
+        store().place(cardA)
+        // Killed after the copy reached the second card, before the link moved over to it.
+        val landed = File(cardB, "charts/bay.mbtiles")
+        write(landed, "tiles")
+        landed.setLastModified(File(cardA, "charts/bay.mbtiles").lastModified())
+        store().place(cardB)
+        assertEquals("tiles", File(cardB, "charts/bay.mbtiles").readText())
+        assertEquals(listOf("bay.mbtiles"), File(cardB, "charts").list()!!.toList())
+        assertEquals(File(cardB, "charts"), linkOf(File(config, "charts")))
+    }
+
+    @Test
+    fun foldersOfOneNameMergeOneLevelDown() {
+        write(File(cardA, "charts/coast/a.mbtiles"), "a")
+        write(File(config, "charts/coast/b.mbtiles"), "b")
+        store().place(cardA)
+        assertEquals("a", File(cardA, "charts/coast/a.mbtiles").readText())
+        assertEquals("b", File(cardA, "charts/coast/b.mbtiles").readText())
+        assertFalse(File(cardA, "charts/coast.from-phone").exists())
+    }
+
+    @Test
     fun aFolderWhoseCardIsGoneStartsEmptyOnThePhone() {
         server()
         store().place(cardA)

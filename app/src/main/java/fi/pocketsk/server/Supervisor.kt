@@ -85,8 +85,20 @@ internal class Supervisor(
     private var ask = Ask.NONE
     private var gate: HealthGate? = null
     private var gateFor: String? = null
+
+    /**
+     * Whether the gate's version has been spawned since its gate opened: its clock starts at that
+     * first spawn, not when the gate opened, since a run may wait first (a backup being restored,
+     * which npm can take minutes over, or a card) and a server that has not started yet cannot be
+     * blamed for not answering.
+     */
+    private var gateRan = false
+
     private var rollbackFirst = false
     private var gateFailure: String? = null
+
+    /** The last reason the data could not be moved, said once: see [placeData]. */
+    private var moveFailure: String? = null
 
     /** The slot of the run in progress, set with [node]. */
     private var runSlot: String? = null
@@ -290,6 +302,10 @@ internal class Supervisor(
             synchronized(this) {
                 node = n
                 runSlot = slot
+                if (trial && gateFor == version && !gateRan) {
+                    gate = HealthGate(promotedAt = startedAt)
+                    gateRan = true
+                }
                 // A stop or restart that came while this was spawning found no node to signal.
                 if (ask != Ask.NONE) {
                     publish(ServerState.Stopping)
@@ -338,8 +354,9 @@ internal class Supervisor(
                     it.verdict(now) == HealthGate.Verdict.FAILED
                 } == true
             }
-            if (failedGate) {
-                rollBackBad(version, "stopped ${HealthGate.CRASH_LIMIT} times within ${HealthGate.CRASH_WINDOW_MS / 60_000} min of starting after its update")
+            // With nothing to roll back to, the crash is the restart policy's like any other, and
+            // waits its backoff rather than starting the same version again at once.
+            if (failedGate && rollBackBad(version, "stopped ${HealthGate.CRASH_LIMIT} times within ${HealthGate.CRASH_WINDOW_MS / 60_000} min of starting after its update")) {
                 continue
             }
             when (val d = policy.exited(code, startedAt, now)) {
@@ -350,6 +367,9 @@ internal class Supervisor(
                     log.note("starting again in ${d.delayMs / 1000} s")
                     publish(ServerState.Waiting(version, d.delayMs, "exit code $code"))
                     waiter.await(d.delayMs)
+                } else {
+                    // At once, but not shown as the run that just ended until the next one says so.
+                    publish(ServerState.Starting(version, slot))
                 }
             }
         }
@@ -436,6 +456,7 @@ internal class Supervisor(
         if (gateFor != version) {
             gate = HealthGate(promotedAt = SystemClock.elapsedRealtime())
             gateFor = version
+            gateRan = false
         }
         true
     }
@@ -444,8 +465,10 @@ internal class Supervisor(
      * The gate failed for [version]: back to the other slot, the version marked bad. Only while
      * [version] is still live: an install that finished while the rollback waited for it has made
      * another version live, which keeps its own pending gate and is started next, on trial.
+     * True when the next run is of another version (rolled back, or one made live meanwhile);
+     * false when there was nothing to roll back to, so the same version runs again.
      */
-    private fun rollBackBad(version: String, why: String) {
+    private fun rollBackBad(version: String, why: String): Boolean {
         synchronized(this) {
             if (gateFor == version) {
                 gate = null
@@ -464,12 +487,13 @@ internal class Supervisor(
                     "signalk-server $version $why, and there is nothing to roll back to"
                 },
             )
-            return
+            return live != version
         }
         policy.reset()
         val back = installs.installedVersion(to) ?: "?"
         log.note("signalk-server $version $why: rolled back to $back in slot $to")
         onAlert("Signal K Server $version $why. Back to $back.", null)
+        return true
     }
 
     /**
@@ -568,6 +592,7 @@ internal class Supervisor(
                     }
                     shown = root
                 }
+                synchronized(this) { moveFailure = null }
                 // The computer's changes to the settings files' copies, while nothing reads them.
                 mirror(running = false)
                 // What a computer left in the USB inbox, now the folders are where they belong; a
@@ -584,8 +609,13 @@ internal class Supervisor(
                     log.note("${to ?: "the card"} went while the server's data was being moved: ${e.message ?: e}")
                     continue
                 }
+                // The data is whole where it was (DataStore.place), so the server runs on it there
+                // rather than not at all; said once until the reason changes, not at every
+                // restart, and tried again at the next start.
+                val why = "The server's data could not be moved: ${Failure.text(e)}. It runs with its data where it was."
                 log.note("the server's data could not be moved: $e")
-                return failed("the server's data could not be moved: ${Failure.text(e)}")
+                if (synchronized(this) { (moveFailure != why).also { moveFailure = why } }) onAlert(why, null)
+                return null
             }
         }
     }
