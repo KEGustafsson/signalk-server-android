@@ -26,6 +26,12 @@ updates:
       # with the migration work they need; Dependabot proposes minor and patch updates only.
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # Kotlin stays below 2.4.30 until CodeQL's Kotlin extractor supports newer (build.gradle.kts
+      # says why); lift these two when a codeql-action release takes Kotlin 2.5.
+      - dependency-name: "org.jetbrains.kotlin.android"
+        versions: [">= 2.4.30"]
+      - dependency-name: "org.jetbrains.kotlin.plugin.compose"
+        versions: [">= 2.4.30"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
