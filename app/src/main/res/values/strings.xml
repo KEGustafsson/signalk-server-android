@@ -24,6 +24,7 @@
     <string name="setup_install_verifying">Checking that the new server starts…</string>
     <string name="setup_install_done">Signal K Server %1$s is installed.</string>
     <string name="setup_install_failed">The install failed: %1$s</string>
+    <string name="setup_install_not_running">The install is not running: it could not begin while something else was under way, or it stopped when the app was closed. Go back and install again.</string>
     <string name="setup_permissions_title">What the server needs</string>
     <string name="setup_permissions_text">Notifications show that the server runs and warn when it has trouble. Nearby devices lets tablets and plotters on the boat\'s network reach it; without it only this phone can. An unrestricted battery keeps Android from stopping it overnight.</string>
     <string name="setup_done_title">Ready</string>

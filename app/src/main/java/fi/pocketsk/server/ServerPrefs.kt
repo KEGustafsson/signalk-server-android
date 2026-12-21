@@ -46,6 +46,15 @@ internal class ServerPrefs(context: Context) {
         set(value) = prefs.edit { putBoolean(BLUETOOTH_SCAN_ASKED, value) }
 
     /**
+     * The permissions the server needs (notifications, local network) that have been asked for,
+     * for the same reason as [locationAsked]: one asked before and showing no rationale is one
+     * Android will not ask again, and its settings page is opened instead.
+     */
+    var permissionsAsked: Set<String>
+        get() = prefs.getStringSet(PERMISSIONS_ASKED, null).orEmpty().toSet()
+        set(value) = prefs.edit { putStringSet(PERMISSIONS_ASKED, value) }
+
+    /**
      * The card the server's data folders live on ([DataStore], [DataVolumes]), by its UUID; null
      * for the phone, whose shared storage holds them then ([DataVolumes.phone]). [dataVolumeName] is its name as the Dock last showed it, for the messages
      * about a card that is not there.
@@ -111,6 +120,7 @@ internal class ServerPrefs(context: Context) {
         const val LOCATION_ASKED = "location_asked"
         const val BLUETOOTH_ASKED = "bluetooth_asked"
         const val BLUETOOTH_SCAN_ASKED = "bluetooth_scan_asked"
+        const val PERMISSIONS_ASKED = "permissions_asked"
         const val GATE_VERSION = "gate_version"
         const val DATA_VOLUME = "data_volume"
         const val DATA_VOLUME_NAME = "data_volume_name"

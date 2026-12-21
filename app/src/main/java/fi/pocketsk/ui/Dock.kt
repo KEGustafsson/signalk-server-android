@@ -132,9 +132,9 @@ internal fun DockScreen(model: AppModel, actions: AppActions) {
                 when (val p = place.page) {
                     null -> when (place.tab) {
                         Tab.HOME -> HomeTab(model, actions, open)
-                        Tab.DEVICES -> DevicesTab(model, open)
-                        Tab.SERVER -> ServerTab(model, open)
-                        Tab.PHONE -> PhoneTab(model, open)
+                        Tab.DEVICES -> DevicesTab(model, needs, open)
+                        Tab.SERVER -> ServerTab(model, needs, open)
+                        Tab.PHONE -> PhoneTab(model, needs, open)
                     }
                     Page.SENSORS -> SensorsPage(model, actions, back)
                     Page.USB -> UsbPage(model, actions, back)
@@ -202,7 +202,7 @@ internal fun serverOffer(model: AppModel) = model.slots?.let { slots ->
 
 /** Devices: what feeds the server, a row each with how it stands. */
 @Composable
-private fun DevicesTab(model: AppModel, open: (Page) -> Unit) {
+private fun DevicesTab(model: AppModel, needs: List<Needs.Need>, open: (Page) -> Unit) {
     TabHeader(stringResource(R.string.tab_devices))
     Note(stringResource(R.string.devices_intro))
     val usb = model.devices.filter { it.kind == BridgeProtocol.USB }
@@ -220,7 +220,7 @@ private fun DevicesTab(model: AppModel, open: (Page) -> Unit) {
                 },
             ),
             onClick = { open(Page.SENSORS) },
-            alert = gpsRestart,
+            alert = Needs.alert(needs, Needs.Row.SENSORS),
         )
         RowDivider()
         val waiting = usb.firstOrNull { it.state == BridgeProtocol.Device.NEEDS_PERMISSION }
@@ -233,7 +233,7 @@ private fun DevicesTab(model: AppModel, open: (Page) -> Unit) {
                 else -> pluralStringResource(R.plurals.usb_summary, usb.size, usb.size)
             },
             onClick = { open(Page.USB) },
-            alert = waiting != null,
+            alert = Needs.alert(needs, Needs.Row.USB),
         )
         RowDivider()
         val open = bluetooth.count { it.state == BridgeProtocol.Device.OPEN }
@@ -260,15 +260,14 @@ private fun DevicesTab(model: AppModel, open: (Page) -> Unit) {
                     else pluralStringResource(R.plurals.main_summary_found, model.satelliteFound.size, model.satelliteFound.size)
             },
             onClick = { open(Page.MAIN_SERVER) },
-            alert = s is SatelliteJob.State.Ended ||
-                (s as? SatelliteJob.State.Following)?.link == BridgeProtocol.SatelliteLink.UNAUTHORIZED,
+            alert = Needs.alert(needs, Needs.Row.MAIN_SERVER),
         )
     }
 }
 
 /** Server: its version, its webapps, who reaches it, where its data is, its backups, its log; the reset apart, last. */
 @Composable
-private fun ServerTab(model: AppModel, open: (Page) -> Unit) {
+private fun ServerTab(model: AppModel, needs: List<Needs.Need>, open: (Page) -> Unit) {
     TabHeader(stringResource(R.string.tab_server))
     val slots = model.slots
     val offer = serverOffer(model)
@@ -284,8 +283,8 @@ private fun ServerTab(model: AppModel, open: (Page) -> Unit) {
                 else -> slots.liveVersion
             },
             onClick = { open(Page.VERSIONS) },
-            alert = slots?.liveVersion == null && slots != null,
-            accent = offer != null,
+            alert = Needs.alert(needs, Needs.Row.VERSIONS),
+            accent = Needs.offered(needs, Needs.Row.VERSIONS),
         )
         RowDivider()
         val webapps = model.webapps
@@ -321,8 +320,8 @@ private fun ServerTab(model: AppModel, open: (Page) -> Unit) {
                 }
             },
             onClick = { open(Page.DATA) },
-            alert = missing,
-            accent = inbox != null,
+            alert = Needs.alert(needs, Needs.Row.DATA),
+            accent = Needs.offered(needs, Needs.Row.DATA),
         )
         RowDivider()
         NavRow(stringResource(R.string.backup_title), backupSummary(model.backup), onClick = { open(Page.BACKUP) })
@@ -331,7 +330,7 @@ private fun ServerTab(model: AppModel, open: (Page) -> Unit) {
             stringResource(R.string.dock_log_title),
             stringResource(if (model.server is ServerState.Failed) R.string.log_summary_failed else R.string.log_summary),
             onClick = { open(Page.LOG) },
-            alert = model.server is ServerState.Failed,
+            alert = Needs.alert(needs, Needs.Row.LOG),
         )
         if (model.missingBuilds.isNotEmpty()) {
             RowDivider()
@@ -339,7 +338,7 @@ private fun ServerTab(model: AppModel, open: (Page) -> Unit) {
                 stringResource(R.string.dock_missing_title),
                 pluralStringResource(R.plurals.missing_summary, model.missingBuilds.size, model.missingBuilds.size),
                 onClick = { open(Page.MISSING) },
-                alert = true,
+                alert = Needs.alert(needs, Needs.Row.MISSING_BUILDS),
             )
         }
     }
@@ -359,7 +358,7 @@ private fun backupSummary(state: BackupJob.State?): String = when (state) {
 
 /** Phone: what the phone does for the server, the helm screen and power first, its grants and its own update. */
 @Composable
-private fun PhoneTab(model: AppModel, open: (Page) -> Unit) {
+private fun PhoneTab(model: AppModel, needs: List<Needs.Need>, open: (Page) -> Unit) {
     TabHeader(stringResource(R.string.tab_phone))
     val night = model.night
     val p = model.permissions
@@ -383,14 +382,14 @@ private fun PhoneTab(model: AppModel, open: (Page) -> Unit) {
             stringResource(powerName(model.power)),
             onClick = { open(Page.POWER) },
             // Passage dims through the helm screen's overlay, which the phone has not allowed.
-            alert = model.power == PowerProfile.PASSAGE && !model.nightAllowed,
+            alert = Needs.alert(needs, Needs.Row.POWER),
         )
         RowDivider()
         NavRow(
             stringResource(R.string.permissions_title),
             if (toAllow == 0) stringResource(R.string.permissions_summary_all) else pluralStringResource(R.plurals.permissions_summary, toAllow, toAllow),
             onClick = { open(Page.PERMISSIONS) },
-            alert = p.notifications == false || p.localNetwork == false || !p.batteryUnrestricted,
+            alert = Needs.alert(needs, Needs.Row.PERMISSIONS),
         )
         model.app?.let { app ->
             RowDivider()
@@ -400,7 +399,7 @@ private fun PhoneTab(model: AppModel, open: (Page) -> Unit) {
                 available?.let { stringResource(R.string.app_summary_offer, it.release.versionName) }
                     ?: stringResource(R.string.dock_app_installed, BuildConfig.VERSION_NAME),
                 onClick = { open(Page.APP_UPDATE) },
-                accent = available != null,
+                accent = Needs.offered(needs, Needs.Row.APP_UPDATE),
             )
         }
     }

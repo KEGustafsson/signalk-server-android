@@ -112,6 +112,15 @@
                 android:resource="@xml/usb_devices" />
         </activity>
 
+        <!-- The Quick Settings tile's way into the Dock to start the server (server.ServerTile),
+             when Android refuses the tile a start of its own. Not exported, so only the app
+             reaches it: MainActivity is open to every app (the launcher, the webapp links), and
+             starts the server for MainActivity.ACTION_START only when it came this way. -->
+        <activity-alias
+            android:name=".StartFromTile"
+            android:exported="false"
+            android:targetActivity=".MainActivity" />
+
         <!-- The boat's alarm on the whole screen, from the alarm notification's full-screen intent:
              over the lock screen, the screen turned on, in a task of its own so the Dock does
              not come up with it. -->

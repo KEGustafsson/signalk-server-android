@@ -2,6 +2,7 @@ package fi.pocketsk.server
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import fi.pocketsk.bridge.BridgePlugin
 import fi.pocketsk.install.InstallJob
 import fi.pocketsk.net.Failure
@@ -71,6 +72,7 @@ internal object BackupJob {
         // An install's trial run copies `.signalk` as this writes it; the app's update ends the process.
         if (isRunning || ResetJob.isRunning || InstallJob.isRunning || AppUpdater.updating(context)) return false.also { passphrase.fill(' ') }
         val app = context.applicationContext
+        saving = uri
         publish(State.Working(restore = false))
         work(app, restore = false) {
             // Wiped on every way out, a backup with nothing to put in it among them.
@@ -150,6 +152,8 @@ internal object BackupJob {
     }
 
     private fun finish(app: Context, restore: Boolean, e: Throwable) {
+        // The file the picker made for a backup that failed holds nothing a restore could read.
+        if (!restore) saving?.let { discard(app, it) }
         val state = when (e) {
             is AesZip.WrongPassphrase -> State.Failed(restore, Why.WRONG_PASSPHRASE)
             is AesZip.NotOurs -> State.Failed(restore, Why.NOT_A_BACKUP, e.message.orEmpty())
@@ -157,6 +161,31 @@ internal object BackupJob {
         }
         ServerStatus.log(app).note("${if (restore) "restore" else "backup"} failed: $e")
         publish(state)
+    }
+
+    /**
+     * The file the picker made for the backup being saved: it exists before anything is written,
+     * and is removed if the save fails ([finish]). Set under the job's lock, read on its thread.
+     */
+    @Volatile private var saving: Uri? = null
+
+    /**
+     * Removes [uri], a document the picker created for a backup that was never written: refused,
+     * failed, or asked for by a screen that lost its passphrase meanwhile. An empty `.zip` left in
+     * the owner's Drive or Downloads would look like a backup. A provider that cannot delete keeps
+     * it, and the log says so.
+     */
+    fun discard(context: Context, uri: Uri) {
+        val log = ServerStatus.log(context)
+        try {
+            // A provider may answer false rather than throw: the file stayed.
+            if (!DocumentsContract.deleteDocument(context.contentResolver, uri)) log.note("could not remove the unused backup file: the provider kept it")
+        } catch (e: IOException) {
+            log.note("could not remove the unused backup file: $e")
+        } catch (e: RuntimeException) {
+            // Refused or unsupported by the provider: the same.
+            log.note("could not remove the unused backup file: $e")
+        }
     }
 
     /** The file at [uri], refused past [AesZip.MAX_BYTES] before it is all read. */

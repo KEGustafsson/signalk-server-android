@@ -93,20 +93,37 @@ private fun VersionPage(model: AppModel, actions: AppActions, onInstall: () -> U
     }
 }
 
-/** The install with its live log; on to the permissions once it is live, back to the choice if it failed. */
+/**
+ * The install with its live log; on to the permissions once it is live, back to the choice if it
+ * failed. A page with no install running and none ended here is one whose install never began (a
+ * backup, a reset or the app's update was under way, and it was refused) or whose process ended
+ * with the app closed during it, the page coming back with the screen's saved state alone: it
+ * says so and goes back to the choice, or on when a server made it live after all, rather than
+ * wait for an install that will never report.
+ */
 @Composable
 private fun InstallPage(model: AppModel, onBack: () -> Unit, onNext: () -> Unit) {
     val state = model.install
+    val ended = state is InstallManager.State.Done || state is InstallManager.State.Failed
+    val live = model.slots?.liveVersion
     Section(stringResource(R.string.setup_install_title)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (model.installing) CircularProgressIndicator(modifier = Modifier.padding(end = 12.dp))
-            Text(installStateText(state))
+            Text(
+                when {
+                    model.installing || ended -> installStateText(state)
+                    live != null -> stringResource(R.string.setup_install_done, live)
+                    else -> stringResource(R.string.setup_install_not_running)
+                },
+            )
         }
         installTail(state).takeIf { it.isNotEmpty() }?.let { LogText(it.lines().takeLast(TAIL_LINES).joinToString("\n")) }
         when {
             model.installing -> Unit
             state is InstallManager.State.Done -> Button(onClick = onNext) { Text(stringResource(R.string.setup_next)) }
             state is InstallManager.State.Failed -> OutlinedButton(onClick = onBack) { Text(stringResource(R.string.setup_back)) }
+            live != null -> Button(onClick = onNext) { Text(stringResource(R.string.setup_next)) }
+            else -> OutlinedButton(onClick = onBack) { Text(stringResource(R.string.setup_back)) }
         }
     }
 }
