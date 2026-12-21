@@ -69,7 +69,11 @@ if (hasReleaseKey && git("rev-parse", "--is-shallow-repository") == "true") {
 
 android {
     namespace = "fi.pocketsk"
-    compileSdk = 37
+    // 37.2: Compose 1.13 (the BOM 2026.12.00) asks for compiling against Android 37's second
+    // minor release; targetSdk stays 37, so nothing changes at run time.
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
     // The packaging step strips the native libraries with this module's NDK. Without one named it
     // has no llvm-strip and packages them as they are: libnode.so kept 20 MB of static symbol
     // table per ABI. Stripping leaves .dynsym, which addons and the launcher link against.
