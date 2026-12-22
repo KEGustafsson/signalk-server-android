@@ -357,9 +357,19 @@ internal class Supervisor(
                 continue
             }
             when (val d = policy.exited(code, startedAt, now)) {
-                RestartPolicy.Decision.GiveUp -> return failed(
-                    "it stopped ${RestartPolicy.FAILURE_LIMIT} times within ${RestartPolicy.WINDOW_MS / 60_000} min, the last time with exit code $code",
-                )
+                RestartPolicy.Decision.GiveUp -> {
+                    // The give-up is this version's: one made live while it was failing (an
+                    // install that finished meanwhile) is started instead, as a rollback's is.
+                    val live = installs.liveSlot()?.let { installs.installedVersion(it) }
+                    if (live != null && live != version) {
+                        log.note("signalk-server $version stopped too often, but $live has been made live since: starting that")
+                        policy.reset()
+                        continue
+                    }
+                    return failed(
+                        "it stopped ${RestartPolicy.FAILURE_LIMIT} times within ${RestartPolicy.WINDOW_MS / 60_000} min, the last time with exit code $code",
+                    )
+                }
                 is RestartPolicy.Decision.Restart -> if (d.delayMs > 0) {
                     log.note("starting again in ${d.delayMs / 1000} s")
                     publish(ServerState.Waiting(version, d.delayMs, "exit code $code"))

@@ -32,8 +32,9 @@ internal object AppRelease {
 
     /**
      * GitHub's answer to `GET /repos/<owner>/<repo>/releases/latest`, as a release this phone can
-     * install: the arm64 APK when [abis] (the phone's, most preferred first) has arm64-v8a, the
-     * one for every ABI otherwise. Null when it is a draft or a prerelease, its tag is not one the
+     * install: the arm64 APK when the first of [abis] (the phone's, most preferred first) is
+     * arm64-v8a, the one for every ABI otherwise, so a phone that runs arm64 only by translation
+     * gets the build made for it. Null when it is a draft or a prerelease, its tag is not one the
      * workflow makes, or the APK or its checksum is missing. Throws [Json.ParseException] when the
      * answer is not an object.
      */
