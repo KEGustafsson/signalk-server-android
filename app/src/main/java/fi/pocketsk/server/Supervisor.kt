@@ -358,16 +358,23 @@ internal class Supervisor(
             }
             when (val d = policy.exited(code, startedAt, now)) {
                 RestartPolicy.Decision.GiveUp -> {
-                    // The give-up is this version's: one made live while it was failing (an
-                    // install that finished meanwhile) is started instead, as a rollback's is.
-                    val live = installs.liveSlot()?.let { installs.installedVersion(it) }
-                    if (live != null && live != version) {
-                        log.note("signalk-server $version stopped too often, but $live has been made live since: starting that")
+                    // The give-up is this slot's run's: another slot made live while it was
+                    // failing (an install that finished meanwhile, of the same version perhaps)
+                    // is started instead, and so is a restart asked for since. Decided in one
+                    // hold of the lock [promoted] and [restart] take: what they ask for before it
+                    // is seen here, and after it they set [wanted] again, which [finished] honours.
+                    val goOn = synchronized(this) {
+                        val live = installs.liveSlot()
+                        (ask != Ask.NONE || (live != null && live != slot)).also { if (!it) wanted = false }
+                    }
+                    if (goOn) {
+                        log.note("signalk-server $version in slot $slot stopped too often, but something else was asked for since: looking again")
                         policy.reset()
                         continue
                     }
                     return failed(
                         "it stopped ${RestartPolicy.FAILURE_LIMIT} times within ${RestartPolicy.WINDOW_MS / 60_000} min, the last time with exit code $code",
+                        clearWanted = false,
                     )
                 }
                 is RestartPolicy.Decision.Restart -> if (d.delayMs > 0) {
@@ -700,9 +707,14 @@ internal class Supervisor(
         if (state is ServerState.Storage) waiter.wake()
     }
 
-    private fun failed(reason: String): ServerState {
+    /**
+     * Gives up with [reason], said in the log and to the owner; the state to end in. [clearWanted]
+     * is false for a caller that cleared [wanted] itself, under the same hold of the lock as its
+     * decision: cleared again here, a start asked for in between would be lost.
+     */
+    private fun failed(reason: String, clearWanted: Boolean = true): ServerState {
         log.note("giving up: $reason")
-        synchronized(this) { wanted = false }
+        if (clearWanted) synchronized(this) { wanted = false }
         val state = ServerState.Failed(reason, rollbackTarget())
         onAlert(reason, state)
         return state
