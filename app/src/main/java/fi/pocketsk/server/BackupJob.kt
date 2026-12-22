@@ -72,42 +72,54 @@ internal object BackupJob {
         // An install's trial run copies `.signalk` as this writes it; the app's update ends the process.
         if (isRunning || ResetJob.isRunning || InstallJob.isRunning || AppUpdater.updating(context)) return false.also { passphrase.fill(' ') }
         val app = context.applicationContext
-        saving = uri
-        savingBegun = false
         publish(State.Working(restore = false))
         work(app, restore = false) {
-            // Wiped on every way out, a backup with nothing to put in it among them.
             val (entries, bytes) = try {
                 val configDir = NodeRuntime(app).configDir
                 val entries = synchronized(DataStore.LOCK) { Backup.collect(configDir) }
                 entries to ByteArrayOutputStream().also { AesZip.write(it, entries, passphrase) }.toByteArray()
+            } catch (e: Throwable) {
+                discard(app, uri)
+                throw e
             } finally {
+                // On every way out, a backup with nothing to put in it among them.
                 passphrase.fill(' ')
             }
-            try {
-                (app.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("the file cannot be written")).use {
-                    // Emptied by the opening: whatever it held before is gone, and half a backup is worth nothing.
-                    savingBegun = true
-                    it.write(bytes)
-                }
-            } catch (e: Throwable) {
-                // A provider may take the whole file and fail only as it is closed, and not with an
-                // IOException alone: a backup that is there is saved.
-                val holds = if (savingBegun) holds(app, uri, bytes) else false
-                if (holds == null) {
-                    // It may be whole, so it is not for this app to remove.
-                    saving = null
-                    ServerStatus.log(app).note("the backup's file cannot be read back; it is left where it is and may not be whole")
-                }
-                if (holds != true) throw e
-                ServerStatus.log(app).note("the backup's file failed to close ($e), but holds the whole backup")
-            }
-            // Whole, and the owner's from here on: whatever fails after this does not remove it.
-            saving = null
+            write(app, uri, bytes)
             ServerStatus.log(app).note("backup of ${entries.size} settings files saved")
             State.Saved(entries.size)
         }
         return true
+    }
+
+    /**
+     * Writes [bytes], the whole backup, to [uri]. Failing, it removes the file only when it is
+     * known to be worth nothing: never opened and still empty, or read back and not the backup.
+     * Once it is opened, this is the one place that may remove it, so nothing that fails later can.
+     */
+    private fun write(app: Context, uri: Uri, bytes: ByteArray) {
+        // Opening empties the file: whatever it held before is gone, and half a backup is worth nothing.
+        var opened = false
+        try {
+            (app.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("the file cannot be written")).use {
+                opened = true
+                it.write(bytes)
+            }
+        } catch (e: Throwable) {
+            // A provider may take the whole file and fail only as it is closed, and not with an
+            // IOException alone: a backup that is there is saved.
+            when (if (opened) holds(app, uri, bytes) else false) {
+                true -> ServerStatus.log(app).note("the backup's file failed to close ($e), but holds the whole backup")
+                false -> {
+                    discard(app, uri, written = opened)
+                    throw e
+                }
+                null -> {
+                    ServerStatus.log(app).note("the backup's file cannot be read back; it is left where it is and may not be whole")
+                    throw e
+                }
+            }
+        }
     }
 
     /** Restores the backup at [uri]; false, nothing started, while another runs. Wipes [passphrase]. */
@@ -172,8 +184,6 @@ internal object BackupJob {
     }
 
     private fun finish(app: Context, restore: Boolean, e: Throwable) {
-        // The file the picker made for a backup that failed holds nothing a restore could read.
-        if (!restore) saving?.let { discard(app, it, written = savingBegun) }
         val state = when (e) {
             is AesZip.WrongPassphrase -> State.Failed(restore, Why.WRONG_PASSPHRASE)
             is AesZip.NotOurs -> State.Failed(restore, Why.NOT_A_BACKUP, e.message.orEmpty())
@@ -182,15 +192,6 @@ internal object BackupJob {
         ServerStatus.log(app).note("${if (restore) "restore" else "backup"} failed: $e")
         publish(state)
     }
-
-    /**
-     * The file the picker made for the backup being saved: it exists before anything is written,
-     * and is removed if the save fails ([finish]). Set under the job's lock, read on its thread.
-     */
-    @Volatile private var saving: Uri? = null
-
-    /** Whether [saving] has been opened for writing, which empties it. */
-    @Volatile private var savingBegun = false
 
     /**
      * Removes [uri], a document the picker gave for a backup that came to nothing: refused,
