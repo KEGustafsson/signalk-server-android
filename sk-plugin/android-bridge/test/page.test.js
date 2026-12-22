@@ -57,7 +57,8 @@ function page(t, { drop = () => false, before = () => {} } = {}) {
     return res;
   };
   const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
-  const script = /<script>([\s\S]*)<\/script>/.exec(html)[1]
+  // Its one script, between the tags as index.html writes them.
+  const script = html.slice(html.indexOf("<script>") + "<script>".length, html.lastIndexOf("</script>"))
     // Pieces a test can hold: the page's own are of 16 MB.
     .replace("16 * 1024 * 1024", "4");
   vm.runInNewContext(script, {
