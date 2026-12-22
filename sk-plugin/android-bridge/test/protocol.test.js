@@ -53,6 +53,8 @@ test("what is not a known message is dropped with a reason", () => {
   };
   for (const [line, reason] of Object.entries(cases)) assert.deepEqual(parseLine(line), { ok: false, reason }, line);
   assert.deepEqual(parseLine("x".repeat(MAX_LINE + 1)), { ok: false, reason: "line too long" });
+  const long = `{"t":"satellite","url":"http://192.168.1.9:3000","token":"${"a".repeat(MAX_LINE)}"}`;
+  assert.deepEqual(parseLine(long), { ok: false, t: "satellite", reason: "line too long", detail: "this phone's token is not valid" });
 });
 
 test("a delta carries the sensor's source and time", () => {

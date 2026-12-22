@@ -163,7 +163,6 @@ test("a file put there by hand since has not the id of the upload it replaced", 
   fs.utimesSync(`${file}.new`, was.atime, was.mtime);
   fs.renameSync(`${file}.new`, file);
   assert.deepEqual(await listed(), [undefined]);
-  assert.deepEqual(await listed(), [undefined], "and it stays forgotten");
   // Deleted here, and such a one come after it.
   was = await upload();
   await files.remove("charts", "bay.mbtiles", false);
@@ -171,6 +170,50 @@ test("a file put there by hand since has not the id of the upload it replaced", 
   fs.writeFileSync(file, "efgh");
   fs.utimesSync(file, was.atime, was.mtime);
   assert.deepEqual(await listed(), [undefined]);
+});
+
+/** Has `then` run right after the next of `fs`'s `method` whose first path fits `which`, before its caller goes on. */
+function after(t, method, which, then) {
+  const original = fs.promises[method];
+  let ran = false;
+  t.mock.method(fs.promises, method, async (...args) => {
+    const result = await original(...args);
+    if (!ran && which(String(args[0]))) {
+      ran = true;
+      await then();
+    }
+    return result;
+  });
+}
+
+test("a file put there by hand just as an upload takes its place has not its id", async (t) => {
+  const dir = config();
+  const files = new Files({ configDir: dir, free: plenty });
+  const file = path.join(dir, "charts", "bay.mbtiles");
+  after(t, "rename", (from) => from.endsWith(".part"), () => {
+    const { atime, mtime } = fs.statSync(file);
+    fs.writeFileSync(`${file}.new`, "efgh");
+    fs.utimesSync(`${file}.new`, atime, mtime);
+    fs.renameSync(`${file}.new`, file);
+  });
+  assert.equal((await files.put("charts", "bay.mbtiles", 0, 4, 4, body("abcd"), "mine")).done, true);
+  const [listed] = (await files.list("charts")).files;
+  assert.deepEqual([fs.readFileSync(file, "utf8"), listed.upload], ["efgh", undefined]);
+});
+
+test("an upload that ends while the folder is listed, or the file before it deleted, keeps its id", async (t) => {
+  const dir = config();
+  const files = new Files({ configDir: dir, free: plenty });
+  const inFolder = (p) => path.basename(p) === "bay.mbtiles";
+  const upload = (text, id) => files.put("charts", "bay.mbtiles", 0, text.length, text.length, body(text), id);
+  await upload("old", "a");
+  after(t, "stat", inFolder, () => upload("newer", "b"));
+  assert.equal((await files.list("charts")).files[0].upload, undefined, "the file before, looked at");
+  assert.equal((await files.list("charts")).files[0].upload, "b");
+  t.mock.restoreAll();
+  after(t, "rm", inFolder, () => upload("newest", "c"));
+  await files.remove("charts", "bay.mbtiles", false);
+  assert.equal((await files.list("charts")).files[0].upload, "c");
 });
 
 test("two uploads of one name finished together: the file has the id it came under", async () => {

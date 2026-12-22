@@ -105,7 +105,12 @@ const MAX_WATCH = 32;
  * reason}` for anything else, so the caller can count and log what it drops.
  */
 function parseLine(line) {
-  if (line.length > MAX_LINE) return { ok: false, reason: "line too long" };
+  if (line.length > MAX_LINE) {
+    // Not read, but one that names a main server, as the app writes it, still says that the last
+    // one is no longer chosen. Only its token can be this long.
+    const satellite = line.startsWith('{"t":"satellite"') ? { t: "satellite", detail: "this phone's token is not valid" } : {};
+    return { ok: false, reason: "line too long", ...satellite };
+  }
   let msg;
   try {
     msg = JSON.parse(line);

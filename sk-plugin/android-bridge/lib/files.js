@@ -187,21 +187,26 @@ class Files {
    */
   place(part, file, id) {
     const done = this.placing.then(async () => {
+      const sent = await fsp.stat(part);
       await fsp.rename(part, file);
-      if (id === null) this.finished.delete(file);
-      else this.finished.set(file, { id, stamp: stamp(await fsp.stat(file)) });
+      const there = await fsp.stat(file).catch(() => null);
+      // The app can put a file from the USB inbox in its place this very moment: that one is not
+      // this upload, and has no id.
+      const ours = there !== null && there.ino === sent.ino && there.size === sent.size && there.mtimeMs === sent.mtimeMs;
+      if (id !== null && ours) this.finished.set(file, { id, stamp: stamp(there) });
+      else this.finished.delete(file);
     });
     this.placing = done.catch(() => {});
     return done;
   }
 
-  /** The id that `file`, as `st` finds it, was uploaded under; null, and forgotten, when another is there now. */
+  /**
+   * The id that `file`, as `st` finds it, was uploaded under; null when that is another file. The
+   * id is kept all the same: `st` may be of the file before, looked at as the upload took its place.
+   */
   uploadOf(file, st) {
     const f = this.finished.get(file);
-    if (!f) return null;
-    if (f.stamp === stamp(st)) return f.id;
-    this.finished.delete(file);
-    return null;
+    return f && f.stamp === stamp(st) ? f.id : null;
   }
 
   /** Deletes the file `name` in the folder, or the upload of it under way when `upload` is set. */
@@ -218,8 +223,9 @@ class Files {
     const file = path.join(dir, name);
     const st = await fsp.lstat(file).catch(() => null);
     if (!st || !st.isFile()) throw new FilesError(404, "no such file");
-    await fsp.rm(file);
+    // Before the file: after it, the id could be that of an upload just put in its place.
     this.finished.delete(file);
+    await fsp.rm(file);
   }
 
   /**
