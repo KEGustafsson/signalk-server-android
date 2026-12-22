@@ -111,8 +111,37 @@ function boundBeyond(handle) {
   return isLoopback(at.address) ? null : (at.port ?? 0);
 }
 
-/** Whether a NODE_OPTIONS loads this file. */
-const loadsThis = (options) => typeof options === "string" && options.replace(/\\+/g, "/").includes(PRELOAD_NAME);
+/** The arguments in a NODE_OPTIONS, as Node takes it apart: at spaces outside quotes, a backslash inside them before what it means. */
+function argumentsOf(options) {
+  const found = [];
+  let quoted = false;
+  let next = true;
+  for (let i = 0; i < options.length; i++) {
+    let c = options[i];
+    if (c === "\\" && quoted) c = options[++i] ?? "";
+    else if (c === '"') {
+      quoted = !quoted;
+      continue;
+    } else if (c === " " && !quoted) {
+      next = true;
+      continue;
+    }
+    if (next) found.push("");
+    next = false;
+    found[found.length - 1] += c;
+  }
+  return found;
+}
+
+/** Whether a NODE_OPTIONS loads this file: names it in a `--require`, not only somewhere. */
+function loadsThis(options) {
+  if (typeof options !== "string") return false;
+  const args = argumentsOf(options);
+  return args.some((arg, i) => {
+    const file = /^--require=(.*)$/s.exec(arg)?.[1] ?? (["--require", "-r"].includes(args[i - 1]) ? arg : "");
+    return file.replace(/\\/g, "/").endsWith(`/${PRELOAD_NAME}`);
+  });
+}
 
 /** [options] (a NODE_OPTIONS, or none) with this file loaded first; as it is when it loads it already. */
 function withThis(options) {
@@ -121,8 +150,8 @@ function withThis(options) {
   return options ? `${load} ${options}` : load;
 }
 
-/** Whether what is started with [env] is kept on the loopback as it is. */
-const isKept = (env) => env[ENV] === "1" && loadsThis(env.NODE_OPTIONS);
+/** Whether what is started with [env] is kept on the loopback as it is: by names of its own, since a thread is not given the inherited ones. */
+const isKept = (env) => Object.hasOwn(env, ENV) && env[ENV] === "1" && Object.hasOwn(env, "NODE_OPTIONS") && loadsThis(env.NODE_OPTIONS);
 
 /**
  * [env] with what keeps the node started with it on the loopback: the variable, and this file in
@@ -192,7 +221,8 @@ function keepStarted() {
         const env = options?.env ?? process.env;
         // Anything that is no environment is left for the constructor to refuse.
         if (typeof env !== "object" || isKept(env)) super(filename, options);
-        else super(filename, { ...options, env: kept(env) });
+        // Its own names alone, as Node gives them to a thread.
+        else super(filename, { ...options, env: kept({ ...env }) });
       }
     }
   });

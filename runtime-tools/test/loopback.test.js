@@ -234,6 +234,7 @@ test("a worker thread stays on the loopback whatever environment it is given", a
     (async () => {
       const out = [await run(), await run({ env: { MINE: "1" } }), await run({ env: { POCKETSK_LOOPBACK: "0", NODE_OPTIONS: "--no-warnings" } })];
       out.push(await run({ env: SHARE_ENV }), await run({ env: null, execArgv: [] }));
+      out.push(await run({ env: Object.create({ ...process.env }) }), await run({ env: Object.assign(Object.create(process.env), { MINE: "2" }) }));
       delete process.env.POCKETSK_LOOPBACK; delete process.env.NODE_OPTIONS;
       out.push(await run());
       out.push(await run({ env: SHARE_ENV }));
@@ -245,6 +246,7 @@ test("a worker thread stays on the loopback whatever environment it is given", a
   assert.deepEqual(out.pop(), ["true", null], "an ES module's Worker is the same one");
   assert.deepEqual(out.map(([address]) => address), Array(out.length).fill("127.0.0.1"));
   assert.equal(out[1][1], "1", "its own environment is still there");
+  assert.equal(out[6][1], "2", "and beside what it inherits, which a thread is not given");
 });
 
 test("a child process stays on the loopback whatever environment it is given", async () => {
@@ -288,6 +290,16 @@ test("kept: an environment that keeps its process here is not touched, any other
   assert.deepEqual(m.kept({ A: "1" }), { A: "1", [m.ENV]: "1", NODE_OPTIONS: load });
   assert.deepEqual(m.kept({ [m.ENV]: "0", NODE_OPTIONS: "--no-warnings" }), { [m.ENV]: "1", NODE_OPTIONS: `${load} --no-warnings` });
   assert.deepEqual(m.kept(Object.create({ A: "1" })).A, "1", "inherited names go with it, as Node takes them");
+  const inherited = Object.create(usual);
+  assert.deepEqual(m.kept(inherited), usual, "what is only inherited is made its own");
+  // This file named elsewhere than in a --require does not load it.
+  for (const other of ["--redirect-warnings=/tmp/preload/loopback.js", '--title="--require /x/preload/loopback.js"', "--require=/x/preload/loopback.js.bak", "--require=/x/mypreload/loopback.js"]) {
+    assert.equal(m.kept({ [m.ENV]: "1", NODE_OPTIONS: other }).NODE_OPTIONS, `${load} ${other}`);
+  }
+  for (const same of ["-r /x/preload/loopback.js", "--no-warnings --require /x/preload/loopback.js", '--require "/a b/preload/loopback.js"', '"--require=C:\\\\x\\\\preload\\\\loopback.js"']) {
+    const env = { [m.ENV]: "1", NODE_OPTIONS: same };
+    assert.equal(m.kept(env), env, same);
+  }
   assert.deepEqual(m.keptPairs(["A=b=c"]), ["A=b=c", `${m.ENV}=1`, `NODE_OPTIONS=${load}`]);
   assert.deepEqual(m.keptPairs(undefined), [`${m.ENV}=1`, `NODE_OPTIONS=${load}`]);
 });
