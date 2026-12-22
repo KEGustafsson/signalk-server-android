@@ -73,6 +73,7 @@ internal object BackupJob {
         if (isRunning || ResetJob.isRunning || InstallJob.isRunning || AppUpdater.updating(context)) return false.also { passphrase.fill(' ') }
         val app = context.applicationContext
         saving = uri
+        savingBegun = false
         publish(State.Working(restore = false))
         work(app, restore = false) {
             // Wiped on every way out, a backup with nothing to put in it among them.
@@ -83,7 +84,11 @@ internal object BackupJob {
             } finally {
                 passphrase.fill(' ')
             }
-            (app.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("the file cannot be written")).use { it.write(bytes) }
+            (app.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("the file cannot be written")).use {
+                // Emptied by the opening: whatever it held before is gone, and half a backup is worth nothing.
+                savingBegun = true
+                it.write(bytes)
+            }
             ServerStatus.log(app).note("backup of ${entries.size} settings files saved")
             State.Saved(entries.size)
         }
@@ -153,7 +158,7 @@ internal object BackupJob {
 
     private fun finish(app: Context, restore: Boolean, e: Throwable) {
         // The file the picker made for a backup that failed holds nothing a restore could read.
-        if (!restore) saving?.let { discard(app, it) }
+        if (!restore) saving?.let { discard(app, it, written = savingBegun) }
         val state = when (e) {
             is AesZip.WrongPassphrase -> State.Failed(restore, Why.WRONG_PASSPHRASE)
             is AesZip.NotOurs -> State.Failed(restore, Why.NOT_A_BACKUP, e.message.orEmpty())
@@ -169,15 +174,25 @@ internal object BackupJob {
      */
     @Volatile private var saving: Uri? = null
 
+    /** Whether [saving] has been opened for writing, which empties it. */
+    @Volatile private var savingBegun = false
+
     /**
-     * Removes [uri], a document the picker created for a backup that was never written: refused,
+     * Removes [uri], a document the picker gave for a backup that came to nothing: refused,
      * failed, or asked for by a screen that lost its passphrase meanwhile. An empty `.zip` left in
-     * the owner's Drive or Downloads would look like a backup. A provider that cannot delete keeps
-     * it, and the log says so.
+     * the owner's Drive or Downloads would look like a backup. The picker also gives a file that
+     * was there before, chosen to be written over: until this app has [written] to it that is the
+     * owner's earlier backup, so only an empty one goes then. A provider that cannot delete keeps
+     * it, and the log says so. Blocking: a worker thread only.
      */
-    fun discard(context: Context, uri: Uri) {
+    fun discard(context: Context, uri: Uri, written: Boolean = false) {
         val log = ServerStatus.log(context)
         try {
+            val empty = written || context.contentResolver.openInputStream(uri)?.use { it.read() < 0 } == true
+            if (!empty) {
+                log.note("the backup file chosen was there before and is left as it was")
+                return
+            }
             // A provider may answer false rather than throw: the file stayed.
             if (!DocumentsContract.deleteDocument(context.contentResolver, uri)) log.note("could not remove the unused backup file: the provider kept it")
         } catch (e: IOException) {

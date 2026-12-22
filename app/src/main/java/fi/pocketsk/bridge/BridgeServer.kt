@@ -198,8 +198,19 @@ internal class BridgeServer(
             if (!isOpen) return
             if (!queue.offer(line, BridgeProtocol.isReading(line))) {
                 note("bridge: the plugin stopped reading; its connection is closed for it to connect again")
-                close()
+                hangUp()
             }
+        }
+
+        /**
+         * Ends the connection without [close]'s callback, which takes the bridge's lock: a sender
+         * may hold a lock of its own (a serial device's), that the bridge takes under its lock,
+         * and the two would wait for each other. The reader finds the end of the input and closes.
+         */
+        private fun hangUp() {
+            queue.close()
+            try { socket.shutdownInput() } catch (_: IOException) {}
+            try { socket.shutdownOutput() } catch (_: IOException) {}
         }
 
         fun start() {
