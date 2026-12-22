@@ -83,6 +83,13 @@ internal class Supervisor(
     private var wanted = false
     private var node: NodeProcess? = null
     private var ask = Ask.NONE
+
+    /**
+     * A [start] that came with the loop there but no server running: seen by the give-up in
+     * [runLoop], which would otherwise drop it. Served, and so cleared, by the next look or spawn;
+     * one that comes while the server runs asks for nothing and must not count at a later crash.
+     */
+    private var startAsked = false
     private var gate: HealthGate? = null
     private var gateFor: String? = null
 
@@ -136,6 +143,7 @@ internal class Supervisor(
         wanted = true
         if (rollbackFirst) this.rollbackFirst = true
         if (loop != null) {
+            if (node?.process?.isAlive != true) startAsked = true
             if (state is ServerState.Waiting) waiter.wake()
             return
         }
@@ -240,6 +248,7 @@ internal class Supervisor(
             val rollBack = synchronized(this) {
                 if (!wanted) return ServerState.Stopped
                 ask = Ask.NONE
+                startAsked = false
                 rollbackFirst.also { rollbackFirst = false }
             }
             if (rollBack) {
@@ -299,6 +308,7 @@ internal class Supervisor(
             synchronized(this) {
                 node = n
                 runSlot = slot
+                startAsked = false
                 if (trial && gateFor == version && !gateRan) {
                     gate = HealthGate(promotedAt = startedAt)
                     gateRan = true
@@ -340,8 +350,10 @@ internal class Supervisor(
             when (why) {
                 Ask.STOP, Ask.RESTART -> continue
                 Ask.ROLLBACK -> {
-                    rollBackBad(version, synchronized(this) { gateFailure } ?: "failed after its update")
-                    continue
+                    if (rollBackBad(version, synchronized(this) { gateFailure } ?: "failed after its update")) continue
+                    // Nothing to roll back to: the restart policy's from here, as below for a
+                    // crash, and no longer a request the give-up would take for a new one.
+                    synchronized(this) { if (ask == Ask.ROLLBACK) ask = Ask.NONE }
                 }
                 Ask.NONE -> Unit
             }
@@ -360,12 +372,13 @@ internal class Supervisor(
                 RestartPolicy.Decision.GiveUp -> {
                     // The give-up is this slot's run's: another slot made live while it was
                     // failing (an install that finished meanwhile, of the same version perhaps)
-                    // is started instead, and so is a restart asked for since. Decided in one
-                    // hold of the lock [promoted] and [restart] take: what they ask for before it
-                    // is seen here, and after it they set [wanted] again, which [finished] honours.
+                    // is started instead, and so is a start or restart asked for since. Decided in
+                    // one hold of the lock [promoted], [start] and [restart] take: what they ask
+                    // for before it is seen here, and after it they set [wanted] again, which
+                    // [finished] honours.
                     val goOn = synchronized(this) {
                         val live = installs.liveSlot()
-                        (ask != Ask.NONE || (live != null && live != slot)).also { if (!it) wanted = false }
+                        (ask != Ask.NONE || startAsked || (live != null && live != slot)).also { if (!it) wanted = false }
                     }
                     if (goOn) {
                         log.note("signalk-server $version in slot $slot stopped too often, but something else was asked for since: looking again")
