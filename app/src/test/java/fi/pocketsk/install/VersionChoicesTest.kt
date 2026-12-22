@@ -154,4 +154,12 @@ class VersionChoicesTest {
         assertFalse(VersionChoices.isGzip(ByteArray(2)))
         assertFalse(VersionChoices.isGzip(byteArrayOf(0x1f)))
     }
+
+    @Test
+    fun onlySignalkServersOwnPackageIsTaken() {
+        assertTrue(VersionChoices.isServer("""{ "name": "signalk-server", "version": "2.38.2", "dependencies": { "a": "1" } }"""))
+        for (other in listOf(null, "", "{", "[]", "{}", """{"name":"signalk-charts"}""", """{"name":["signalk-server"]}""")) {
+            assertFalse("$other", VersionChoices.isServer(other))
+        }
+    }
 }

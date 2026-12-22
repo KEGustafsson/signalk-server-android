@@ -66,6 +66,13 @@ class ServerVersionTest {
         for (output in listOf("", "\n", "npm warn nothing", "[]", "[\n]", "{}", "\"2.38.0\"", "x\n[\n  \"0.1.24\",\n  \"2.38.0\",\n", "]\n  \"2.38.0\"\n[")) {
             assertNull(output, ServerVersion.published(output))
         }
+        // A version lost to a warning printed into its line: the list would be short of it.
+        for (broken in listOf("\"2.38.0\"npm warn", "npm warn\"2.38.0\"", "\"2.3\nnpm warn8.0\"", "npm warn", "[\n\"2.38.0\"", "\"2.38.0\",")) {
+            val output = "x\n[\n  \"0.1.24\",\n  \"2.37.0\",\n  $broken\n]\n"
+            assertNull(output, ServerVersion.published(output))
+        }
+        assertNull("a comma missing in between", ServerVersion.published("x\n[\n\"2.37.0\"\n\"2.38.0\"\n]"))
+        for (noVersion in listOf("[\"junk\"]", "x\n[\n\"junk\"\n]")) assertNull(noVersion, ServerVersion.published(noVersion))
     }
 
     @Test

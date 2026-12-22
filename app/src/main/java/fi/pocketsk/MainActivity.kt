@@ -52,6 +52,7 @@ import fi.pocketsk.power.PowerProfile
 import fi.pocketsk.satellite.Satellite
 import fi.pocketsk.satellite.SatelliteJob
 import fi.pocketsk.node.NodeRuntime
+import fi.pocketsk.node.Tar
 import fi.pocketsk.server.Backup
 import fi.pocketsk.server.BackupJob
 import fi.pocketsk.server.DataStore
@@ -1194,9 +1195,11 @@ class MainActivity : ComponentActivity() {
         val pick = ++picks
         val app = applicationContext
         transportThread("dock-sideload", onError = { e ->
-            ServerStatus.log(app).note("could not use the file picked, $uri: $e")
+            // Without its address, which can hold a name that is nobody else's business: any file can be picked.
+            ServerStatus.log(app).note("could not use the file picked: ${"$e".replace(uri.toString(), "it")}")
             val why = getString(R.string.setup_version_file_failed, Failure.text(e))
-            runOnUiThread { Toast.makeText(app, why, Toast.LENGTH_LONG).show() }
+            // A pick made since is the one the owner looks at.
+            runOnUiThread { if (pick == picks) Toast.makeText(app, why, Toast.LENGTH_LONG).show() }
         }) {
             val shown = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                 if (c.moveToFirst()) c.getString(0) else null
@@ -1206,7 +1209,7 @@ class MainActivity : ComponentActivity() {
             val partial = File(dir, PARTIAL)
             val target = File(dir, name)
             try {
-                val input = contentResolver.openInputStream(uri) ?: throw IOException("$uri cannot be opened")
+                val input = contentResolver.openInputStream(uri) ?: throw IOException("it cannot be opened")
                 input.use { i ->
                     // Before the copy: any file can be picked, a film of some gigabytes too. An end is -1, no gzip either.
                     val head = ByteArray(2) { i.read().toByte() }
@@ -1216,6 +1219,14 @@ class MainActivity : ComponentActivity() {
                         i.copyTo(o)
                     }
                 }
+                // An install makes room for it where the version kept for going back is: only for a
+                // whole server.
+                val server = try {
+                    VersionChoices.isServer(partial.inputStream().use(Tar::packageJson))
+                } catch (_: IOException) {
+                    false
+                }
+                if (!server) throw IOException(getString(R.string.setup_version_file_bad))
                 if (!partial.renameTo(target)) throw IOException("cannot rename $PARTIAL to $name")
             } catch (e: IOException) {
                 FileTree.deleteQuietly(dir)

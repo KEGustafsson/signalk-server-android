@@ -1,5 +1,6 @@
 package fi.pocketsk.install
 
+import fi.pocketsk.bridge.Json
 import java.net.URI
 import java.net.URISyntaxException
 
@@ -94,6 +95,13 @@ internal object VersionChoices {
 
     /** Whether a file that begins with [head] may be a `.tgz`: gzip's two first bytes. */
     fun isGzip(head: ByteArray): Boolean = head.size >= 2 && head[0] == 0x1f.toByte() && head[1] == 0x8b.toByte()
+
+    /** Whether [packageJson], the one in a picked `.tgz`, is signalk-server's own: any other package cannot run here. */
+    fun isServer(packageJson: String?): Boolean = try {
+        (packageJson?.let(Json::parse) as? Map<*, *>)?.get("name") == InstallManager.PACKAGE
+    } catch (_: Json.ParseException) {
+        false
+    }
 
     /** What a picked file's name may not carry into a path or an npm argument. */
     private val UNSAFE_NAME = Regex("[^A-Za-z0-9._-]")

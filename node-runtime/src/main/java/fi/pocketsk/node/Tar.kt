@@ -19,6 +19,8 @@ import java.util.zip.GZIPInputStream
  * loudly instead of unpacking into something half there. Every path is checked to stay inside
  * the destination, because an entry named `../../shared_prefs/x.xml` would otherwise write over
  * the app's own state.
+ *
+ * It also looks into a package the owner picked, before anything makes room for it ([packageJson]).
  */
 object Tar {
 
@@ -39,13 +41,62 @@ object Tar {
     fun extract(input: InputStream, dest: File, stripComponents: Int = 0): Int {
         require(stripComponents >= 0) { "stripComponents must not be negative" }
         val root = dest.canonicalFile.apply { mkdirs() }
-        val data = DataInputStream(input)
+        var files = 0
+        entries(DataInputStream(input)) { data, type, name, size, header ->
+            if (type != FILE && type != FILE_OLD && type != DIRECTORY) throw TarException("$name: entry type '$type' is not supported")
+            val target = resolve(root, name, stripComponents)
+            if (type == DIRECTORY) {
+                target?.mkdirs()
+                skip(data, size)
+            } else if (target == null) {
+                skip(data, size)
+            } else {
+                target.parentFile?.mkdirs()
+                target.outputStream().use { out -> copy(data, out, size) }
+                skipPadding(data, size)
+                val mode = octal(header, MODE_OFFSET, MODE_LENGTH, "mode")
+                if ((mode and EXEC_BITS) != 0L) target.setExecutable(true)
+                files++
+            }
+        }
+        return files
+    }
+
+    /**
+     * The package.json of the package in the gzip-compressed tar read from [input], as text: the
+     * one straight under the archive's own directory, whatever that is called (`package/` in npm's).
+     * Null when there is none. Reads [input] to its end and writes nothing, so an archive that is
+     * cut off or damaged throws an [IOException] here, before anyone counts on it.
+     */
+    fun packageJson(input: InputStream): String? {
+        val unzipped = GZIPInputStream(input, BUFFER)
+        var text: String? = null
+        entries(DataInputStream(unzipped)) { data, type, name, size, _ ->
+            val path = name.split('/').filter { it.isNotEmpty() && it != "." }
+            if ((type == FILE || type == FILE_OLD) && path.size == 2 && path[1] == "package.json" && size <= MAX_PACKAGE_JSON) {
+                text = String(ByteArray(size.toInt()).also { data.readFully(it) }, Charsets.UTF_8)
+                skipPadding(data, size)
+            } else {
+                skip(data, size)
+            }
+        }
+        // The checksum of it all comes last.
+        val rest = ByteArray(BUFFER)
+        while (unzipped.read(rest) >= 0) Unit
+        return text
+    }
+
+    /**
+     * Goes through the archive in [data], handing [onEntry] each entry's type, its whole name, its
+     * size and its header, with [data] at its contents, which it reads or skips, padding included.
+     * The records that carry a long name are read here.
+     */
+    private fun entries(data: DataInputStream, onEntry: (DataInputStream, Char, String, Long, ByteArray) -> Unit) {
         val header = ByteArray(BLOCK)
         var longName: String? = null
-        var files = 0
         while (true) {
             if (!readBlock(data, header)) throw TarException("archive ends without an end-of-archive block")
-            if (header.all { it == 0.toByte() }) return files
+            if (header.all { it == 0.toByte() }) return
             verifyChecksum(header)
             val type = header[TYPE_OFFSET].toInt().toChar()
             val size = octal(header, SIZE_OFFSET, SIZE_LENGTH, "size")
@@ -58,25 +109,11 @@ object Tar {
                     longName = if (type == PAX) paxPath(body) ?: longName else cString(body, 0, body.size)
                 }
                 PAX_GLOBAL -> skip(data, size)
-                FILE, FILE_OLD, DIRECTORY -> {
+                else -> {
                     val name = longName ?: headerName
                     longName = null
-                    val target = resolve(root, name, stripComponents)
-                    if (type == DIRECTORY) {
-                        target?.mkdirs()
-                        skip(data, size)
-                    } else if (target == null) {
-                        skip(data, size)
-                    } else {
-                        target.parentFile?.mkdirs()
-                        target.outputStream().use { out -> copy(data, out, size) }
-                        skipPadding(data, size)
-                        val mode = octal(header, MODE_OFFSET, MODE_LENGTH, "mode")
-                        if ((mode and EXEC_BITS) != 0L) target.setExecutable(true)
-                        files++
-                    }
+                    onEntry(data, type, name, size, header)
                 }
-                else -> throw TarException("${longName ?: headerName}: entry type '$type' is not supported")
             }
         }
     }
@@ -185,6 +222,8 @@ object Tar {
     private const val BUFFER = 1 shl 16
     /** Larger than any path a pax or GNU name record would hold; anything bigger is not one. */
     private const val MAX_METADATA = 1L shl 16
+    /** Far larger than any package.json; signalk-server's is 8 KB. */
+    private const val MAX_PACKAGE_JSON = 1L shl 20
     private const val EXEC_BITS = 0b001_001_001L
     private const val NAME_LENGTH = 100
     private const val MODE_OFFSET = 100

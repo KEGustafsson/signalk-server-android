@@ -11,6 +11,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.util.zip.GZIPOutputStream
 
 /** Unpacking npm-style tarballs, and refusing the archives that would write outside the destination. */
@@ -171,5 +172,36 @@ class TarTest {
         val body = "20 mtime=1700000000\n17 path=a/b/c.js\n".toByteArray()
         assertEquals("a/b/c.js", Tar.paxPath(body))
         assertNull(Tar.paxPath("20 mtime=1700000000\n".toByteArray()))
+    }
+
+    private fun packageJson(bytes: ByteArray) = Tar.packageJson(ByteArrayInputStream(bytes))
+
+    @Test
+    fun findsThePackagesOwnPackageJsonWhateverItsDirectoryIsCalled() {
+        val long = "package/" + "d/".repeat(60) + "package.json"
+        val npm = TarBuilder()
+            .file("package/examples/one/package.json", "example")
+            .pax(long).file("cut", "long")
+            .entry("package/link", type = '2')
+            .file("package/package.json", "own")
+            .file("package/test/package.json", "test")
+        assertEquals("own", packageJson(npm.tgz()))
+        assertEquals("built", packageJson(TarBuilder().file("signalk-server-abc123/package.json", "built").tgz()))
+        assertNull(packageJson(TarBuilder().file("package.json", "bare").file("package/index.js", "x").tgz()))
+        assertNull(packageJson(TarBuilder().tgz()))
+    }
+
+    @Test
+    fun aPackageCutOffOrDamagedIsNoPackage() {
+        val whole = TarBuilder().file("package/package.json", "own").file("package/data", "0123456789".repeat(2000)).tgz()
+        for (length in listOf(2, 40, whole.size / 2, whole.size - 9, whole.size - 1)) {
+            assertThrows("$length of ${whole.size}", IOException::class.java) { packageJson(whole.copyOf(length)) }
+        }
+        // Its checksum, eight bytes from the end, no longer fits what is in it.
+        val damaged = whole.copyOf().also { it[whole.size - 8] = (it[whole.size - 8] + 1).toByte() }
+        assertThrows(IOException::class.java) { packageJson(damaged) }
+        assertThrows("gzip, but no tar", IOException::class.java) {
+            packageJson(ByteArrayOutputStream().also { b -> GZIPOutputStream(b).use { it.write("a letter, not a package".toByteArray()) } }.toByteArray())
+        }
     }
 }
