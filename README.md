@@ -150,6 +150,8 @@ If the boat already has a Signal K server (a Raspberry Pi, a chart plotter), the
 
 Two switches can also send the phone's sensors and its USB and Bluetooth instruments to the main server, under the phone's own name there. They need read/write access: **Ask for read/write** asks for it. **Stop following** ends the link.
 
+The two servers talk over plain http, as boat servers do, so someone listening on the same network could read the access your main server gave this phone. Use it on the boat's own password-protected Wi-Fi, not on a marina's or a guest network.
+
 ## More on the phone
 
 - **Quick Settings tiles.** **Signal K** starts and stops the server. **Night filter** turns the red filter on and off. Add them from the phone's Quick Settings editor.

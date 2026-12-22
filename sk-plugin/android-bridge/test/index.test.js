@@ -505,6 +505,57 @@ test("the app's satellite message follows the main server, and the link's state 
   await until(() => lines().at(-1).state === "off");
 });
 
+test("a main server that cannot be followed ends following the last one, and the app hears why", async (t) => {
+  const sock = socketPath();
+  let received = "";
+  let conn = null;
+  const made = [];
+  class FakeSocket {
+    constructor(url) {
+      this.url = url;
+      made.push(this);
+    }
+    send() {
+      this.sent = true;
+    }
+    close() {
+      this.closed = true;
+    }
+  }
+  const server = await listen(sock, (c) => {
+    conn = c;
+    c.setEncoding("utf8");
+    c.on("data", (d) => (received += d));
+  });
+  const fetch = async () => ({ ok: true, json: async () => ({ status: "loggedIn", authenticationRequired: true, userLevel: "readwrite" }) });
+  const p = plugin(fakeApp(), { env: { POCKETSK_BRIDGE: sock }, WebSocket: FakeSocket, fetch });
+  t.after(async () => {
+    p.stop();
+    await server.closeAll();
+  });
+  p.start({});
+  await until(() => conn !== null);
+  const last = () => received.split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((m) => m.t === "satellite").at(-1);
+  const follow = (msg) => conn.write(`${JSON.stringify({ t: "satellite", label: "pocketsk.0b1c2d3e", push: { sensors: true }, ...msg })}\n`);
+  follow({ url: "http://192.168.1.9:3000", token: "a.b.c" });
+  await until(() => made.length === 1);
+  made[0].onmessage({ data: JSON.stringify({ self: "vessels.urn:mrn:signalk:uuid:main" }) });
+  await until(() => last()?.write === true);
+  follow({ url: "http://[fe80::1%wlan0]:3000", token: "a.b.c" });
+  await until(() => last().state === "unreachable");
+  assert.deepEqual(last(), { t: "satellite", state: "unreachable", detail: "the address is not valid", write: null });
+  assert.equal(made[0].closed, true);
+  conn.write('{"t":"sensor","path":"environment.outside.pressure","value":101000,"src":"android.baro","ts":0}\n');
+  await until(() => p.statusNow().sensors === 1);
+  assert.equal(made[0].sent, undefined, "nothing of this phone's goes to a server no longer chosen");
+  assert.equal(made.length, 1);
+  follow({ url: "http://192.168.1.10:3000", token: "a.b.c" });
+  await until(() => made.length === 2);
+  follow({ url: "http://192.168.1.10:3000", token: "not a token" });
+  await until(() => last().detail === "this phone's token is not valid");
+  assert.equal(made[1].closed, true);
+});
+
 test("a line the server throws on is said in its log once, and the next lines are read", async (t) => {
   const sock = socketPath();
   let conn = null;

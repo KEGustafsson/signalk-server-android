@@ -513,6 +513,9 @@ module.exports = function androidBridge(app, deps = {}) {
     if (!parsed.ok) {
       stats.dropped++;
       app.debug(`dropped a line from the phone: ${parsed.reason}`);
+      // The owner chose another main server, or none: whatever the line said, the one followed
+      // until now must not go on getting this phone's data.
+      if (parsed.t === "satellite") satellite?.refuse(parsed.detail);
       return;
     }
     const msg = parsed.msg;

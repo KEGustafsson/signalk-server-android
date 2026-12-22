@@ -244,6 +244,102 @@ test("a stream that falls silent is opened again", async (t) => {
   assert.ok(states.some(([state, detail]) => state === "unreachable" && /no data for/.test(detail)));
 });
 
+test("a main server that turns the phone away after its hello is asked less and less often", async (t) => {
+  // It took no token when the phone began to follow it; now its security is on and read by nobody.
+  const { s, WebSocket } = setup({ status: { status: "notLoggedIn", authenticationRequired: true }, firstDelayMs: 5, maxDelayMs: 10000 });
+  t.after(() => s.stop());
+  s.follow("http://192.168.1.9:3000", null);
+  const delays = [];
+  for (let i = 0; i < 4; i++) {
+    delays.push(s.delayMs);
+    WebSocket.made[i].hello();
+    await until(() => WebSocket.made.length === i + 2);
+  }
+  assert.deepEqual(delays, [5, 10, 20, 40]);
+  // The same for one that ends every stream it has just opened.
+  WebSocket.made[4].hello();
+  WebSocket.made[4].onclose({ code: 1000 });
+  assert.equal(s.delayMs, 160);
+});
+
+test("a connection that lasted starts the waits over", async (t) => {
+  const { s, WebSocket } = setup({ firstDelayMs: 5, maxDelayMs: 30 });
+  t.after(() => s.stop());
+  s.follow("http://192.168.1.9:3000", "a.b.c");
+  for (let i = 0; i < 3; i++) {
+    WebSocket.made[i].fail("ECONNREFUSED");
+    await until(() => WebSocket.made.length === i + 2);
+  }
+  assert.equal(s.delayMs, 30);
+  WebSocket.made[3].hello();
+  await new Promise((r) => setTimeout(r, 40));
+  WebSocket.made[3].fail("gone");
+  assert.equal(s.delayMs, 10, "waits the first delay, and doubles from there");
+});
+
+test("a token the main server no longer knows is said so, though it lets anyone read", async (t) => {
+  // signalk-server turns the stream away for a token it does not know, whatever it lets others read.
+  const { s, states, WebSocket } = setup({ status: { status: "notLoggedIn", authenticationRequired: true, readOnlyAccess: true } });
+  t.after(() => s.stop());
+  s.follow("http://192.168.1.9:3000", "a.b.c");
+  WebSocket.made[0].fail("Received network error or non-101 status code.");
+  await until(() => states.some(([state]) => state === "unauthorized"));
+  assert.match(states.find(([state]) => state === "unauthorized")[1], /token/);
+});
+
+test("a main server with nothing to say is asked, and kept while it answers", async (t) => {
+  const { s, states, WebSocket } = setup({ silentMs: 60 });
+  t.after(() => s.stop());
+  s.follow("http://192.168.1.9:3000", "a.b.c");
+  const ws = WebSocket.made[0];
+  ws.send = function (msg) {
+    const asked = JSON.parse(msg);
+    (this.sent ??= []).push(asked);
+    // As signalk-server answers for a request it does not have.
+    if (this.sent.length <= 4) this.receive({ requestId: asked.requestId, statusCode: 404 });
+  };
+  ws.hello();
+  await until(() => ws.sent?.length === 4);
+  assert.deepEqual(ws.sent[0], { requestId: "pocketsk-alive", query: true });
+  assert.equal(ws.closed, false);
+  assert.deepEqual(states.at(-1), ["connected", null], "120 ms of nothing else, twice what it may be silent");
+  assert.equal(s.status().deltas, 0, "an answer is no delta");
+  await until(() => WebSocket.made.length === 2);
+  assert.ok(states.some(([state, detail]) => state === "unreachable" && /no data for/.test(detail)), "no answer, and it is taken as gone");
+});
+
+test("a hello said twice is one connection: access is asked for once, and what it said stands", async (t) => {
+  let calls = 0;
+  const fetch = async () => {
+    calls++;
+    if (calls === 1) throw new Error("unreachable");
+    return { ok: true, json: async () => ({ status: "loggedIn", authenticationRequired: true, userLevel: "readwrite" }) };
+  };
+  const { s, WebSocket, app } = setup({ fetch });
+  t.after(() => s.stop());
+  s.follow("http://192.168.1.9:3000", "a.b.c");
+  WebSocket.made[0].hello();
+  WebSocket.made[0].hello("vessels.urn:mrn:signalk:uuid:renamed");
+  await until(() => s.status().write === true);
+  WebSocket.made[0].hello("vessels.urn:mrn:signalk:uuid:renamed");
+  assert.equal(s.status().write, true);
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(calls, 2);
+  WebSocket.made[0].receive({ context: "vessels.urn:mrn:signalk:uuid:renamed", updates: [{ $source: "a.b", values: [{ path: "x", value: 1 }] }] });
+  assert.equal("context" in app.deltas[0][1], false);
+});
+
+test("a connection lost while its access is asked for again leaves no timer behind", async (t) => {
+  const { s, WebSocket } = setup({ status: null, firstDelayMs: 1000, maxDelayMs: 1000 });
+  t.after(() => s.stop());
+  s.follow("http://192.168.1.9:3000", "a.b.c");
+  WebSocket.made[0].hello();
+  await until(() => s.accessTimer !== null);
+  WebSocket.made[0].fail("gone");
+  assert.equal(s.accessTimer, null);
+  assert.equal(s.openedAt, null);
+});
+
 test("the same target again changes nothing, another replaces it, and none is off", () => {
   const { s, states, WebSocket } = setup();
   s.follow("http://192.168.1.9:3000", "a.b.c");

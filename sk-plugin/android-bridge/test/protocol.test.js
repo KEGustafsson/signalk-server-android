@@ -285,10 +285,10 @@ test("the app names the main server to follow, plain http with a token or none, 
   assert.deepEqual(parseLine(JSON.stringify({ t: "satellite", url: "http://pi.local:3000", label: "android.x", push: { sensors: true } })).msg.push, none, "no label, nothing sent");
   assert.deepEqual(parseLine(JSON.stringify({ t: "satellite", url: "http://pi.local:3000", label, push: 1 })).msg.push, none);
   for (const url of ["https://192.168.1.9:3443", "http://192.168.1.9", "http://192.168.1.9:3000/admin", "http://a b:3000", "http://x:70000", 3000]) {
-    assert.deepEqual(parseLine(JSON.stringify({ t: "satellite", url })), { ok: false, reason: "satellite with a bad url" }, String(url));
+    assert.deepEqual(parseLine(JSON.stringify({ t: "satellite", url })), { ok: false, t: "satellite", reason: "satellite with a bad url", detail: "the address is not valid" }, String(url));
   }
   for (const bad of ["not a token", "a.b", 42, "a.b.c".repeat(1000)]) {
-    assert.deepEqual(parseLine(JSON.stringify({ t: "satellite", url: "http://192.168.1.9:3000", token: bad })), { ok: false, reason: "satellite with a bad token" });
+    assert.deepEqual(parseLine(JSON.stringify({ t: "satellite", url: "http://192.168.1.9:3000", token: bad })), { ok: false, t: "satellite", reason: "satellite with a bad token", detail: "this phone's token is not valid" });
   }
 });
 
