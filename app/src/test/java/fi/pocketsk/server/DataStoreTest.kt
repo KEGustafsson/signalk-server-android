@@ -235,6 +235,17 @@ class DataStoreTest {
     }
 
     @Test
+    fun keptCopiesAreNotTakenForDataFolders() {
+        server()
+        write(File(cardA, "charts.changed/a.mbtiles"), "a")
+        write(File(cardA, "charts.changed-2/b.mbtiles"), "b")
+        store().place(cardA)
+        assertFalse(File(config, "charts.changed").exists())
+        assertFalse(File(config, "charts.changed-2").exists())
+        assertEquals("b", File(cardA, "charts.changed-2/b.mbtiles").readText())
+    }
+
+    @Test
     fun anUnchangedOldCopyIsDeleted() {
         server()
         store().place(cardA)

@@ -123,7 +123,7 @@ internal class DataStore(
         fun scan(dir: File, prefix: String, keep: Set<String>, card: Boolean) {
             for (f in dir.listFiles().orEmpty()) {
                 val name = f.name
-                if (name in keep || name.startsWith(".") || name.endsWith(PARTIAL) || name.endsWith(MOVED) || name.endsWith(CHANGED)) continue
+                if (name in keep || name.startsWith(".") || name.endsWith(PARTIAL) || name.endsWith(MOVED) || KEPT_NAME.containsMatchIn(name)) continue
                 val rel = prefix + name
                 if (isDir(f) || (!card && linkTarget(f, rel) != null)) found += rel
             }
@@ -155,7 +155,7 @@ internal class DataStore(
         FileTree.delete(partial)
         // A move interrupted after the card's copy was renamed aside: that is the data.
         val from = if (isDir(src)) src else File(src.path + MOVED).takeIf { isDir(it) }
-        var seen = emptyMap<String, Long>()
+        var seen = emptyMap<String, Signature>()
         if (from != null) {
             seen = copyTree(from, partial, rel, "the phone")
         } else {
@@ -165,8 +165,7 @@ internal class DataStore(
         Files.delete(link.toPath())
         Files.move(partial.toPath(), link.toPath())
         if (from != null) {
-            val moved = if (from == src) File(src.path + MOVED).also { Files.move(src.toPath(), it.toPath()) } else from
-            retire(moved, File(src.path + CHANGED), seen, rel)
+            retire(from, File(src.path + MOVED), File(src.path + CHANGED), seen, rel)
         }
     }
 
@@ -181,7 +180,7 @@ internal class DataStore(
         there.parentFile?.let { Files.createDirectories(it.toPath()) }
         // A move interrupted after the old copy was renamed aside: that is the data.
         val from = if (isDir(linked)) linked else File(linked.path + MOVED).takeIf { isDir(it) }
-        var seen = emptyMap<String, Long>()
+        var seen = emptyMap<String, Signature>()
         if (from != null) {
             val staging = File(there.path + PARTIAL)
             FileTree.delete(staging)
@@ -196,8 +195,7 @@ internal class DataStore(
         Files.createSymbolicLink(next.toPath(), there.toPath())
         Files.move(next.toPath(), here.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         if (from != null) {
-            val moved = if (from == linked) File(linked.path + MOVED).also { Files.move(linked.toPath(), it.toPath()) } else from
-            retire(moved, File(linked.path + CHANGED), seen, rel)
+            retire(from, File(linked.path + MOVED), File(linked.path + CHANGED), seen, rel)
         }
     }
 
@@ -304,7 +302,7 @@ internal class DataStore(
      * first, so a card that cannot take the folder refuses it before anything is written.
      * Returns each copied file's [signature] by its path under [from], for [retire].
      */
-    private fun copyTree(from: File, to: File, rel: String, where: String): Map<String, Long> {
+    private fun copyTree(from: File, to: File, rel: String, where: String): Map<String, Signature> {
         val size = treeSize(from)
         val room = free(to.parentFile ?: to)
         if (room < size + MARGIN) {
@@ -312,7 +310,7 @@ internal class DataStore(
         }
         val src = from.toPath()
         val dst = to.toPath()
-        val seen = HashMap<String, Long>()
+        val seen = HashMap<String, Signature>()
         Files.walkFileTree(src, object : SimpleFileVisitor<Path>() {
             override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
                 Files.createDirectories(dst.resolve(src.relativize(dir).toString()))
@@ -338,19 +336,27 @@ internal class DataStore(
         return seen
     }
 
-    /** A file's size and time in one number: what [copyTree] saw, for [changedSince] to compare. */
-    private fun signature(attrs: BasicFileAttributes): Long = attrs.size() * 31 + attrs.lastModifiedTime().toMillis()
+    /**
+     * A file's size and time as [copyTree] saw them, for [changedSince] to compare. The two are
+     * kept apart: a sum of them could match for two different files.
+     */
+    private data class Signature(val size: Long, val modified: Long)
+
+    private fun signature(attrs: BasicFileAttributes) = Signature(attrs.size(), attrs.lastModifiedTime().toMillis())
 
     /**
      * The old copy [old] of [rel], once the link has left it: deleted, unless a computer changed it
      * while it was copied (a file added, or one whose size or time differs from what [seen]
      * recorded). Such a copy is a folder the computer can see over USB, and deleting it would
      * lose that change, so it is kept as [kept] (with a number when that is taken) for the owner
-     * to take what they need from, and said in [note].
+     * to take what they need from, and said in [note]. Checked before it is renamed [moved] on its
+     * way out: a `.moved` folder is one the next start deletes unseen ([sweep], [recover]), so a
+     * changed copy must never wear that name, even for a moment the app might not outlive.
      */
-    private fun retire(old: File, kept: File, seen: Map<String, Long>, rel: String) {
+    private fun retire(old: File, moved: File, kept: File, seen: Map<String, Signature>, rel: String) {
         if (!changedSince(old, seen)) {
-            FileTree.delete(old)
+            val gone = if (old.name.endsWith(MOVED)) old else moved.also { Files.move(old.toPath(), it.toPath()) }
+            FileTree.delete(gone)
             return
         }
         var target = kept
@@ -361,7 +367,7 @@ internal class DataStore(
     }
 
     /** Whether [dir] holds a file [seen] does not, or one changed since; links are not followed. */
-    private fun changedSince(dir: File, seen: Map<String, Long>): Boolean {
+    private fun changedSince(dir: File, seen: Map<String, Signature>): Boolean {
         val root = dir.toPath()
         var changed = false
         Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
@@ -438,6 +444,9 @@ internal class DataStore(
         private const val PARTIAL = ".partial"
         private const val MOVED = ".moved"
         private const val CHANGED = ".changed"
+
+        /** A copy [retire] kept: `<name>.changed`, or `.changed-2` and on when that was taken. */
+        private val KEPT_NAME = Regex("""\.changed(-\d+)?$""")
         private const val FROM_PHONE = ".from-phone"
         private const val COMPARE_BUFFER = 64 * 1024
 
