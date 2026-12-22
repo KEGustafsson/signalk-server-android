@@ -291,7 +291,11 @@ internal object SatelliteJob {
                     if (outcome.why == Satellite.Why.ALREADY_ASKED && href == null) {
                         // The request in the way may be this phone's own, whose late answer an
                         // earlier run kept while this one was asking ([keep]): it is polled.
-                        href = synchronized(this) { prefs.href?.takeIf { gen == generation && prefs.askedOf == url } }
+                        href = synchronized(this) {
+                            prefs.href?.takeIf { gen == generation && prefs.askedOf == url }
+                                // Waited for again, also by the next process ([resume]).
+                                ?.also { prefs.asking(url, name, it, keepFollowing = write) }
+                        }
                         if (href != null) {
                             resumed = true
                             continue

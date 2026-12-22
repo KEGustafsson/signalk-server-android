@@ -26,7 +26,7 @@ import fi.pocketsk.bridge.PhoneAlarm
  * where there is something to do about it, and Close. Also the Dock's alarms card, in [AlarmRows].
  */
 @Composable
-internal fun AlarmScreen(view: AlarmBook.View, onSilence: (String) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
+internal fun AlarmScreen(view: AlarmBook.View, onSilence: (Alarm) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp),
@@ -47,7 +47,7 @@ internal fun AlarmScreen(view: AlarmBook.View, onSilence: (String) -> Unit, onCl
 
 /** Every alarm with its Silence, or a word that it is silenced on the phone. */
 @Composable
-internal fun AlarmRows(view: AlarmBook.View, onSilence: (String) -> Unit, large: Boolean = false) {
+internal fun AlarmRows(view: AlarmBook.View, onSilence: (Alarm) -> Unit, large: Boolean = false) {
     for (a in view.alarms) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (!large || a != view.head) Text(alarmLine(a))
@@ -55,7 +55,7 @@ internal fun AlarmRows(view: AlarmBook.View, onSilence: (String) -> Unit, large:
             if (quiet) Text(stringResource(R.string.alarm_quiet_here), style = MaterialTheme.typography.bodySmall)
             if (a.action != null || !quiet) {
                 Button(
-                    onClick = { onSilence(a.id) },
+                    onClick = { onSilence(a) },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                     modifier = if (large) Modifier.fillMaxWidth() else Modifier,
                 ) { Text(stringResource(PhoneAlarm.actionLabel(a))) }

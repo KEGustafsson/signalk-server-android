@@ -30,7 +30,7 @@ class AlarmBookTest {
     @Test
     fun silenceQuietsThePhoneAtOnceUntilTheAlarmGetsWorse() {
         book.update(listOf(anchor))
-        assertEquals(anchor, book.silence("a"))
+        assertEquals(anchor, book.silence("a", "silence"))
         assertFalse(book.view().ring)
         assertEquals(setOf("a"), book.view().quiet)
         // The server could not silence it: still quiet here.
@@ -42,7 +42,7 @@ class AlarmBookTest {
     @Test
     fun aSilenceTheServerNeverShowedIsSaidAgainAndOneItTookIsNot() {
         book.update(listOf(anchor, engine))
-        book.silence("a")
+        book.silence("a", "silence")
         // Still sounding there: it has not heard.
         book.update(listOf(anchor, engine))
         assertEquals(listOf(anchor), book.untaken())
@@ -56,8 +56,8 @@ class AlarmBookTest {
     @Test
     fun aSilenceIsNotSaidAgainForAnAlarmThatWentOrGotWorse() {
         book.update(listOf(anchor, engine))
-        book.silence("a")
-        book.silence("e")
+        book.silence("a", "silence")
+        book.silence("e", "silence")
         book.update(listOf(anchor.copy(state = "emergency")))
         assertTrue(book.untaken().isEmpty())
     }
@@ -65,16 +65,19 @@ class AlarmBookTest {
     @Test
     fun aSilenceIsNotSaidAgainForAnAlarmThatOffersSomethingElseByNow() {
         book.update(listOf(anchor, engine.copy(action = null)))
-        book.silence("a")
-        book.silence("e")
+        book.silence("a", "silence")
+        book.silence("e", null)
         book.update(listOf(anchor.copy(action = "acknowledge"), engine))
+        assertTrue(book.untaken().isEmpty())
+        // Acknowledged there meanwhile, and raised again: not the owner's old choice to make.
+        book.update(listOf(anchor, engine))
         assertTrue(book.untaken().isEmpty())
     }
 
     @Test
     fun anAlarmThatGoesAndComesBackRingsAgain() {
         book.update(listOf(anchor))
-        book.silence("a")
+        book.silence("a", "silence")
         assertFalse(book.update(emptyList()).ring)
         assertTrue(book.update(listOf(anchor)).ring)
     }
@@ -82,23 +85,31 @@ class AlarmBookTest {
     @Test
     fun silencingOneLeavesTheOtherRinging() {
         book.update(listOf(anchor, engine))
-        book.silence("a")
+        book.silence("a", "silence")
         assertTrue(book.view().ring)
-        book.silence("e")
+        book.silence("e", "silence")
         assertFalse(book.view().ring)
+    }
+
+    @Test
+    fun aSilencePressedAsTheAlarmBecameAnEmergencyLeavesItRinging() {
+        book.update(listOf(anchor.copy(state = "emergency", action = "acknowledge")))
+        assertNull(book.silence("a", "silence"))
+        assertTrue(book.view().ring)
+        assertTrue(book.untaken().isEmpty())
     }
 
     @Test
     fun silenceOfAnUnknownAlarmDoesNothing() {
         book.update(listOf(anchor))
-        assertNull(book.silence("x"))
+        assertNull(book.silence("x", "silence"))
         assertTrue(book.view().ring)
     }
 
     @Test
     fun clearForgetsEverything() {
         book.update(listOf(anchor))
-        book.silence("a")
+        book.silence("a", "silence")
         assertEquals(AlarmBook.View.NONE, book.clear())
         assertNull(book.view().head)
         assertTrue(book.update(listOf(anchor)).ring)

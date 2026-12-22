@@ -34,6 +34,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import fi.pocketsk.bridge.BleScanner
 import fi.pocketsk.bridge.BluetoothSerial
+import fi.pocketsk.bridge.BridgeProtocol.Alarm
 import fi.pocketsk.bridge.SerialPrefs
 import fi.pocketsk.bridge.UsbSerial
 import fi.pocketsk.install.InstallJob
@@ -65,6 +66,7 @@ import fi.pocketsk.server.ServerState
 import fi.pocketsk.server.ServerStatus
 import fi.pocketsk.server.ServerUsage
 import fi.pocketsk.server.SignalKService
+import fi.pocketsk.server.WebappRequest
 import fi.pocketsk.signalk.SignalKDiscovery
 import fi.pocketsk.signalk.Webapps
 import fi.pocketsk.ui.AppActions
@@ -111,54 +113,15 @@ class MainActivity : ComponentActivity() {
     /** Null until the first read of the prefs and the slots says which screen comes first. */
     private var setupDone by mutableStateOf<Boolean?>(null)
 
-    /**
-     * A webapp asked for by a shortcut, a deep link or the Webapps card, opened in the browser
-     * once the server answers. Main thread only; kept across a rotation.
-     */
-    private var pendingWebapp: String? = null
-
-    /**
-     * True when [pendingWebapp] came while the server was stopping: it is started once the stop
-     * is over. Only then, so a stop asked for after the link (from the tile, say) is not undone.
-     * Set when the request comes ([requestWebapp]), never inferred later, and kept across a
-     * rotation: after one, a server found stopping may be stopping for the owner. Main thread.
-     */
-    private var startWhenStopped = false
-
-    /**
-     * [ServerStatus.stops] when [pendingWebapp] came: a stop since then drops it, whether this
-     * screen was told of that stop or was away, or got to hear only of the start after it.
-     */
-    private var stopsWhenAsked = 0
-
-    /** Whether the server, now in [state] after [stops], came to rest since the webapp was asked for, but for the stop it waits for. */
-    private fun stoppedSinceAsked(state: ServerState, stops: Int): Boolean =
-        stops - stopsWhenAsked !in 0..(if (startWhenStopped) 1 else 0) || (startWhenStopped && state is ServerState.Failed)
+    /** The webapp asked for and not opened yet. Main thread only; kept across a rotation. */
+    private var pendingWebapp: WebappRequest? = null
 
     private val serverObserver = ServerStatus.Observer { state ->
         val before = model.server
         val wasActive = before.isActive
         model.server = state
         refreshLog()
-        // Counted rather than told from [state] and [before], which miss a stop with a start right
-        // after it. The one stop a webapp may be waiting for is no reason to drop it.
-        val stops = ServerStatus.stops
-        if (stoppedSinceAsked(state, stops)) {
-            // The server gave up (the Dock and the notification say why), a restart or rollback
-            // that was stopping it included, or was stopped before it answered (from the Dock, the
-            // tile or the notification): the webapp asked for is dropped, or it would open by
-            // surprise whenever the server is next started by hand. One asked for while it is
-            // stopping still starts it once it has stopped; one asked for while it is Stopped or
-            // Failed starts it.
-            pendingWebapp = null
-            startWhenStopped = false
-        } else if (startWhenStopped && state !is ServerState.Stopping) {
-            startWhenStopped = false
-            stopsWhenAsked = stops
-            serveWebapp()
-        } else {
-            openPendingWebapp()
-        }
+        serveWebapp(start = false)
         model.devices = ServerStatus.devices
         model.alarms = ServerStatus.alarms
         model.locationHeld = ServerStatus.locationHeld
@@ -301,21 +264,21 @@ class MainActivity : ComponentActivity() {
         transportThread("dock-first-read", onError = {
             runOnUiThread {
                 setupDone = prefs.setupDone
-                serveWebapp()
+                serveWebapp(start = true)
             }
         }) {
             val done = prefs.setupDone || installs.liveSlot() != null
             runOnUiThread {
                 setupDone = done
-                serveWebapp()
+                serveWebapp(start = true)
             }
         }
         // Before the observer, which may finish them at once: a restart or a webapp asked for
         // before a rotation.
         restartPending = savedInstanceState?.getBoolean(STATE_RESTART_PENDING) == true
-        pendingWebapp = savedInstanceState?.getString(STATE_PENDING_WEBAPP)
-        startWhenStopped = savedInstanceState?.getBoolean(STATE_START_WHEN_STOPPED) == true
-        stopsWhenAsked = savedInstanceState?.getInt(STATE_STOPS_WHEN_ASKED) ?: ServerStatus.stops
+        pendingWebapp = savedInstanceState?.getString(STATE_PENDING_WEBAPP)?.let {
+            WebappRequest(it, savedInstanceState.getInt(STATE_WEBAPP_RESTS), savedInstanceState.getInt(STATE_WEBAPP_STOPPING, -1).takeIf { n -> n >= 0 })
+        }
         observeServer()
         // Not from onResume, which runs before the lifecycle says RESUMED: AndroidX moves it there
         // only once onResume has returned, so the check in finishRestart would always fail.
@@ -412,9 +375,11 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(STATE_RESTART_PENDING, restartPending)
-        outState.putString(STATE_PENDING_WEBAPP, pendingWebapp)
-        outState.putBoolean(STATE_START_WHEN_STOPPED, startWhenStopped)
-        outState.putInt(STATE_STOPS_WHEN_ASKED, stopsWhenAsked)
+        pendingWebapp?.let {
+            outState.putString(STATE_PENDING_WEBAPP, it.name)
+            outState.putInt(STATE_WEBAPP_RESTS, it.rests)
+            outState.putInt(STATE_WEBAPP_STOPPING, it.stopping ?: -1)
+        }
     }
 
     /**
@@ -463,37 +428,29 @@ class MainActivity : ComponentActivity() {
 
     /** A webapp asked for by a shortcut, a deep link or the Webapps card: opened once the server answers. */
     private fun requestWebapp(name: String) {
-        pendingWebapp = name
         // Together, and from the server itself: the screen may not have been told of the last change.
-        synchronized(ServerStatus) {
-            startWhenStopped = ServerStatus.state is ServerState.Stopping
-            stopsWhenAsked = ServerStatus.stops
-        }
-        serveWebapp()
+        pendingWebapp = synchronized(ServerStatus) { WebappRequest.of(name, ServerStatus.state, ServerStatus.stops) }
+        serveWebapp(start = true)
     }
 
     /**
-     * [pendingWebapp], once it is known whether a server is installed: with none (the wizard
-     * not finished) there is nothing to open and the link is dropped; with one, a stopped server
-     * is started first, the way the tile starts it (a stopping one once it has stopped), and the
-     * webapp opens when it answers.
+     * [pendingWebapp], once it is known whether a server is installed: with none (the wizard not
+     * finished) there is nothing to open and the link is dropped. With one, it is dropped, waits
+     * or stands as [WebappRequest.follow] says, a server at rest is started for it, the way the
+     * tile starts it, when [start] or when the stop it waited for is over, and the webapp opens in
+     * the browser when the server answers: now, or at a later state.
      */
-    private fun serveWebapp() {
-        if (pendingWebapp == null) return
-        when (setupDone) {
-            null -> return
-            false -> pendingWebapp = null
-            true -> {
-                val (state, stops) = synchronized(ServerStatus) { ServerStatus.state to ServerStatus.stops }
-                if (stoppedSinceAsked(state, stops)) {
-                    // Stopped since, and this screen is about to hear of it: not started again.
-                    pendingWebapp = null
-                    startWhenStopped = false
-                    return
-                }
-                if (!state.isActive) startServer()
-                openPendingWebapp()
-            }
+    private fun serveWebapp(start: Boolean) {
+        val asked = pendingWebapp ?: return
+        if (setupDone == null) return
+        val (state, stops) = synchronized(ServerStatus) { ServerStatus.state to ServerStatus.stops }
+        val now = if (setupDone == true) asked.follow(state, stops) else null
+        pendingWebapp = now
+        if (now == null || now.stopping != null) return
+        if (!state.isActive && (start || asked.stopping != null)) startServer()
+        if (state is ServerState.Running && state.answering) {
+            pendingWebapp = null
+            ServerActions.openWebapp(this, now.name)
         }
     }
 
@@ -605,15 +562,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Opens [pendingWebapp] in the browser if the server answers now; otherwise a later state will. */
-    private fun openPendingWebapp() {
-        val name = pendingWebapp ?: return
-        val running = ServerStatus.state as? ServerState.Running ?: return
-        if (!running.answering) return
-        pendingWebapp = null
-        ServerActions.openWebapp(this, name)
-    }
-
     // ---- what the screens ask for ----------------------------------------------------------------
 
     /** The screens' [AppActions], kept off the activity's public face (the types are the app's own). */
@@ -653,7 +601,7 @@ class MainActivity : ComponentActivity() {
 
         override fun askBluetooth() = askBluetoothPermission()
 
-        override fun silenceAlarm(id: String) = SignalKService.silence(this@MainActivity, id)
+        override fun silenceAlarm(alarm: Alarm) = SignalKService.silence(this@MainActivity, alarm)
 
         override fun openFullScreenSettings() = this@MainActivity.openFullScreenSettings()
 
@@ -1304,9 +1252,9 @@ class MainActivity : ComponentActivity() {
         /** Saved across a rotation: a webapp to open once the server answers. */
         private const val STATE_PENDING_WEBAPP = "pending_webapp"
 
-        /** Saved across a rotation: whether that webapp came while the server was stopping. */
-        private const val STATE_START_WHEN_STOPPED = "start_when_stopped"
-        private const val STATE_STOPS_WHEN_ASKED = "stops_when_asked"
+        /** Saved across a rotation: when that webapp was asked for ([WebappRequest]). */
+        private const val STATE_WEBAPP_RESTS = "webapp_rests"
+        private const val STATE_WEBAPP_STOPPING = "webapp_stopping"
 
         /** Under the cache: the sideloaded tarballs, a directory per pick. */
         private const val SIDELOAD_DIR = "sideload"

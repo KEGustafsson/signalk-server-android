@@ -219,9 +219,8 @@ internal object BackupJob {
     /** Whether the file at [uri] is [bytes], whole; null when it cannot be read. */
     private fun holds(app: Context, uri: Uri, bytes: ByteArray): Boolean? = try {
         read(app, uri).contentEquals(bytes)
-    } catch (_: IOException) {
-        null
-    } catch (_: RuntimeException) {
+    } catch (_: Throwable) {
+        // Whatever went wrong, out of memory among it, says nothing about the file.
         null
     }
 

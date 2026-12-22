@@ -83,19 +83,14 @@ internal object ServerStatus {
         for (o in observers) o.onChange(state)
     }
 
-    /**
-     * How many times the server has come to rest, stopped or given up, in this process: a screen
-     * that did not follow for a while learns from it that one was missed.
-     */
-    @Volatile var stops = 0
+    /** The server's stops so far in this process; with [state], read under this object's lock. */
+    @Volatile var stops = Stops()
         private set
 
     /** From the supervisor, on its threads. */
     @Synchronized
     fun publish(state: ServerState) {
-        // A start that failed before it began goes from one rest to another: it counts too.
-        val failed = state is ServerState.Failed && this.state !is ServerState.Failed
-        if (failed || (!state.isActive && this.state.isActive)) stops++
+        stops = stops.next(this.state, state)
         this.state = state
         main.post(::tell)
     }

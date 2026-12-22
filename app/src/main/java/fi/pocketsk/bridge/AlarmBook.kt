@@ -33,8 +33,8 @@ internal class AlarmBook {
     private val quiet = HashMap<String, Int>()
 
     /**
-     * Those of [quiet] the server still wants heard, with what the owner asked for ([Alarm.action]):
-     * it has not taken the Silence, or not yet.
+     * Those of [quiet] the server still wants heard, with what the owner asked for ([Alarm.action])
+     * and it has offered ever since: it has not taken the Silence, or not yet.
      */
     private val untaken = HashMap<String, String>()
 
@@ -45,13 +45,17 @@ internal class AlarmBook {
         val now = list.associateBy { it.id }
         // Gone, or worse than when it was silenced: it rings again.
         quiet.entries.removeAll { (id, rank) -> now[id]?.let { it.rank > rank } ?: true }
-        untaken.entries.removeAll { (id, _) -> id !in quiet || now[id]?.sound != true }
+        untaken.entries.removeAll { (id, action) -> id !in quiet || now[id]?.let { it.sound && it.action == action } != true }
         return view()
     }
 
-    /** The owner's Silence for [id]; the alarm silenced, or null when there is no such alarm now. */
-    fun silence(id: String): Alarm? {
-        val alarm = alarms.firstOrNull { it.id == id } ?: return null
+    /**
+     * The owner's Silence for [id], shown offering [action]; the alarm silenced, or null when there
+     * is no such alarm now. One that offers something else by now changed as the button was pressed
+     * (it became an emergency): it is left as it is, for the owner to see and answer.
+     */
+    fun silence(id: String, action: String?): Alarm? {
+        val alarm = alarms.firstOrNull { it.id == id && it.action == action } ?: return null
         quiet[id] = alarm.rank
         if (alarm.action != null) untaken[id] = alarm.action else untaken -= id
         return alarm
@@ -64,7 +68,7 @@ internal class AlarmBook {
      * sounding on the boat's other screens; nor is one that offers something else by now than what
      * the owner asked for.
      */
-    fun untaken(): List<Alarm> = alarms.filter { it.action != null && untaken[it.id] == it.action }
+    fun untaken(): List<Alarm> = alarms.filter { it.id in untaken }
 
     /** Every alarm forgotten: the server stopped. */
     fun clear(): View {

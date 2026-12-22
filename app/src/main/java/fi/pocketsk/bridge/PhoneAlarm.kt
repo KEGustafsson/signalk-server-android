@@ -104,9 +104,9 @@ internal class PhoneAlarm(
         for (a in book.untaken()) a.action?.let { reply(BridgeProtocol.silence(a.id, it)) }
     }
 
-    /** The owner's Silence for the alarm [id]: quiet on the phone now, and on the server as it allows. */
-    fun silence(id: String) = handler.post {
-        val alarm = book.silence(id) ?: return@post
+    /** The owner's Silence for the alarm [id], shown offering [action]: quiet on the phone now, and on the server as it allows. */
+    fun silence(id: String, action: String?) = handler.post {
+        val alarm = book.silence(id, action) ?: return@post
         note("alarm: ${alarm.path} silenced on the phone")
         alarm.action?.let { send(BridgeProtocol.silence(id, it)) }
         show(book.view())
@@ -198,12 +198,7 @@ internal class PhoneAlarm(
         if (more > 0) b.setSubText(app.resources.getQuantityString(R.plurals.alarm_more, more, more))
         if (view.ring) b.setFullScreenIntent(open, true)
         if (head.action != null || head.id !in view.quiet) {
-            val silence = PendingIntent.getService(
-                app,
-                SILENCE_CODE,
-                Intent(app, SignalKService::class.java).setAction(SignalKService.ACTION_SILENCE).putExtra(SignalKService.EXTRA_ALARM, head.id),
-                flags,
-            )
+            val silence = PendingIntent.getService(app, SILENCE_CODE, SignalKService.silenceIntent(app, head), flags)
             b.addAction(0, app.getString(actionLabel(head)), silence)
         }
         return b.build()

@@ -99,8 +99,8 @@ internal class Bridge(context: Context, private val log: ServerLog) {
         bluetooth.rescan()
     }
 
-    /** Silence for the alarm [id], from its notification, its screen or the Dock ([PhoneAlarm.silence]). */
-    fun silence(id: String) = alarms.silence(id)
+    /** Silence for the alarm [id], shown offering [action], from its notification, its screen or the Dock ([PhoneAlarm.silence]). */
+    fun silence(id: String, action: String?) = alarms.silence(id, action)
 
     /** The owner chose another power profile in the Dock: what the plugin asked for is served again under it. */
     fun powerChanged() = synchronized(serving) { serve() }

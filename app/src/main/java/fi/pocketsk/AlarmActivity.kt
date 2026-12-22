@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import fi.pocketsk.bridge.BridgeProtocol.Alarm
 import fi.pocketsk.server.ServerStatus
 import fi.pocketsk.server.SignalKService
 import fi.pocketsk.ui.AlarmScreen
@@ -51,5 +52,5 @@ class AlarmActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun silence(id: String) = SignalKService.silence(this, id)
+    private fun silence(alarm: Alarm) = SignalKService.silence(this, alarm)
 }

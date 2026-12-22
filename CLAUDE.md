@@ -87,7 +87,8 @@ app/                 the Android app
                      folders), LogFilter, Diagnostics (the
                      bundle's contents, never anything under .signalk), AesZip (WinZip AES-256
                      zips, by hand), Backup (the Dock's backup: what is in it, how it goes back),
-                     ServerReset (what resetting the server's settings removes)
+                     ServerReset (what resetting the server's settings removes), WebappRequest (a
+                     webapp asked for while the server is not answering: when it is dropped)
                      (pure, tested); BackupJob (the one backup or restore, npm for the plugins),
                      ResetJob (the Reset card's one reset: the settings, or everything through
                      Android's clear of the app's data)
