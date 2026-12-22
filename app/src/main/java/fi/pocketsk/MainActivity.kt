@@ -125,6 +125,12 @@ class MainActivity : ComponentActivity() {
      */
     private var startWhenStopped = false
 
+    /**
+     * [ServerStatus.stops] when [pendingWebapp] came: a stop since then drops it, whether this
+     * screen was told of that stop or was away, or got to hear only of the start after it.
+     */
+    private var stopsWhenAsked = 0
+
     private val serverObserver = ServerStatus.Observer { state ->
         val before = model.server
         val wasActive = before.isActive
@@ -132,7 +138,9 @@ class MainActivity : ComponentActivity() {
         refreshLog()
         val gaveUp = state is ServerState.Failed && before !is ServerState.Failed
         val stopped = state is ServerState.Stopped && before !is ServerState.Stopped && !startWhenStopped
-        if (gaveUp || stopped) {
+        // The one stop a webapp may be waiting for is no reason to drop it.
+        val missed = ServerStatus.stops - stopsWhenAsked !in 0..(if (startWhenStopped) 1 else 0)
+        if (gaveUp || stopped || missed) {
             // The server gave up (the Dock and the notification say why), a restart or rollback
             // that was stopping it included, or was stopped before it answered (from the Dock, the
             // tile or the notification): the webapp asked for is dropped, or it would open by
@@ -143,6 +151,7 @@ class MainActivity : ComponentActivity() {
             startWhenStopped = false
         } else if (startWhenStopped && state !is ServerState.Stopping) {
             startWhenStopped = false
+            stopsWhenAsked = ServerStatus.stops
             serveWebapp()
         } else {
             openPendingWebapp()
@@ -303,6 +312,7 @@ class MainActivity : ComponentActivity() {
         restartPending = savedInstanceState?.getBoolean(STATE_RESTART_PENDING) == true
         pendingWebapp = savedInstanceState?.getString(STATE_PENDING_WEBAPP)
         startWhenStopped = savedInstanceState?.getBoolean(STATE_START_WHEN_STOPPED) == true
+        stopsWhenAsked = savedInstanceState?.getInt(STATE_STOPS_WHEN_ASKED) ?: ServerStatus.stops
         observeServer()
         // Not from onResume, which runs before the lifecycle says RESUMED: AndroidX moves it there
         // only once onResume has returned, so the check in finishRestart would always fail.
@@ -350,8 +360,8 @@ class MainActivity : ComponentActivity() {
     /** Whether [serverObserver] is attached. Main thread. */
     private var observingServer = false
 
-    /** [ServerStatus.stops] when [serverObserver] was last detached; null before the first time. */
-    private var stopsSeen: Int? = null
+    /** True once [serverObserver] has been detached: what it was not told is then looked up. */
+    private var wasAway = false
 
     /**
      * Follows the server's state, told it at once. The state is told on every log flush and every
@@ -363,21 +373,13 @@ class MainActivity : ComponentActivity() {
     private fun observeServer() {
         if (observingServer) return
         observingServer = true
-        stopsSeen?.let { seen ->
-            // A stop missed while the screen was away drops the webapp asked for before it, as
-            // [serverObserver] would have; the one stop a webapp waits for is no such stop.
-            if (ServerStatus.stops - seen > (if (startWhenStopped) 1 else 0)) {
-                pendingWebapp = null
-                startWhenStopped = false
-            }
-            // As is a rollback: the version shown may no longer be the live one.
-            refreshSlots()
-        }
+        // The version shown may no longer be the live one: a rollback while the screen was away.
+        if (wasAway) refreshSlots()
         ServerStatus.observe(serverObserver)
     }
 
     private fun stopObservingServer() {
-        if (observingServer) stopsSeen = ServerStatus.stops
+        if (observingServer) wasAway = true
         observingServer = false
         ServerStatus.detach(serverObserver)
     }
@@ -409,6 +411,7 @@ class MainActivity : ComponentActivity() {
         outState.putBoolean(STATE_RESTART_PENDING, restartPending)
         outState.putString(STATE_PENDING_WEBAPP, pendingWebapp)
         outState.putBoolean(STATE_START_WHEN_STOPPED, startWhenStopped)
+        outState.putInt(STATE_STOPS_WHEN_ASKED, stopsWhenAsked)
     }
 
     /**
@@ -459,6 +462,7 @@ class MainActivity : ComponentActivity() {
     private fun requestWebapp(name: String) {
         pendingWebapp = name
         startWhenStopped = model.server is ServerState.Stopping
+        stopsWhenAsked = ServerStatus.stops
         serveWebapp()
     }
 
@@ -1282,6 +1286,7 @@ class MainActivity : ComponentActivity() {
 
         /** Saved across a rotation: whether that webapp came while the server was stopping. */
         private const val STATE_START_WHEN_STOPPED = "start_when_stopped"
+        private const val STATE_STOPS_WHEN_ASKED = "stops_when_asked"
 
         /** Under the cache: the sideloaded tarballs, a directory per pick. */
         private const val SIDELOAD_DIR = "sideload"
