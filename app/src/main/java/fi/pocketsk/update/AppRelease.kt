@@ -32,8 +32,9 @@ internal object AppRelease {
 
     /**
      * GitHub's answer to `GET /repos/<owner>/<repo>/releases/latest`, as a release this phone can
-     * install: the arm64 APK when [abis] (the phone's, most preferred first) has arm64-v8a, the
-     * one for every ABI otherwise. Null when it is a draft or a prerelease, its tag is not one the
+     * install: the arm64 APK when the first of [abis] (the phone's, most preferred first) is
+     * arm64-v8a, the one for every ABI otherwise, so a phone that runs arm64 only by translation
+     * gets the build made for it. Null when it is a draft or a prerelease, its tag is not one the
      * workflow makes, or the APK or its checksum is missing. Throws [Json.ParseException] when the
      * answer is not an object.
      */
@@ -55,9 +56,14 @@ internal object AppRelease {
         return Release(code, versionName, r["html_url"] as? String ?: "", apk, checksum)
     }
 
-    /** The APK this phone takes from release [versionName]: the arm64 one when it runs arm64 code. */
+    /**
+     * The APK this phone takes from release [versionName]: the arm64 one when arm64 is its own
+     * instruction set, the first of [abis] (Build.SUPPORTED_ABIS, most preferred first). An x86
+     * Chromebook or tablet that also runs arm64 code by translation lists arm64 later, runs the
+     * universal APK's x86_64 libraries, and keeps the universal one.
+     */
     fun apkName(versionName: String, abis: List<String>): String =
-        if (ARM64 in abis) "SignalKServer-$versionName-$ARM64.apk" else "SignalKServer-$versionName.apk"
+        if (abis.firstOrNull() == ARM64) "SignalKServer-$versionName-$ARM64.apk" else "SignalKServer-$versionName.apk"
 
     /** Whether [release] is newer than the build installed, whose versionCode is [installed]. */
     fun isNewer(release: Release, installed: Long): Boolean = release.versionCode > installed

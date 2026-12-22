@@ -35,7 +35,11 @@ import javax.crypto.spec.SecretKeySpec
  *
  * Small archives only, read and written whole in memory: no Zip64, at most [MAX_BYTES] in and out.
  * [read] accepts only entries encrypted this way and verifies every one before returning any, so a
- * damaged or altered file is refused whole.
+ * file whose encrypted data was damaged or altered is refused whole. The format authenticates
+ * each entry's data and nothing else: the names, the dates and which entries there are carry no
+ * MAC, so someone who can change the file without the passphrase can still drop an entry or swap
+ * two entries' names. That spoils a restore. Nor are the names encrypted: anyone holding the file
+ * can see which settings and plugin files it carries, though not what is in them.
  */
 internal object AesZip {
 

@@ -108,7 +108,7 @@ internal object ResetJob {
         // does not keep the charts of a server it no longer has.
         for (dir in app.getExternalFilesDirs(null).filterNotNull() + app.externalCacheDirs.filterNotNull()) {
             try {
-                ServerReset.deleteTree(dir.toPath())
+                FileTree.delete(dir.toPath())
             } catch (e: IOException) {
                 log.note("could not delete ${dir.path}: $e")
             }

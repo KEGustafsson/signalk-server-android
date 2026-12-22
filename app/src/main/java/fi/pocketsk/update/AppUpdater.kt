@@ -18,6 +18,7 @@ import fi.pocketsk.server.BackupJob
 import fi.pocketsk.server.ResetJob
 import fi.pocketsk.server.ServerStatus
 import java.io.ByteArrayOutputStream
+import fi.pocketsk.server.FileTree
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -256,7 +257,7 @@ internal object AppUpdater {
     /** The latest release, as a state: on offer when it is newer than this build. */
     private fun look(context: Context, maxAgeMs: Long): State {
         // An APK left from an update that never finished: the next one downloads afresh.
-        File(context.cacheDir, DOWNLOADS).deleteRecursively()
+        FileTree.deleteQuietly(File(context.cacheDir, DOWNLOADS))
         val text = try {
             latestRelease(File(context.cacheDir, RELEASE_CACHE), maxAgeMs)
         } catch (e: IOException) {

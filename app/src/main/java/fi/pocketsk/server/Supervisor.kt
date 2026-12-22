@@ -83,8 +83,26 @@ internal class Supervisor(
     private var wanted = false
     private var node: NodeProcess? = null
     private var ask = Ask.NONE
+
+    /**
+     * A [start] that came with the loop there but no server running: seen by the give-up in
+     * [runLoop], which would otherwise drop it. Cleared at the loop's next pass, not at the spawn,
+     * where one that came as a process died at once would be lost; a spawn it did ask for then
+     * costs one more round of restarts at most. One that comes while the server runs asks for
+     * nothing and is not noted.
+     */
+    private var startAsked = false
     private var gate: HealthGate? = null
     private var gateFor: String? = null
+
+    /**
+     * Whether the gate's version has been spawned since its gate opened: its clock starts at that
+     * first spawn, not when the gate opened, since a run may wait first (a backup being restored,
+     * which npm can take minutes over, or a card) and a server that has not started yet cannot be
+     * blamed for not answering.
+     */
+    private var gateRan = false
+
     private var rollbackFirst = false
     private var gateFailure: String? = null
 
@@ -127,6 +145,7 @@ internal class Supervisor(
         wanted = true
         if (rollbackFirst) this.rollbackFirst = true
         if (loop != null) {
+            if (node?.process?.isAlive != true) startAsked = true
             if (state is ServerState.Waiting) waiter.wake()
             return
         }
@@ -231,6 +250,7 @@ internal class Supervisor(
             val rollBack = synchronized(this) {
                 if (!wanted) return ServerState.Stopped
                 ask = Ask.NONE
+                startAsked = false
                 rollbackFirst.also { rollbackFirst = false }
             }
             if (rollBack) {
@@ -290,6 +310,10 @@ internal class Supervisor(
             synchronized(this) {
                 node = n
                 runSlot = slot
+                if (trial && gateFor == version && !gateRan) {
+                    gate = HealthGate(promotedAt = startedAt)
+                    gateRan = true
+                }
                 // A stop or restart that came while this was spawning found no node to signal.
                 if (ask != Ask.NONE) {
                     publish(ServerState.Stopping)
@@ -327,8 +351,10 @@ internal class Supervisor(
             when (why) {
                 Ask.STOP, Ask.RESTART -> continue
                 Ask.ROLLBACK -> {
-                    rollBackBad(version, synchronized(this) { gateFailure } ?: "failed after its update")
-                    continue
+                    if (rollBackBad(version, synchronized(this) { gateFailure } ?: "failed after its update")) continue
+                    // Nothing to roll back to: the restart policy's from here, as below for a
+                    // crash, and no longer a request the give-up would take for a new one.
+                    synchronized(this) { if (ask == Ask.ROLLBACK) ask = Ask.NONE }
                 }
                 Ask.NONE -> Unit
             }
@@ -338,18 +364,40 @@ internal class Supervisor(
                     it.verdict(now) == HealthGate.Verdict.FAILED
                 } == true
             }
-            if (failedGate) {
-                rollBackBad(version, "stopped ${HealthGate.CRASH_LIMIT} times within ${HealthGate.CRASH_WINDOW_MS / 60_000} min of starting after its update")
+            // With nothing to roll back to, the crash is the restart policy's like any other, and
+            // waits its backoff rather than starting the same version again at once.
+            if (failedGate && rollBackBad(version, "stopped ${HealthGate.CRASH_LIMIT} times within ${HealthGate.CRASH_WINDOW_MS / 60_000} min of starting after its update")) {
                 continue
             }
             when (val d = policy.exited(code, startedAt, now)) {
-                RestartPolicy.Decision.GiveUp -> return failed(
-                    "it stopped ${RestartPolicy.FAILURE_LIMIT} times within ${RestartPolicy.WINDOW_MS / 60_000} min, the last time with exit code $code",
-                )
+                RestartPolicy.Decision.GiveUp -> {
+                    // The give-up is this slot's run's: another slot made live while it was
+                    // failing (an install that finished meanwhile, of the same version perhaps)
+                    // is started instead, and so is a start or restart asked for since. Decided in
+                    // one hold of the lock [promoted], [start] and [restart] take: what they ask
+                    // for before it is seen here, and after it they set [wanted] again, which
+                    // [finished] honours.
+                    val goOn = synchronized(this) {
+                        val live = installs.liveSlot()
+                        (ask != Ask.NONE || startAsked || (live != null && live != slot)).also { if (!it) wanted = false }
+                    }
+                    if (goOn) {
+                        log.note("signalk-server $version in slot $slot stopped too often, but something else was asked for since: looking again")
+                        policy.reset()
+                        continue
+                    }
+                    return failed(
+                        "it stopped ${RestartPolicy.FAILURE_LIMIT} times within ${RestartPolicy.WINDOW_MS / 60_000} min, the last time with exit code $code",
+                        clearWanted = false,
+                    )
+                }
                 is RestartPolicy.Decision.Restart -> if (d.delayMs > 0) {
                     log.note("starting again in ${d.delayMs / 1000} s")
                     publish(ServerState.Waiting(version, d.delayMs, "exit code $code"))
                     waiter.await(d.delayMs)
+                } else {
+                    // At once, but not shown as the run that just ended until the next one says so.
+                    publish(ServerState.Starting(version, slot))
                 }
             }
         }
@@ -436,6 +484,7 @@ internal class Supervisor(
         if (gateFor != version) {
             gate = HealthGate(promotedAt = SystemClock.elapsedRealtime())
             gateFor = version
+            gateRan = false
         }
         true
     }
@@ -444,8 +493,10 @@ internal class Supervisor(
      * The gate failed for [version]: back to the other slot, the version marked bad. Only while
      * [version] is still live: an install that finished while the rollback waited for it has made
      * another version live, which keeps its own pending gate and is started next, on trial.
+     * True when the next run is of another version (rolled back, or one made live meanwhile);
+     * false when there was nothing to roll back to, so the same version runs again.
      */
-    private fun rollBackBad(version: String, why: String) {
+    private fun rollBackBad(version: String, why: String): Boolean {
         synchronized(this) {
             if (gateFor == version) {
                 gate = null
@@ -464,12 +515,13 @@ internal class Supervisor(
                     "signalk-server $version $why, and there is nothing to roll back to"
                 },
             )
-            return
+            return live != version
         }
         policy.reset()
         val back = installs.installedVersion(to) ?: "?"
         log.note("signalk-server $version $why: rolled back to $back in slot $to")
         onAlert("Signal K Server $version $why. Back to $back.", null)
+        return true
     }
 
     /**
@@ -584,6 +636,9 @@ internal class Supervisor(
                     log.note("${to ?: "the card"} went while the server's data was being moved: ${e.message ?: e}")
                     continue
                 }
+                // Not run on what is left: a move that failed part way can leave a folder only on
+                // the card being left, which the eject watch, following the chosen card, would not
+                // guard, and the settings copies would not be taken in.
                 log.note("the server's data could not be moved: $e")
                 return failed("the server's data could not be moved: ${Failure.text(e)}")
             }
@@ -666,9 +721,14 @@ internal class Supervisor(
         if (state is ServerState.Storage) waiter.wake()
     }
 
-    private fun failed(reason: String): ServerState {
+    /**
+     * Gives up with [reason], said in the log and to the owner; the state to end in. [clearWanted]
+     * is false for a caller that cleared [wanted] itself, under the same hold of the lock as its
+     * decision: cleared again here, a start asked for in between would be lost.
+     */
+    private fun failed(reason: String, clearWanted: Boolean = true): ServerState {
         log.note("giving up: $reason")
-        synchronized(this) { wanted = false }
+        if (clearWanted) synchronized(this) { wanted = false }
         val state = ServerState.Failed(reason, rollbackTarget())
         onAlert(reason, state)
         return state

@@ -479,10 +479,17 @@ class SignalKService : Service() {
             ContextCompat.startForegroundService(context, intent(context, ACTION_START))
         }
 
-        /** Stops the server and keeps it stopped; nothing to do when it is not running. */
+        /**
+         * Stops the server and keeps it stopped; nothing to do when it is not running. A server
+         * being started counts as running, as for [restart]: between the service's start and the
+         * supervisor's first Starting the state still reads Stopped, and a stop that waited for
+         * it would be lost while the start went on.
+         */
         fun stop(context: Context) {
-            ServerPrefs(context).running = false
-            if (ServerStatus.state.isActive) send(context, ACTION_STOP)
+            val prefs = ServerPrefs(context)
+            val meant = prefs.running
+            prefs.running = false
+            if (ServerStatus.state.isActive || meant) send(context, ACTION_STOP)
         }
 
         /**

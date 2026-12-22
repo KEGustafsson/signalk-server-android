@@ -49,7 +49,7 @@ internal object ServerReset {
         }
         val removed = mutableListOf<String>()
         if (Files.exists(modules.toPath(), LinkOption.NOFOLLOW_LINKS)) {
-            deleteTree(modules.toPath())
+            FileTree.delete(modules.toPath())
             removed += NODE_MODULES
         }
         for (rel in files) {
@@ -77,31 +77,6 @@ internal object ServerReset {
 
     /** A file of its own, not a folder nor a link (a data folder's link is the data, kept). */
     private fun isFile(f: File) = Files.isRegularFile(f.toPath(), LinkOption.NOFOLLOW_LINKS)
-
-    /** [root] and what is under it, links removed as links and never followed. */
-    @Throws(IOException::class)
-    fun deleteTree(root: Path) {
-        if (!Files.exists(root, LinkOption.NOFOLLOW_LINKS)) return
-        if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) {
-            Files.delete(root)
-            return
-        }
-        Files.walkFileTree(
-            root,
-            object : SimpleFileVisitor<Path>() {
-                override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
-                    Files.delete(file)
-                    return FileVisitResult.CONTINUE
-                }
-
-                override fun postVisitDirectory(dir: Path, exc: IOException?): FileVisitResult {
-                    if (exc != null) throw exc
-                    Files.delete(dir)
-                    return FileVisitResult.CONTINUE
-                }
-            },
-        )
-    }
 
     private const val NODE_MODULES = "node_modules"
 }

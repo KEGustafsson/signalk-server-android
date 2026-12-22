@@ -73,15 +73,14 @@ internal object BackupJob {
         val app = context.applicationContext
         publish(State.Working(restore = false))
         work(app, restore = false) {
-            val configDir = NodeRuntime(app).configDir
-            val entries = synchronized(DataStore.LOCK) { Backup.collect(configDir) }
-            val bytes = ByteArrayOutputStream().also {
-                try {
-                    AesZip.write(it, entries, passphrase)
-                } finally {
-                    passphrase.fill(' ')
-                }
-            }.toByteArray()
+            // Wiped on every way out, a backup with nothing to put in it among them.
+            val (entries, bytes) = try {
+                val configDir = NodeRuntime(app).configDir
+                val entries = synchronized(DataStore.LOCK) { Backup.collect(configDir) }
+                entries to ByteArrayOutputStream().also { AesZip.write(it, entries, passphrase) }.toByteArray()
+            } finally {
+                passphrase.fill(' ')
+            }
             (app.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("the file cannot be written")).use { it.write(bytes) }
             ServerStatus.log(app).note("backup of ${entries.size} settings files saved")
             State.Saved(entries.size)

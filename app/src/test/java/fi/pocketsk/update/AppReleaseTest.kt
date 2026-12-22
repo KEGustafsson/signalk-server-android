@@ -48,6 +48,8 @@ class AppReleaseTest {
     fun anyOtherPhoneTakesTheApkForEveryAbi() {
         assertEquals("SignalKServer-1.193.apk", AppRelease.parse(release(), listOf("x86_64", "x86"))!!.apk.name)
         assertEquals("SignalKServer-1.193.apk", AppRelease.parse(release(), listOf("armeabi-v7a", "armeabi"))!!.apk.name)
+        // An x86 device that runs arm64 code by translation lists arm64 after its own ABIs.
+        assertEquals("SignalKServer-1.193.apk", AppRelease.parse(release(), listOf("x86_64", "x86", "arm64-v8a", "armeabi-v7a"))!!.apk.name)
     }
 
     @Test
