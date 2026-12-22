@@ -15,13 +15,17 @@ const MAX_DELAY_MS = 15000;
  * keeping its bytes would only grow the buffer.
  *
  * Callbacks: onLine(line) for every complete line, onState(connected, detail) when the
- * connection comes or goes, so the plugin can say so in its status.
+ * connection comes or goes, so the plugin can say so in its status, and onError(error) for a line
+ * that onLine threw on. That line is lost and the next one is read: thrown on inside the socket's
+ * listener, an error is the process's uncaught exception, which ends a server that does not catch
+ * those, and which no line from the phone is worth.
  */
 class Link {
-  constructor(socketPath, { onLine, onState = () => {}, firstDelayMs = FIRST_DELAY_MS, maxDelayMs = MAX_DELAY_MS } = {}) {
+  constructor(socketPath, { onLine, onState = () => {}, onError = () => {}, firstDelayMs = FIRST_DELAY_MS, maxDelayMs = MAX_DELAY_MS } = {}) {
     this.socketPath = socketPath;
     this.onLine = onLine;
     this.onState = onState;
+    this.onError = onError;
     this.firstDelayMs = firstDelayMs;
     this.maxDelayMs = maxDelayMs;
     this.delayMs = firstDelayMs;
@@ -69,7 +73,13 @@ class Link {
       while ((nl = buffer.indexOf("\n")) >= 0) {
         const line = buffer.slice(0, nl);
         buffer = buffer.slice(nl + 1);
-        if (line.length > 0) this.onLine(line);
+        if (line.length > 0) {
+          try {
+            this.onLine(line);
+          } catch (e) {
+            this.onError(e);
+          }
+        }
         if (this.socket !== socket) return;      // onLine stopped or replaced the link
       }
       if (buffer.length > MAX_LINE) socket.destroy(new Error("line too long"));

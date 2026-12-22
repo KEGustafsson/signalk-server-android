@@ -72,3 +72,29 @@ test("a line longer than the limit closes the connection", async (t) => {
   assert.deepEqual(states[1], [false, "line too long"]);
   assert.equal(lines.length, 0);
 });
+
+test("a line that cannot be handled costs that line alone, and the connection goes on", async (t) => {
+  const p = socketPath();
+  const server = await listen(p, (s) => s.write("one\nbad\nthree\n"));
+  const lines = [];
+  const errors = [];
+  const states = [];
+  const link = new Link(p, {
+    onLine: (l) => {
+      if (l === "bad") throw new Error("no such thing");
+      lines.push(l);
+    },
+    onError: (e) => errors.push(e.message),
+    onState: (c) => states.push(c),
+  });
+  t.after(async () => {
+    link.stop();
+    await server.closeAll();
+  });
+  link.start();
+  await until(() => lines.length === 2);
+  assert.deepEqual(lines, ["one", "three"]);
+  assert.deepEqual(errors, ["no such thing"]);
+  assert.deepEqual(states, [true]);
+  assert.equal(link.connected, true);
+});

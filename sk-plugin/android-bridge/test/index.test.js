@@ -505,6 +505,36 @@ test("the app's satellite message follows the main server, and the link's state 
   await until(() => lines().at(-1).state === "off");
 });
 
+test("a line the server throws on is said in its log once, and the next lines are read", async (t) => {
+  const sock = socketPath();
+  let conn = null;
+  const server = await listen(sock, (c) => {
+    conn = c;
+  });
+  const app = fakeApp();
+  const errors = [];
+  app.error = (s) => errors.push(s);
+  const take = app.handleMessage;
+  app.handleMessage = function (id, delta) {
+    if (delta.updates[0].values[0].value === 666) throw new Error(`cannot take ${this.deltas.length}`);
+    take.call(this, id, delta);
+  };
+  const p = plugin(app, { env: { POCKETSK_BRIDGE: sock } });
+  t.after(async () => {
+    p.stop();
+    await server.closeAll();
+  });
+  p.start({});
+  await until(() => conn !== null);
+  for (const value of [1, 666, 2, 666, 3]) conn.write(`${JSON.stringify({ t: "sensor", path: "environment.outside.pressure", value, src: "android.baro", ts: 0 })}\n`);
+  await until(() => app.deltas.length === 3);
+  assert.equal(p.statusNow().dropped, 2);
+  assert.equal(errors.length, 1, "the same place in the code, whatever its message says");
+  assert.match(errors[0], /^could not take what the phone sent: Error: cannot take 1\n/);
+  assert.ok(app.debugs.some((d) => d.includes("cannot take 2")));
+  assert.equal(p.statusNow().connected, true);
+});
+
 test("satellite mode sends the phone's sensors and serial sentences to the main server, and its Silence", async (t) => {
   const sock = socketPath();
   let conn = null;
