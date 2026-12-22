@@ -51,9 +51,10 @@
  *     (the boat at a glance for the widget, from the server's own data, in SI units: metres,
  *     m/s, radians; null for one the server has no number for)
  *   {"t":"satellite","state":"connected","detail":null,"write":true}
- *     (how the link to the main server stands: off, connecting, connected, unauthorized or
- *     unreachable, with a short detail, and whether the main server lets this phone write, null
- *     until it has said)
+ *     (how the link to the main server stands: off, connecting, connected, unauthorized,
+ *     unreachable, which is tried again, or refused, a server this plugin cannot follow as it was
+ *     named and does not try, with a short detail, and whether the main server lets this phone
+ *     write, null until it has said)
  *
  * The app is this phone's own process (the socket lives in its private directory), yet every
  * line is still checked before it becomes a delta: a path or a source the server would store

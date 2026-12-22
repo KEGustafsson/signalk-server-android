@@ -153,9 +153,10 @@ internal fun MainServerPage(model: AppModel, actions: AppActions, onBack: () -> 
                         BridgeProtocol.SatelliteLink.CONNECTING -> stringResource(R.string.dock_satellite_connecting)
                         BridgeProtocol.SatelliteLink.UNAUTHORIZED -> stringResource(R.string.dock_satellite_unauthorized)
                         BridgeProtocol.SatelliteLink.UNREACHABLE -> stringResource(R.string.dock_satellite_unreachable, s.detail.orEmpty())
+                        BridgeProtocol.SatelliteLink.REFUSED -> stringResource(R.string.dock_satellite_refused, s.detail.orEmpty())
                         BridgeProtocol.SatelliteLink.OFF, null -> stringResource(R.string.dock_satellite_waiting)
                     },
-                    color = if (s.link == BridgeProtocol.SatelliteLink.UNAUTHORIZED) MaterialTheme.colorScheme.error else Color.Unspecified,
+                    color = if (s.link == BridgeProtocol.SatelliteLink.UNAUTHORIZED || s.link == BridgeProtocol.SatelliteLink.REFUSED) MaterialTheme.colorScheme.error else Color.Unspecified,
                 )
                 if (!s.secured) Note(stringResource(R.string.dock_satellite_open))
             }

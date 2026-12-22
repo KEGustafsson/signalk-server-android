@@ -361,7 +361,7 @@ test("the same target again changes nothing, another replaces it, and none is of
 test("a Node without WebSocket, or one whose constructor throws, says so", async (t) => {
   const none = setup({ WebSocket: null });
   none.s.follow("http://192.168.1.9:3000", null);
-  assert.deepEqual(none.states.at(-1), ["unreachable", "this server's Node.js has no WebSocket"]);
+  assert.deepEqual(none.states.at(-1), ["refused", "this server's Node.js has no WebSocket"]);
   none.s.stop();
   const throwing = setup({ WebSocket: function () { throw new Error("bad url"); } });
   t.after(() => throwing.s.stop());

@@ -542,8 +542,8 @@ test("a main server that cannot be followed ends following the last one, and the
   made[0].onmessage({ data: JSON.stringify({ self: "vessels.urn:mrn:signalk:uuid:main" }) });
   await until(() => last()?.write === true);
   follow({ url: "http://[fe80::1%wlan0]:3000", token: "a.b.c" });
-  await until(() => last().state === "unreachable");
-  assert.deepEqual(last(), { t: "satellite", state: "unreachable", detail: "the address is not valid", write: null });
+  await until(() => last().state === "refused");
+  assert.deepEqual(last(), { t: "satellite", state: "refused", detail: "the address is not valid", write: null });
   assert.equal(made[0].closed, true);
   conn.write('{"t":"sensor","path":"environment.outside.pressure","value":101000,"src":"android.baro","ts":0}\n');
   await until(() => p.statusNow().sensors === 1);

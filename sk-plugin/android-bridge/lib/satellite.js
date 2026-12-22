@@ -21,7 +21,7 @@ const ALIVE = JSON.stringify({ requestId: "pocketsk-alive", query: true });
 /** Where a delta whose source has no name of its own is said to come from (lib/satellite.js). */
 const LABEL = "pocketsk-satellite";
 
-const STATES = ["off", "connecting", "connected", "unauthorized", "unreachable"];
+const STATES = ["off", "connecting", "connected", "unauthorized", "unreachable", "refused"];
 /** What the link says when the main server does not let this phone read. */
 const REFUSED = "the main server does not accept this phone's token";
 
@@ -158,7 +158,7 @@ class Satellite {
     this.label = null;
     this.write = null;
     this.notices.clear();
-    this.report("unreachable", detail);
+    this.report("refused", detail);
   }
 
   stop() {
@@ -280,7 +280,7 @@ class Satellite {
     const target = this.target;
     if (!target) return;
     if (typeof this.WebSocket !== "function") {
-      this.report("unreachable", "this server's Node.js has no WebSocket");
+      this.report("refused", "this server's Node.js has no WebSocket");
       return;
     }
     this.report("connecting", null);
