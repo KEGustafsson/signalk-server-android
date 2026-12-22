@@ -102,6 +102,8 @@ internal object BackupJob {
                 if (holds != true) throw e
                 ServerStatus.log(app).note("the backup's file failed to close ($e), but holds the whole backup")
             }
+            // Whole, and the owner's from here on: whatever fails after this does not remove it.
+            saving = null
             ServerStatus.log(app).note("backup of ${entries.size} settings files saved")
             State.Saved(entries.size)
         }

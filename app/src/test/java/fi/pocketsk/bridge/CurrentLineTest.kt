@@ -32,8 +32,10 @@ class CurrentLineTest {
         assertTrue(hasRead.await(5, TimeUnit.SECONDS))
         value = "off"
         val stopping = thread { line.tell() }
-        // Time for the second to overtake the first, were it let.
-        stopping.join(200)
+        // Until the second waits for the first, or has overtaken it, which it must not.
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (stopping.state != Thread.State.BLOCKED && stopping.isAlive && System.nanoTime() < deadline) Thread.sleep(1)
+        assertTrue(stopping.state == Thread.State.BLOCKED || !stopping.isAlive)
         goOn.countDown()
         connecting.join(5_000)
         stopping.join(5_000)
