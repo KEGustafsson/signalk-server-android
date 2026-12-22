@@ -17,7 +17,8 @@
  *
  * Faithful to node-ble where the plugins look, quirks included, because bt-sensors reaches past
  * its public API: values come wrapped in dbus-next-style [Variant]s (`.value`) at the same places
- * node-ble's do, manufacturer and service data entries are Variants of a Buffer inside the dict,
+ * node-ble's do, a session has the `dbus` it is watched through (see [Bus]), manufacturer and
+ * service data entries are Variants of a Buffer inside the dict,
  * `getDevice` hands out a fresh Device each call, `helper._prepare()` subscribes and
  * `helper.removeListeners()` unsubscribes, the adapter is `hci0` and always powered, and
  * `devices()` lists every device heard in the last [DEVICE_TTL_MS], as BlueZ's object tree does.
@@ -381,9 +382,26 @@ class Adapter {
   }
 }
 
+/**
+ * What stands for the D-Bus connection under a session, `bluetooth.dbus`. bt-sensors-plugin-sk 1.4
+ * listens for its `error` event before anything else, to open a new session when the bus goes, and
+ * does not start without it. There is no bus here to lose, so nothing is ever emitted; what would
+ * reach BlueZ through it is refused plainly.
+ */
+class Bus extends EventEmitter {
+  async getProxyObject(service, object) {
+    throw new Error(`${service} ${object} is not available on Android: there is no D-Bus`);
+  }
+
+  disconnect() {}
+}
+
 /** node-ble's Bluetooth: one adapter, under whatever name it is asked for (`hci0` by default). */
 class Bluetooth {
   constructor(state) {
+    // One for each session, as node-ble opens a connection for each: a plugin clears the listeners
+    // of its own when it is done with it, and must not clear another plugin's.
+    this.dbus = new Bus();
     this._state = state;
     this._adapters = new Map();
   }

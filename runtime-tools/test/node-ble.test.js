@@ -284,3 +284,38 @@ test("wrap gives every property its D-Bus type", () => {
   assert.equal(md.signature, "a{qv}");
   assert.equal(md.value["76"].signature, "ay");
 });
+
+test("a session is started, watched and taken down as bt-sensors-plugin-sk 1.4.0 does it", async (t) => {
+  const { createBluetooth } = require("@naugehyde/node-ble");
+  const { bluetooth, destroy } = createBluetooth();
+  const other = createBluetooth().bluetooth;
+  t.after(() => bluetooth.dbus.removeAllListeners());
+  // getBluetoothSession(): the bus is listened to before anything is asked of it.
+  bluetooth.dbus.on("error", () => assert.fail("there is no bus to lose"));
+  other.dbus.on("error", () => {});
+  // start(): the adapters for the settings page, then the one configured, by name or by address.
+  const [active] = await bluetooth.activeAdapters();
+  assert.deepEqual([active.adapter, await active.getAddress(), await active.getName()], ["hci0", "00:00:00:00:00:00", "Android"]);
+  assert.deepEqual(await bluetooth.adapters(), ["hci0"]);
+  const adapter = await bluetooth.getAdapter("hci0");
+  await adapter.helper._prepare();
+  adapter.helper._propsProxy.on("PropertiesChanged", () => {});
+  assert.equal(await adapter.isPowered(), true);
+  assert.equal(await adapter.isDiscovering(), false);
+  await adapter.helper.callMethod("SetDiscoveryFilter", { Transport: new ble.Variant("s", "le"), DuplicateData: new ble.Variant("b", false) });
+  await adapter.helper.callMethod("StartDiscovery");
+  assert.equal(await adapter.isDiscovering(), true);
+  // The inactivity timeout, and stop().
+  await adapter.setPowered(false);
+  await adapter.setPowered(true);
+  adapter.helper._propsProxy.removeAllListeners();
+  await adapter.stopDiscovery();
+  assert.equal(await adapter.isDiscovering(), false);
+  // What its error handler does with a session it gives up.
+  destroy();
+  bluetooth.dbus.removeAllListeners("error");
+  bluetooth.dbus.on("error", () => {});
+  assert.equal(other.dbus.listenerCount("error"), 1, "another plugin's session is its own");
+  bluetooth.dbus.disconnect();
+  await assert.rejects(bluetooth.dbus.getProxyObject("org.bluez", "/org/bluez/hci0"), /not available on Android/);
+});
