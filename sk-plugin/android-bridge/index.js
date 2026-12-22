@@ -489,7 +489,9 @@ module.exports = function androidBridge(app, deps = {}) {
     const parser = devices.length > 0 && !Parser ? "; the server's NMEA 0183 parser was not found, so sentences are not parsed" : "";
     const s = satellite?.status();
     const access = s?.write === true ? ", read/write" : s?.write === false ? ", read only" : "";
-    const following = s?.url ? `; following ${s.url.replace(/^http:\/\//, "")} (${s.state}${s.detail ? `: ${s.detail}` : ""}${access})` : "";
+    // A server that was refused is let go of, so it has no address here any more.
+    const refused = s?.state === "refused" ? `; the boat's main server cannot be followed: ${s.detail}` : "";
+    const following = s?.url ? `; following ${s.url.replace(/^http:\/\//, "")} (${s.state}${s.detail ? `: ${s.detail}` : ""}${access})` : refused;
     app.setPluginStatus(`${parts.length > 0 ? `Connected to the phone; serial: ${parts.join(", ")}${parser}` : "Connected to the phone"}${following}`);
   }
 
@@ -501,9 +503,17 @@ module.exports = function androidBridge(app, deps = {}) {
    */
   function failed(e) {
     stats.dropped++;
-    const text = `could not take what the phone sent: ${e?.stack ?? e}`;
-    // By where it was thrown, not by its message, which may have the sentence in it.
-    const where = /^\s+at .*$/m.exec(text)?.[0] ?? text;
+    let what;
+    try {
+      what = String(e?.stack ?? e);
+    } catch {
+      // Anything can be thrown, also what does not turn into text.
+      what = "an error without a text";
+    }
+    const text = `could not take what the phone sent: ${what}`;
+    // By where it was thrown, not by its message, which may have the sentence in it; what tells no
+    // place counts as from one.
+    const where = /^\s+at .*$/m.exec(text)?.[0] ?? "";
     if (!failures.has(where) && typeof app.error === "function") app.error(text);
     else app.debug(text);
     failures.add(where);

@@ -528,7 +528,8 @@ test("a main server that cannot be followed ends following the last one, and the
     c.on("data", (d) => (received += d));
   });
   const fetch = async () => ({ ok: true, json: async () => ({ status: "loggedIn", authenticationRequired: true, userLevel: "readwrite" }) });
-  const p = plugin(fakeApp(), { env: { POCKETSK_BRIDGE: sock }, WebSocket: FakeSocket, fetch });
+  const app = fakeApp();
+  const p = plugin(app, { env: { POCKETSK_BRIDGE: sock }, WebSocket: FakeSocket, fetch });
   t.after(async () => {
     p.stop();
     await server.closeAll();
@@ -544,6 +545,7 @@ test("a main server that cannot be followed ends following the last one, and the
   follow({ url: "http://[fe80::1%wlan0]:3000", token: "a.b.c" });
   await until(() => last().state === "refused");
   assert.deepEqual(last(), { t: "satellite", state: "refused", detail: "the address is not valid", write: null });
+  assert.match(app.status.at(-1), /; the boat's main server cannot be followed: the address is not valid$/);
   assert.equal(made[0].closed, true);
   conn.write('{"t":"sensor","path":"environment.outside.pressure","value":101000,"src":"android.baro","ts":0}\n');
   await until(() => p.statusNow().sensors === 1);
@@ -584,6 +586,35 @@ test("a line the server throws on is said in its log once, and the next lines ar
   assert.match(errors[0], /^could not take what the phone sent: Error: cannot take 1\n/);
   assert.ok(app.debugs.some((d) => d.includes("cannot take 2")));
   assert.equal(p.statusNow().connected, true);
+});
+
+test("whatever is thrown on a line, the next ones are read, and what tells no place is said once", async (t) => {
+  const sock = socketPath();
+  let conn = null;
+  const server = await listen(sock, (c) => {
+    conn = c;
+  });
+  const app = fakeApp();
+  const errors = [];
+  app.error = (s) => errors.push(s);
+  const thrown = [Symbol("odd"), Object.create(null), null, "the depth is 3.1", "the depth is 3.2"];
+  const take = app.handleMessage;
+  app.handleMessage = function (id, delta) {
+    if (thrown.length > 0) throw thrown.shift();
+    take.call(this, id, delta);
+  };
+  const p = plugin(app, { env: { POCKETSK_BRIDGE: sock } });
+  t.after(async () => {
+    p.stop();
+    await server.closeAll();
+  });
+  p.start({});
+  await until(() => conn !== null);
+  for (let value = 1; value <= 6; value++) conn.write(`${JSON.stringify({ t: "sensor", path: "environment.outside.pressure", value, src: "android.baro", ts: 0 })}\n`);
+  await until(() => app.deltas.length === 1);
+  assert.equal(p.statusNow().dropped, 5);
+  assert.deepEqual(errors, ["could not take what the phone sent: Symbol(odd)"]);
+  assert.ok(app.debugs.some((d) => d.endsWith("an error without a text")));
 });
 
 test("satellite mode sends the phone's sensors and serial sentences to the main server, and its Silence", async (t) => {
