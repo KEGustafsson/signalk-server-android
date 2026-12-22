@@ -73,16 +73,14 @@ class Link {
       while ((nl = buffer.indexOf("\n")) >= 0) {
         const line = buffer.slice(0, nl);
         buffer = buffer.slice(nl + 1);
-        if (line.length > 0) {
-          try {
-            this.onLine(line);
-          } catch (e) {
-            this.onError(e);
-          }
-        }
+        if (line.length > 0) this.take(line);
         if (this.socket !== socket) return;      // onLine stopped or replaced the link
       }
-      if (buffer.length > MAX_LINE) socket.destroy(new Error("line too long"));
+      if (buffer.length > MAX_LINE) {
+        // As far as it came, to be dropped like one that came whole: its beginning says what it was.
+        this.take(buffer);
+        socket.destroy(new Error("line too long"));
+      }
     });
     socket.on("error", (err) => {
       socket.lastError = err;
@@ -98,6 +96,15 @@ class Link {
       else this.onState(false, `cannot connect: ${detail}`);
       this.schedule();
     });
+  }
+
+  /** One line to onLine, and what that throws to onError. */
+  take(line) {
+    try {
+      this.onLine(line);
+    } catch (e) {
+      this.onError(e);
+    }
   }
 
   schedule() {

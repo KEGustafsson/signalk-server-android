@@ -556,6 +556,17 @@ test("a main server that cannot be followed ends following the last one, and the
   follow({ url: "http://192.168.1.10:3000", token: "not a token" });
   await until(() => last().detail === "this phone's token is not valid");
   assert.equal(made[1].closed, true);
+  // One too long to be read, which comes in pieces and ends the connection before it has come whole.
+  follow({ url: "http://192.168.1.11:3000", token: "a.b.c" });
+  await until(() => made.length === 3);
+  const long = conn;
+  const line = JSON.stringify({ t: "satellite", url: "http://192.168.1.12:3000", token: "a".repeat(200 * 1024) });
+  long.on("error", () => {});
+  long.write(line.slice(0, 50 * 1024));
+  long.write(line.slice(50 * 1024));
+  await until(() => made[2].closed === true);
+  await until(() => conn !== long);
+  assert.equal(made.length, 3, "and none is followed until the app names one");
 });
 
 test("a line the server throws on is said in its log once, and the next lines are read", async (t) => {

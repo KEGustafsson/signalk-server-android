@@ -57,7 +57,7 @@ test("the link connects again after the app goes away and comes back", async (t)
   assert.equal(link.connected, false);
 });
 
-test("a line longer than the limit closes the connection", async (t) => {
+test("a line longer than the limit closes the connection, and is handed on as far as it came", async (t) => {
   const p = socketPath();
   const server = await listen(p, (s) => s.write("x".repeat(MAX_LINE + 10)));
   const states = [];
@@ -70,7 +70,8 @@ test("a line longer than the limit closes the connection", async (t) => {
   link.start();
   await until(() => states.length === 2);
   assert.deepEqual(states[1], [false, "line too long"]);
-  assert.equal(lines.length, 0);
+  assert.equal(lines.length, 1);
+  assert.ok(lines[0].length > MAX_LINE, "so that whoever reads it knows it for one too long");
 });
 
 test("a line that cannot be handled costs that line alone, and the connection goes on", async (t) => {
