@@ -222,9 +222,7 @@ internal class Supervisor(
                 wanted = false
                 node?.kill()
             }
-            val failed = ServerState.Failed(Failure.text(e), rollbackTarget())
-            onAlert(Failure.text(e), failed)
-            finished(failed)
+            finished(ServerState.Failed(Failure.text(e), rollbackTarget()))
         }) {
             finished(runLoop())
         }
@@ -241,7 +239,12 @@ internal class Supervisor(
     private fun finished(last: ServerState) {
         loop = null
         node = null
-        if (wanted) launch() else publish(last)
+        if (wanted) return launch()
+        publish(last)
+        // Told only here, where the server is known to stay stopped: told as the loop gave up, a
+        // start that came in between left a notice of failure, with a Roll back, for a server
+        // that runs.
+        if (last is ServerState.Failed) onAlert(last.reason, last)
     }
 
     /** Runs the server until it is stopped or given up on; returns the state to end in. */
@@ -722,16 +725,15 @@ internal class Supervisor(
     }
 
     /**
-     * Gives up with [reason], said in the log and to the owner; the state to end in. [clearWanted]
-     * is false for a caller that cleared [wanted] itself, under the same hold of the lock as its
-     * decision: cleared again here, a start asked for in between would be lost.
+     * Gives up with [reason], said in the log; the state to end in, which [finished] tells the
+     * owner of. [clearWanted] is false for a caller that cleared [wanted] itself, under the same
+     * hold of the lock as its decision: cleared again here, a start asked for in between would be
+     * lost.
      */
     private fun failed(reason: String, clearWanted: Boolean = true): ServerState {
         log.note("giving up: $reason")
         if (clearWanted) synchronized(this) { wanted = false }
-        val state = ServerState.Failed(reason, rollbackTarget())
-        onAlert(reason, state)
-        return state
+        return ServerState.Failed(reason, rollbackTarget())
     }
 
     /**
