@@ -144,7 +144,14 @@ function build(name, version, gyp, o) {
     const members = files.map((f) => `build/Release/${f}`);
     const tar = execFileSync("tar", ["--sort=name", "--mtime=@0", "--owner=0", "--group=0", "--numeric-owner", "-cf", "-", ...members], { cwd: pkg, maxBuffer: 1 << 30 });
     fs.writeFileSync(tarball, execFileSync("gzip", ["-n", "-9"], { input: tar, maxBuffer: 1 << 30 }));
-    return { name, version, platform: PLATFORM, arch: ARCH, abi, file: asset, sha256: sha256(tarball), size: fs.statSync(tarball).size, files: members };
+    const entry = { name, version, platform: PLATFORM, arch: ARCH, abi, file: asset, sha256: sha256(tarball), size: fs.statSync(tarball).size, files: members };
+    if (!lib.isEntry(entry)) {
+      // An addon under a name the phone does not unpack: this build fails alone, rather than the
+      // index of every build being refused. Its tarball goes too, or it would be published.
+      fs.rmSync(tarball);
+      throw new Error(`the phone would not take ${asset} with ${members.join(", ")}`);
+    }
+    return entry;
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }

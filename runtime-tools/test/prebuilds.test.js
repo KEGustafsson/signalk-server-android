@@ -40,11 +40,11 @@ function tmp() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "pocketsk-prebuilds-"));
 }
 
-/** A package in [modules]: its package.json, and a binding.gyp unless [gyp] is false. */
-function pkg(modules, name, version, { gyp = true } = {}) {
+/** A package in [modules]: its package.json, with [binary] in it, and a binding.gyp unless [gyp] is false. */
+function pkg(modules, name, version, { gyp = true, binary } = {}) {
   const dir = path.join(modules, ...name.split("/"));
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name, version }));
+  fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name, version, binary }));
   if (gyp) fs.writeFileSync(path.join(dir, "binding.gyp"), "{}");
   return dir;
 }
@@ -100,6 +100,27 @@ test("checkIndex: a build is fetched only on the word of a well-formed entry", (
   assert.ok(prebuilds.checkIndex(index({ ...good, files: [] })) instanceof Error);
   assert.ok(prebuilds.checkIndex(index({ ...good, sha256: "00" })) instanceof Error);
   assert.ok(prebuilds.checkIndex(index({ ...good, abi: "v8" })) instanceof Error);
+});
+
+test("checkIndex refuses exactly what the published index's own check does", () => {
+  // prebuilds/lib.js: an entry it let through and this refused would cost every phone every build.
+  const lib = require("../../prebuilds/lib.js");
+  const good = build("@serialport/bindings-cpp", "13.0.1").entry;
+  const entries = [
+    good, null, {}, { ...good, name: "" }, { ...good, version: 5 }, { ...good, platform: undefined }, { ...good, arch: null },
+    { ...good, file: "" }, { ...good, file: "../index.json" }, { ...good, file: "a/b.tar.gz" }, { ...good, file: "a b.tar.gz" }, { ...good, file: ".a.tar.gz" }, { ...good, file: "a.zip" },
+    { ...good, sha256: "00" }, { ...good, sha256: good.sha256.toUpperCase() }, { ...good, abi: "v8" }, { ...good, abi: "node-137" }, { ...good, abi: "node-" },
+    { ...good, files: undefined }, { ...good, files: [] }, { ...good, files: "build/Release/a.node" }, { ...good, files: [3] }, { ...good, files: ["../../package.json"] },
+    { ...good, files: ["build/Release/sub/x.node"] }, { ...good, files: ["build/Release/a b.node"] }, { ...good, files: ["build/Release/a.node", "build/Release/a.so"] },
+  ];
+  const taken = [];
+  for (const [i, e] of entries.entries()) {
+    const index = { format: 1, entries: [e] };
+    const here = !(prebuilds.checkIndex(index) instanceof Error);
+    assert.equal(!(lib.checkIndex(index) instanceof Error), here, `entry ${i}: ${JSON.stringify(e)}`);
+    if (here) taken.push(i);
+  }
+  assert.deepEqual(taken, [0, 16], "the good one, and the same for a C++ API");
 });
 
 test("pick: this platform's build that loads under this runtime, N-API first", () => {
@@ -283,6 +304,77 @@ test("place: no index anywhere, or none needed, and nothing is fetched or writte
   assert.match((await prebuilds.place(root, { ...ANDROID, baseUrl: BASE, cacheDir, fetch: bad.fetch })).failed[0], /entry 0 of the index is not a build/);
   assert.deepEqual(fs.readdirSync(cacheDir), [], "a malformed index is not kept");
   assert.deepEqual((await prebuilds.place(root, { ...ANDROID, baseUrl: BASE, cacheDir: undefined, fetch: idle.fetch })).failed, ["POCKETSK_PREBUILDS is not set"]);
+});
+
+/** sqlite3's package.json `binary`: 5.1.6 loads its addon through node-pre-gyp, 5.1.7 through bindings. */
+const SQLITE_516 = {
+  module_name: "node_sqlite3",
+  module_path: "./lib/binding/napi-v{napi_build_version}-{platform}-{libc}-{arch}",
+  host: "https://github.com/TryGhost/node-sqlite3/releases/download/",
+  package_name: "napi-v{napi_build_version}-{platform}-{libc}-{arch}.tar.gz",
+  napi_versions: [3, 6],
+};
+const SQLITE_517 = { napi_versions: [3, 6] };
+
+test("preGypFile: where node-pre-gyp loads a package's addon from, and none for any other", () => {
+  const modules = path.join(tmp(), "node_modules");
+  const o = { ...ANDROID, napi: 10 };
+  const at = (name, binary, opts = o) => prebuilds.preGypFile(pkg(modules, name, "1.2.3", { binary }), opts);
+  const sqlite = path.join("lib", "binding", "napi-v6-android-unknown-arm64", "node_sqlite3.node");
+  assert.deepEqual(at("sqlite3", SQLITE_516), { from: "build/Release/node_sqlite3.node", to: sqlite });
+  assert.match(at("older", SQLITE_516, { ...o, napi: 5 }).to, /napi-v3-/, "the highest this Node has");
+  assert.equal(at("newer", SQLITE_517), null);
+  assert.equal(at("none", undefined), null);
+  const plain = { module_name: "m", module_path: "./lib/{configuration}/{node_abi}-{platform}-{arch}/{version}" };
+  assert.equal(at("plain", plain).to, path.join("lib", "Release", "node-v137-android-arm64", "1.2.3", "m.node"));
+  assert.throws(() => at("odd", { ...plain, module_path: "./lib/{runtime}" }), /not understood/);
+  assert.throws(() => at("out", { ...plain, module_path: "../other" }), /not understood/);
+  assert.throws(() => at("name", { ...plain, module_name: "../m" }), /not understood/);
+});
+
+test("place: a node-pre-gyp package gets its addon where it loads it from, one placed before that included", async () => {
+  const root = path.join(tmp(), "node_modules");
+  const cacheDir = tmp();
+  const files = { "build/Release/node_sqlite3.node": Buffer.from("db") };
+  const old = build("sqlite3", "5.1.6", { files });
+  const now = build("sqlite3", "5.1.7", { files });
+  const dir = pkg(root, "sqlite3", "5.1.6", { binary: SQLITE_516 });
+  const newer = pkg(path.join(pkg(root, "signalk-x", "1.0.0", { gyp: false }), "node_modules"), "sqlite3", "5.1.7", { binary: SQLITE_517 });
+  const s = server({ "index.json": indexOf(old, now), [old.entry.file]: old.tarball, [now.entry.file]: now.tarball });
+  const place = () => prebuilds.place(root, { ...ANDROID, napi: 10, baseUrl: BASE, cacheDir, fetch: s.fetch });
+  const loaded = path.join(dir, "lib/binding/napi-v6-android-unknown-arm64/node_sqlite3.node");
+  const first = await place();
+  assert.deepEqual({ ...first, placed: first.placed.sort() }, { placed: ["sqlite3@5.1.6", "sqlite3@5.1.7"], missing: [], failed: [] });
+  assert.equal(fs.readFileSync(loaded, "utf8"), "db");
+  assert.equal(fs.readFileSync(path.join(dir, "build/Release/node_sqlite3.node"), "utf8"), "db");
+  assert.ok(!fs.existsSync(path.join(newer, "lib")), "5.1.7 loads it from build/Release");
+  assert.deepEqual((await place()).placed, [], "in place: nothing to do again");
+  // What this file did before it knew of the second place: the marker and build/Release alone.
+  fs.rmSync(path.join(dir, "lib"), { recursive: true });
+  assert.deepEqual((await place()).placed, ["sqlite3@5.1.6"]);
+  assert.equal(fs.readFileSync(loaded, "utf8"), "db");
+  // One the package brought itself is its own.
+  fs.rmSync(path.join(dir, "build"), { recursive: true });
+  fs.writeFileSync(loaded, "own");
+  assert.deepEqual((await place()).placed, []);
+  assert.equal(fs.readFileSync(loaded, "utf8"), "own");
+});
+
+test("place: a second place that cannot be filled is said, and build/Release still is", async () => {
+  const root = path.join(tmp(), "node_modules");
+  const a = build("a", "1.0.0");
+  const b = build("b", "1.0.0");
+  const dirs = [
+    pkg(root, "a", "1.0.0", { binary: { module_name: "addon", module_path: "./lib/{runtime}" } }),
+    pkg(root, "b", "1.0.0", { binary: { module_name: "other", module_path: "./lib" } }),
+  ];
+  const s = server({ "index.json": indexOf(a, b), [a.entry.file]: a.tarball, [b.entry.file]: b.tarball });
+  const result = await prebuilds.place(root, { ...ANDROID, napi: 10, baseUrl: BASE, cacheDir: tmp(), fetch: s.fetch });
+  assert.deepEqual(result.placed, ["a@1.0.0", "b@1.0.0"]);
+  assert.equal(result.failed.length, 2);
+  assert.match(result.failed[0], /^a@1\.0\.0: it loads its addon from "\.\/lib\/\{runtime\}", which is not understood$/);
+  assert.match(result.failed[1], /^b@1\.0\.0: .* holds no build\/Release\/other\.node, which it loads$/);
+  for (const dir of dirs) assert.ok(fs.existsSync(path.join(dir, "build/Release/addon.node")));
 });
 
 test("report: what was put in place for stdout, the rest for stderr", () => {
