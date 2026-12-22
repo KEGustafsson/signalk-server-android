@@ -127,24 +127,6 @@ test("a folder the phone keeps on a card is written through the link, its pieces
   assert.equal(fs.readFileSync(path.join(card, "signalk", "charts", "bay.mbtiles"), "utf8"), "abcd");
 });
 
-test("a folder that is a disk of its own has its pieces in it, hidden", async () => {
-  const dir = config();
-  const charts = path.join(fs.realpathSync.native(dir), "charts");
-  const asked = [];
-  const files = new Files({
-    configDir: dir,
-    free: async (d) => (asked.push(d), 1024 ** 4),
-    device: async (d) => (d === charts ? 2 : 1),
-  });
-  await files.put("charts", "bay.mbtiles", 0, 4, 2, body("ab"));
-  assert.ok(!fs.existsSync(path.join(dir, UPLOADS)), "nothing beside it, on the other disk");
-  assert.deepEqual(asked, [path.join(charts, UPLOADS, "charts")], "and the room asked for is its own");
-  const listed = await files.list("charts");
-  assert.deepEqual([listed.files, listed.uploads], [[], [{ name: "bay.mbtiles", size: 4, received: 2 }]]);
-  await files.put("charts", "bay.mbtiles", 2, 4, 2, body("cd"));
-  assert.equal(fs.readFileSync(path.join(charts, "bay.mbtiles"), "utf8"), "abcd");
-});
-
 test("a file is listed with the id it was uploaded under, until another takes its place", async () => {
   const dir = config();
   const files = new Files({ configDir: dir, free: plenty });
@@ -157,6 +139,42 @@ test("a file is listed with the id it was uploaded under, until another takes it
   assert.deepEqual(await listed(), ["theirs"]);
   await files.put("charts", "bay.mbtiles", 0, 4, 4, body("ijkl"));
   assert.deepEqual(await listed(), [undefined]);
+});
+
+test("a file put there by hand since has not the id of the upload it replaced", async () => {
+  const dir = config();
+  const files = new Files({ configDir: dir, free: plenty });
+  const file = path.join(dir, "charts", "bay.mbtiles");
+  const listed = async () => (await files.list("charts")).files.map((f) => f.upload);
+  for (const [text, when] of [["another size", null], ["efgh", 1000]]) {
+    await files.put("charts", "bay.mbtiles", 0, 4, 4, body("abcd"), "mine");
+    assert.deepEqual(await listed(), ["mine"]);
+    fs.writeFileSync(file, text);
+    if (when !== null) fs.utimesSync(file, when, when);
+    assert.deepEqual(await listed(), [undefined], text);
+  }
+  await files.put("charts", "bay.mbtiles", 0, 4, 4, body("abcd"), "mine");
+  await files.remove("charts", "bay.mbtiles", false);
+  fs.writeFileSync(file, "efgh");
+  fs.utimesSync(file, 1000, 1000);
+  assert.deepEqual(await listed(), [undefined], "deleted, and another come");
+});
+
+test("two uploads of one name finished together: the file has the id it came under, or none", async () => {
+  const dir = config();
+  const files = new Files({ configDir: dir, free: plenty });
+  for (let i = 0; i < 50; i++) {
+    await Promise.all([
+      files.put("charts", "bay.mbtiles", 0, 4, 4, body("aaaa"), "a"),
+      files.put("charts", "bay.mbtiles", 0, 8, 8, body("bbbbbbbb"), "b"),
+    ]);
+    const [{ size, upload }] = (await files.list("charts")).files;
+    if (upload !== undefined) assert.equal(upload, size === 4 ? "a" : "b");
+  }
+});
+
+test("an upload's id is letters, digits and dashes", async () => {
+  const files = new Files({ configDir: config(), free: plenty });
   for (const id of ["", "a b", "x".repeat(65), ["a"], { a: "b" }]) await rejects(files.put("charts", "bay.mbtiles", 0, 1, 1, body("x"), id), 400);
 });
 

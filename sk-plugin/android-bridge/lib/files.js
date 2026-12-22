@@ -19,8 +19,6 @@ const { Transform } = require("node:stream");
  * last piece that arrived. The pieces gather in `.pocketsk-uploads` beside the folder, on the
  * same volume, named by the file and its whole size, and the finished file is renamed into the
  * folder: the charts plugin never sees half a chart, and its watcher is not woken by every piece.
- * Where the folder is a disk of its own, mounted there (a server on a Raspberry Pi, never the
- * phone), the pieces gather in it, hidden, since beside it would be another, smaller disk.
  *
  * Only the server's data folders: a name of letters, digits, `.`, `_` and `-`, not hidden, not
  * `node_modules` and not `plugin-config-data` (the plugins and their settings), in capitals or
@@ -82,18 +80,19 @@ class Files {
   /**
    * @param {object} o
    * @param {string} o.configDir the server's `.signalk`
-   * @param {(dir: string) => Promise<number>} [o.free] bytes free on a directory's volume
-   * @param {(dir: string) => Promise<number>} [o.device] which volume a directory is on
-   * these two for tests
+   * @param {(dir: string) => Promise<number>} [o.free] bytes free on a directory's volume, for tests
    */
-  constructor({ configDir, free = freeBytes, device = deviceOf }) {
+  constructor({ configDir, free = freeBytes }) {
     this.configDir = configDir;
     this.free = free;
-    this.device = device;
     /** The uploads a request is writing now, by their staging path: one writer each. */
     this.busy = new Set();
-    /** The id each file here was last uploaded under ([put]), by its path; those of this run of the server. */
-    this.ids = new Map();
+    /**
+     * The uploads this run of the server finished, by the file's path: the `id` it came under
+     * ([put]), and the `size` and `modified` time it had, by which the file there is still that
+     * one, and not another put in its place since, by an upload or by hand.
+     */
+    this.finished = new Map();
   }
 
   /** The data folders there are, and `charts` always, sorted. */
@@ -117,11 +116,12 @@ class Files {
     for (const e of await fsp.readdir(dir, { withFileTypes: true }).catch(() => [])) {
       if (!e.isFile() || e.name.startsWith(".")) continue;
       const st = await fsp.stat(path.join(dir, e.name));
-      const id = this.ids.get(path.join(dir, e.name));
-      files.push({ name: e.name, size: st.size, modified: st.mtime.toISOString(), ...(id && { upload: id }) });
+      const f = this.finished.get(path.join(dir, e.name));
+      const id = f && f.size === st.size && f.modified === st.mtimeMs ? { upload: f.id } : {};
+      files.push({ name: e.name, size: st.size, modified: st.mtime.toISOString(), ...id });
     }
     const uploads = [];
-    const staging = await this.staging(dir, folder);
+    const staging = this.staging(dir, folder);
     for (const e of await fsp.readdir(staging, { withFileTypes: true }).catch(() => [])) {
       const m = PART.exec(e.name);
       if (!e.isFile() || !m) continue;
@@ -149,7 +149,7 @@ class Files {
       throw new FilesError(400, `a piece is at most ${MAX_PIECE} bytes and ends within the file`);
     }
     const dir = await this.folder(folder, true);
-    const staging = await this.staging(dir, folder);
+    const staging = this.staging(dir, folder);
     await fsp.mkdir(staging, { recursive: true });
     const part = path.join(staging, `${name}.${total}.part`);
     if (this.busy.has(part)) throw new FilesError(409, "this file is being written by another request", { received: null });
@@ -174,9 +174,15 @@ class Files {
       if (received < total) return { received, done: false };
       // Whole: into the folder, over a file of the same name (a newer chart of the same area).
       const file = path.join(dir, name);
+      if (id === null) {
+        this.finished.delete(file);
+      } else {
+        // Before the rename, which keeps both: whichever of two uploads of a name is renamed last,
+        // the file is only ever taken for the one it is.
+        const st = await fsp.stat(part);
+        this.finished.set(file, { id, size: st.size, modified: st.mtimeMs });
+      }
       await fsp.rename(part, file);
-      if (id === null) this.ids.delete(file);
-      else this.ids.set(file, id);
       return { received, done: true };
     } finally {
       this.busy.delete(part);
@@ -188,7 +194,7 @@ class Files {
     if (!plainName(name)) throw new FilesError(400, "not a file name");
     const dir = await this.folder(folder, false);
     if (upload) {
-      const staging = await this.staging(dir, folder);
+      const staging = this.staging(dir, folder);
       const parts = (await fsp.readdir(staging).catch(() => [])).filter((f) => PART.exec(f)?.[1] === name);
       if (parts.length === 0) throw new FilesError(404, "no such upload");
       for (const f of parts) await fsp.rm(path.join(staging, f), { force: true });
@@ -215,14 +221,9 @@ class Files {
     }
   }
 
-  /**
-   * Where the pieces of a folder's uploads gather: beside the folder, on its volume; in it when it
-   * is a volume of its own.
-   */
-  async staging(realDir, folder) {
-    const beside = path.dirname(realDir);
-    const mounted = (await this.device(realDir)) !== (await this.device(beside));
-    return path.join(mounted ? realDir : beside, UPLOADS, folder);
+  /** Where the pieces of a folder's uploads gather: beside the folder, on its volume. */
+  staging(realDir, folder) {
+    return path.join(path.dirname(realDir), UPLOADS, folder);
   }
 }
 
@@ -238,11 +239,6 @@ async function size(file) {
 async function freeBytes(dir) {
   const s = await fsp.statfs(dir);
   return s.bavail * s.bsize;
-}
-
-/** The volume a directory is on, as a number that is another for another volume. */
-async function deviceOf(dir) {
-  return (await fsp.stat(dir)).dev;
 }
 
 function mb(n) {
