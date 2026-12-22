@@ -87,7 +87,8 @@ app/                 the Android app
                      folders), LogFilter, Diagnostics (the
                      bundle's contents, never anything under .signalk), AesZip (WinZip AES-256
                      zips, by hand), Backup (the Dock's backup: what is in it, how it goes back),
-                     ServerReset (what resetting the server's settings removes)
+                     ServerReset (what resetting the server's settings removes), WebappRequest (a
+                     webapp asked for while the server is not answering: when it is dropped)
                      (pure, tested); BackupJob (the one backup or restore, npm for the plugins),
                      ResetJob (the Reset card's one reset: the settings, or everything through
                      Android's clear of the app's data)
@@ -100,7 +101,9 @@ app/                 the Android app
                      Bluetooth LE advertisements heard, to the plugin), PhoneAlarm (the
                      boat's alarms: notification, full-screen intent, alarm sound, vibration),
                      BridgePlugin (puts the plugin in place before every start);
-                     BridgeProtocol, Json, Readings, Attitude, SerialIds, DeviceList, AlarmBook,
+                     BridgeProtocol, LineQueue (the lines waiting for the plugin), CurrentLine (a
+                     line read and sent as one step), Json, Readings,
+                     Attitude, SerialIds, DeviceList, AlarmBook,
                      BleRules (ScanBudget, Repeats) (pure, tested)
   fi.pocketsk.update AppUpdater (the app's own update: GitHub's latest release, the download, the
                      checks, the PackageInstaller session), UpdateReceiver (the installer's status

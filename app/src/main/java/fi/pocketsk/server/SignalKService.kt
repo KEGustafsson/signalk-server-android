@@ -32,6 +32,7 @@ import fi.pocketsk.MainActivity
 import fi.pocketsk.R
 import fi.pocketsk.WifiLockModes
 import fi.pocketsk.bridge.Bridge
+import fi.pocketsk.bridge.BridgeProtocol
 import fi.pocketsk.net.reporting
 import fi.pocketsk.node.NodeRuntime
 
@@ -164,7 +165,7 @@ class SignalKService : Service() {
             ACTION_SATELLITE -> if (foreground) bridge.satelliteChanged() else stopIfIdle()
             ACTION_SILENCE -> {
                 val id = intent.getStringExtra(EXTRA_ALARM)
-                if (foreground && id != null) bridge.silence(id) else stopIfIdle()
+                if (foreground && id != null) bridge.silence(id, intent.getStringExtra(EXTRA_ALARM_ACTION)) else stopIfIdle()
             }
         }
         return START_STICKY
@@ -287,6 +288,9 @@ class SignalKService : Service() {
      */
     private fun onAlert(text: String, failed: ServerState.Failed?) = main.post {
         if (!alive || !mayNotify()) return@post
+        // Started again before this came to the main thread: the failure is past, and the start
+        // has taken its notice away already.
+        if (failed != null && supervisor.isActive) return@post
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         val b = NotificationCompat.Builder(this, ALERT_CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
@@ -458,9 +462,10 @@ class SignalKService : Service() {
         private const val ACTION_POWER = "fi.pocketsk.action.POWER"
         private const val ACTION_SATELLITE = "fi.pocketsk.action.SATELLITE"
 
-        /** Silence for an alarm ([EXTRA_ALARM], its id), from the alarm's notification ([fi.pocketsk.bridge.PhoneAlarm]). */
+        /** Silence for an alarm ([silenceIntent]), from its notification ([fi.pocketsk.bridge.PhoneAlarm]), its screen or the Dock. */
         internal const val ACTION_SILENCE = "fi.pocketsk.action.SILENCE"
-        internal const val EXTRA_ALARM = "fi.pocketsk.extra.ALARM"
+        private const val EXTRA_ALARM = "fi.pocketsk.extra.ALARM"
+        private const val EXTRA_ALARM_ACTION = "fi.pocketsk.extra.ALARM_ACTION"
         private const val CHANNEL = "server"
         private const val ALERT_CHANNEL = "server-alerts"
         private const val NOTIFICATION_ID = 1
@@ -569,13 +574,24 @@ class SignalKService : Service() {
         }
 
         /**
-         * Silence for the alarm [id], from its screen or the Dock: the phone goes quiet, and the
+         * Silence for [alarm] as it was shown: its id, and what the button offered, which the
+         * alarm may no longer offer when this arrives. The identifier keeps the notification's
+         * buttons apart, or one shown earlier would take on what a later one says.
+         */
+        internal fun silenceIntent(context: Context, alarm: BridgeProtocol.Alarm): Intent =
+            intent(context, ACTION_SILENCE)
+                .setIdentifier("${alarm.action}:${alarm.id}")
+                .putExtra(EXTRA_ALARM, alarm.id)
+                .putExtra(EXTRA_ALARM_ACTION, alarm.action)
+
+        /**
+         * Silence for [alarm], from its screen or the Dock: the phone goes quiet, and the
          * server silences it as it allows. Gated like [permissionsChanged].
          */
-        fun silence(context: Context, id: String) {
+        internal fun silence(context: Context, alarm: BridgeProtocol.Alarm) {
             if (ServerPrefs(context).running) {
                 try {
-                    context.startService(intent(context, ACTION_SILENCE).putExtra(EXTRA_ALARM, id))
+                    context.startService(silenceIntent(context, alarm))
                 } catch (_: IllegalStateException) {
                     // Background start refused: the service, and the alarm with it, is gone.
                 }

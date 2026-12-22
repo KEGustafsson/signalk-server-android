@@ -2,6 +2,7 @@ package fi.pocketsk.server
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import fi.pocketsk.bridge.BridgePlugin
 import fi.pocketsk.install.InstallJob
 import fi.pocketsk.net.Failure
@@ -73,19 +74,52 @@ internal object BackupJob {
         val app = context.applicationContext
         publish(State.Working(restore = false))
         work(app, restore = false) {
-            // Wiped on every way out, a backup with nothing to put in it among them.
             val (entries, bytes) = try {
                 val configDir = NodeRuntime(app).configDir
                 val entries = synchronized(DataStore.LOCK) { Backup.collect(configDir) }
                 entries to ByteArrayOutputStream().also { AesZip.write(it, entries, passphrase) }.toByteArray()
+            } catch (e: Throwable) {
+                discard(app, uri)
+                throw e
             } finally {
+                // On every way out, a backup with nothing to put in it among them.
                 passphrase.fill(' ')
             }
-            (app.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("the file cannot be written")).use { it.write(bytes) }
+            write(app, uri, bytes)
             ServerStatus.log(app).note("backup of ${entries.size} settings files saved")
             State.Saved(entries.size)
         }
         return true
+    }
+
+    /**
+     * Writes [bytes], the whole backup, to [uri]. Failing, it removes the file only when it is
+     * known to be worth nothing: never opened and still empty, or read back and not the backup.
+     * Once it is opened, this is the one place that may remove it, so nothing that fails later can.
+     */
+    private fun write(app: Context, uri: Uri, bytes: ByteArray) {
+        // Opening empties the file: whatever it held before is gone, and half a backup is worth nothing.
+        var opened = false
+        try {
+            (app.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("the file cannot be written")).use {
+                opened = true
+                it.write(bytes)
+            }
+        } catch (e: Throwable) {
+            // A provider may take the whole file and fail only as it is closed, and not with an
+            // IOException alone: a backup that is there is saved.
+            when (if (opened) holds(app, uri, bytes) else false) {
+                true -> ServerStatus.log(app).note("the backup's file failed to close ($e), but holds the whole backup")
+                false -> {
+                    discard(app, uri, written = opened)
+                    throw e
+                }
+                null -> {
+                    ServerStatus.log(app).note("the backup's file cannot be read back; it is left where it is and may not be whole")
+                    throw e
+                }
+            }
+        }
     }
 
     /** Restores the backup at [uri]; false, nothing started, while another runs. Wipes [passphrase]. */
@@ -157,6 +191,40 @@ internal object BackupJob {
         }
         ServerStatus.log(app).note("${if (restore) "restore" else "backup"} failed: $e")
         publish(state)
+    }
+
+    /**
+     * Removes [uri], a document the picker gave for a backup that came to nothing: refused,
+     * failed, or asked for by a screen that lost its passphrase meanwhile. An empty `.zip` left in
+     * the owner's Drive or Downloads would look like a backup. The picker also gives a file that
+     * was there before, chosen to be written over: until this app has [written] to it that is the
+     * owner's earlier backup, so only an empty one goes then. A provider that cannot delete keeps
+     * it, and the log says so. Blocking: a worker thread only.
+     */
+    fun discard(context: Context, uri: Uri, written: Boolean = false) {
+        val log = ServerStatus.log(context)
+        try {
+            val empty = written || context.contentResolver.openInputStream(uri)?.use { it.read() < 0 } == true
+            if (!empty) {
+                log.note("the backup file chosen was there before and is left as it was")
+                return
+            }
+            // A provider may answer false rather than throw: the file stayed.
+            if (!DocumentsContract.deleteDocument(context.contentResolver, uri)) log.note("could not remove the unused backup file: the provider kept it")
+        } catch (e: IOException) {
+            log.note("could not remove the unused backup file: $e")
+        } catch (e: RuntimeException) {
+            // Refused or unsupported by the provider: the same.
+            log.note("could not remove the unused backup file: $e")
+        }
+    }
+
+    /** Whether the file at [uri] is [bytes], whole; null when it cannot be read. */
+    private fun holds(app: Context, uri: Uri, bytes: ByteArray): Boolean? = try {
+        read(app, uri).contentEquals(bytes)
+    } catch (_: Throwable) {
+        // Whatever went wrong, out of memory among it, says nothing about the file.
+        null
     }
 
     /** The file at [uri], refused past [AesZip.MAX_BYTES] before it is all read. */

@@ -90,6 +90,15 @@ internal class SatellitePrefs(context: Context) {
         remove(ASKING_WRITE)
     }
 
+    /**
+     * A request asked of [url] and waiting at [href], kept and no longer waited for, as a cancel
+     * keeps one (see [href]); nothing else changes.
+     */
+    fun keep(url: String, href: String) = p.edit {
+        putString(HREF, href)
+        putString(ASKED_OF, url)
+    }
+
     /** The request for read/write at [href] waited for again, or no longer (see [askingWrite]). */
     fun askingWrite(on: Boolean) = p.edit { putBoolean(ASKING_WRITE, on) }
 

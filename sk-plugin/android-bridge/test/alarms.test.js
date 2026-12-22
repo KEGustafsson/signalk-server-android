@@ -134,16 +134,16 @@ test("without the server's API the alarm's own action is offered and comes back;
   const none = alarms();
   none.a.update("notifications.a", anchor());
   assert.equal(none.sent.at(-1).list[0].action, "silence");
-  assert.equal(none.a.silence(ID), "silence");
+  assert.equal(none.a.silence(ID, "silence"), "silence");
   none.a.update("notifications.a", anchor({ state: "emergency" }));
-  assert.equal(none.a.silence(ID), "acknowledge");
+  assert.equal(none.a.silence(ID, "acknowledge"), "acknowledge");
   const api = fakeApi();
   const noId = alarms({ api });
   noId.a.update("notifications.a", anchor({ id: "not-a-uuid" }));
   const [one] = noId.sent.at(-1).list;
   assert.equal(one.id, "notifications.a");
   assert.equal(one.action, null);
-  assert.equal(noId.a.silence("notifications.a"), null);
+  assert.equal(noId.a.silence("notifications.a", "silence"), null);
   assert.deepEqual(api.calls, []);
   assert.equal(new Alarms({ send() {}, api: { silence() {} } }).api, null);
 });
@@ -152,19 +152,28 @@ test("silence is silenced on the server; an emergency, or one silenced, is ackno
   const api = fakeApi();
   const { a, sent } = alarms({ api });
   a.update("notifications.navigation.anchor", anchor());
-  assert.equal(a.silence(ID), "silence");
+  assert.equal(a.silence(ID, "silence"), "silence");
   a.update("notifications.navigation.anchor", anchor({ method: ["visual"], status: { silenced: true } }));
   assert.equal(sent.at(-1).list[0].action, "acknowledge");
-  assert.equal(a.silence(ID), "acknowledge");
+  assert.equal(a.silence(ID, "acknowledge"), "acknowledge");
   a.update("notifications.mob", anchor({ id: ID2, state: "emergency", status: { canSilence: false } }));
-  assert.equal(a.silence(ID2), "acknowledge");
+  assert.equal(a.silence(ID2, "acknowledge"), "acknowledge");
   assert.deepEqual(api.calls, [["silence", ID], ["acknowledge", ID], ["acknowledge", ID2]]);
   a.update("notifications.mob", anchor({ id: ID2, state: "emergency", status: { acknowledged: true } }));
   assert.equal(sent.at(-1).list[0].action, null);
-  assert.equal(a.silence(ID2), null);
+  assert.equal(a.silence(ID2, "acknowledge"), null);
   a.update("notifications.navigation.anchor", anchor({ status: null }));
   assert.equal(sent.at(-1).list.find((x) => x.id === ID).action, "silence");
-  assert.equal(a.silence("unknown"), null);
+  assert.equal(a.silence("unknown", "silence"), null);
+});
+
+test("an alarm that offers something else by now than the phone was shown is left alone", () => {
+  const api = fakeApi();
+  const { a } = alarms({ api });
+  a.update("notifications.navigation.anchor", anchor());
+  a.update("notifications.navigation.anchor", anchor({ state: "emergency" }));
+  assert.equal(a.silence(ID, "silence"), null, "the emergency is not acknowledged for a silence");
+  assert.deepEqual(api.calls, []);
 });
 
 test("a silence the server refuses is reported, not thrown, and the action still returned", () => {
@@ -172,10 +181,10 @@ test("a silence the server refuses is reported, not thrown, and the action still
   const refuse = () => { throw new Error("Alarm already silenced or acknowledged!"); };
   const { a } = alarms({ api: { silence: refuse, acknowledge: refuse }, debug: (s) => debugs.push(s) });
   a.update("notifications.navigation.anchor", anchor());
-  assert.equal(a.silence(ID), "silence", "the boat's main server may still silence it");
+  assert.equal(a.silence(ID, "silence"), "silence", "the boat's main server may still silence it");
   assert.match(debugs[0], /could not silence notifications\.navigation\.anchor/);
   a.update("notifications.navigation.anchor", anchor({ state: "emergency" }));
-  assert.equal(a.silence(ID), "acknowledge", "an emergency stays an acknowledge");
+  assert.equal(a.silence(ID, "acknowledge"), "acknowledge", "an emergency stays an acknowledge");
 });
 
 test("rank orders the states and knows no others", () => {

@@ -44,23 +44,27 @@ internal object WebappShortcuts {
     fun pinSupported(context: Context): Boolean = ShortcutManagerCompat.isRequestPinShortcutSupported(context)
 
     /**
-     * Asks the home screen to pin [found]: the launcher shows its own dialog, so true means only
-     * that it was asked. The shortcut's id is the package name, so pinning one again replaces it.
+     * Asks the home screen to pin [found] with [icon] ([WebappShortcuts.icon]): the launcher shows
+     * its own dialog, so true means only that it was asked. The shortcut's id is the package name,
+     * so pinning one again replaces it.
      */
-    fun pin(context: Context, found: Found): Boolean {
+    fun pin(context: Context, found: Found, icon: IconCompat): Boolean {
         val w = found.webapp
         val intent = Intent(Intent.ACTION_VIEW, Webapps.link(w.name).toUri(), context, MainActivity::class.java)
         val info = ShortcutInfoCompat.Builder(context, "webapp:${w.name}")
             .setShortLabel(w.title)
             .setLongLabel(w.title)
-            .setIcon(icon(context, found.icon))
+            .setIcon(icon)
             .setIntent(intent)
             .build()
         return ShortcutManagerCompat.requestPinShortcut(context, info, null)
     }
 
-    /** The webapp's own icon when it is a bitmap Android can read, scaled for a launcher; else the app's. */
-    private fun icon(context: Context, file: File?): IconCompat {
+    /**
+     * The webapp's own icon when it is a bitmap Android can read, scaled for a launcher; else the
+     * app's. Blocking, a worker thread only: it reads and decodes a file of up to [MAX_ICON_BYTES].
+     */
+    fun icon(context: Context, file: File?): IconCompat {
         val bitmap = file?.takeIf { it.isFile && it.length() <= MAX_ICON_BYTES }?.let(::decode)
             ?: return IconCompat.createWithResource(context, R.mipmap.ic_launcher)
         return IconCompat.createWithBitmap(fit(bitmap))

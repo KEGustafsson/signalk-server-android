@@ -10,7 +10,10 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
 import android.net.nsd.NsdManager
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.service.quicksettings.TileService
 import android.net.nsd.NsdServiceInfo
 import java.net.InetAddress
@@ -41,6 +44,15 @@ object LegacyPlatform {
     @SuppressLint("StartActivityAndCollapseDeprecated")
     fun startActivityAndCollapse(tile: TileService, intent: Intent) {
         tile.startActivityAndCollapse(intent)
+    }
+
+    // ---- Vibration, below API 33 -------------------------------------------------------------------
+    // vibrate(VibrationEffect, VibrationAttributes) replaces it from API 33; below that this is the
+    // only form that carries a usage, which battery saver lets through for an alarm.
+
+    /** [effect] on [vibrator], with [attributes]' usage (an alarm's). */
+    fun vibrate(vibrator: Vibrator, effect: VibrationEffect, attributes: AudioAttributes) {
+        vibrator.vibrate(effect, attributes)
     }
 
     // ---- The app's own update ------------------------------------------------------------------

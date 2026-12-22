@@ -24,6 +24,7 @@
     <string name="setup_install_verifying">Checking that the new server starts…</string>
     <string name="setup_install_done">Signal K Server %1$s is installed.</string>
     <string name="setup_install_failed">The install failed: %1$s</string>
+    <string name="setup_install_not_running">The install is not running: it could not begin while something else was under way, or it stopped when the app was closed. Go back and install again.</string>
     <string name="setup_permissions_title">What the server needs</string>
     <string name="setup_permissions_text">Notifications show that the server runs and warn when it has trouble. Nearby devices lets tablets and plotters on the boat\'s network reach it; without it only this phone can. An unrestricted battery keeps Android from stopping it overnight.</string>
     <string name="setup_done_title">Ready</string>
@@ -301,6 +302,20 @@
     <string name="server_alert_title">Signal K Server needs attention</string>
     <string name="server_no_local_network">Local network access was refused: only this phone can reach the server. Allow Nearby devices for the app to let others on the boat connect.</string>
     <string name="server_no_notifications">Notifications were refused: the server runs without its notification and its alerts.</string>
+
+    <!-- What went wrong, in plain words (net.Failure): each follows "failed:" or stands in brackets. -->
+    <string name="failure_host_unknown">%1$s could not be found: is the phone on the internet?</string>
+    <string name="failure_name_unknown">a name could not be looked up: is the phone on the internet?</string>
+    <string name="failure_timeout">no answer in time</string>
+    <string name="failure_connect">could not connect</string>
+    <string name="failure_tls">the secure connection failed</string>
+    <string name="failure_file_named">could not open %1$s</string>
+    <string name="failure_file">a file could not be opened</string>
+    <string name="failure_unknown">something went wrong (the log has the details)</string>
+    <string name="failure_npm_offline">npm could not find a server it needs: is the phone on the internet?</string>
+    <string name="failure_npm_no_route">the phone has no route to the internet: is it on a network?</string>
+    <string name="failure_npm_no_answer">a server npm needs did not answer</string>
+    <string name="failure_npm_no_space">the phone is out of storage space</string>
 
     <!-- SignalKClient failure details -->
     <string name="signalk_http">HTTP %1$d</string>

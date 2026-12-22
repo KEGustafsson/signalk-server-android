@@ -12,7 +12,9 @@ import fi.pocketsk.server.ServerStatus
 import fi.pocketsk.widget.BoatWidget
 import fi.pocketsk.widget.GlanceWatch
 import java.io.File
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /**
  * The Android bridge's app half (docs/PLAN.md §7.1): the socket the server's plugin connects to
@@ -40,6 +42,7 @@ internal class Bridge(context: Context, private val log: ServerLog) {
     private val alarms = PhoneAlarm(context, ::sendToPeer, log::note)
     private val ble = BleScanner(context, ::sendToPeer, log::note)
     private val glance = GlanceWatch(context, ::sendToPeer)
+    private val satellite = CurrentLine({ BridgeProtocol.satellite(SatellitePrefs(app).link()) }, ::sendToPeer)
     private val server = BridgeServer(socketFile(context), ::connected, ::line, ::disconnected, log::note)
 
     @Volatile private var peer: BridgeServer.Peer? = null
@@ -56,12 +59,8 @@ internal class Bridge(context: Context, private val log: ServerLog) {
     private val serving = Any()
     @Volatile private var droppedNotes = 0
 
-    /**
-     * Starts and stops run here, one after another and off the caller's thread: a stop waits for
-     * the accept thread to go, which the main thread must not, and a start right after a stop
-     * must find the old socket already closed.
-     */
-    private val control = Executors.newSingleThreadExecutor { r -> Thread(r, "bridge-control") }
+    /** Starts and stops, one after another and off the caller's thread ([CONTROL]). */
+    private val control = CONTROL
 
     fun start() = control.execute {
         reporting(::failed) { server.start() }
@@ -101,8 +100,8 @@ internal class Bridge(context: Context, private val log: ServerLog) {
         bluetooth.rescan()
     }
 
-    /** Silence for the alarm [id], from its notification, its screen or the Dock ([PhoneAlarm.silence]). */
-    fun silence(id: String) = alarms.silence(id)
+    /** Silence for the alarm [id], shown offering [action], from its notification, its screen or the Dock ([PhoneAlarm.silence]). */
+    fun silence(id: String, action: String?) = alarms.silence(id, action)
 
     /** The owner chose another power profile in the Dock: what the plugin asked for is served again under it. */
     fun powerChanged() = synchronized(serving) { serve() }
@@ -111,7 +110,7 @@ internal class Bridge(context: Context, private val log: ServerLog) {
      * Satellite mode changed in the Dock ([SatelliteJob]): the plugin follows the main server the
      * preferences now name, or none. Sent again whenever the plugin connects.
      */
-    fun satelliteChanged() = sendToPeer(BridgeProtocol.satellite(SatellitePrefs(app).link()))
+    fun satelliteChanged() = satellite.tell()
 
     /** "Level now" from the Dock: the phone's present tilt becomes the boat's level ([PhoneSensors.level]). */
     fun level() = sensors.level()
@@ -127,19 +126,25 @@ internal class Bridge(context: Context, private val log: ServerLog) {
             alarms.close()
             glance.stop()
         }
-        control.shutdown()
     }
 
     private fun failed(t: Throwable) = log.note("bridge: $t")
 
     private fun connected(p: BridgeServer.Peer) {
-        peer = p
+        // Under [serving], as [disconnected] is: a connection closed before its reader got here (a
+        // newer one took its place) must not become the peer after the newer one has, or every
+        // line to the live plugin would go to a closed one.
+        synchronized(serving) {
+            if (!p.isOpen) return
+            peer = p
+            alarms.connected()
+        }
         p.send(BridgeProtocol.hello(BuildConfig.VERSION_NAME))
         // The device list is sent on change only; a new plugin has not heard it.
         devices.resend()
         sensors.connected()
         glance.connected()
-        p.send(BridgeProtocol.satellite(SatellitePrefs(app).link()))
+        satellite.tell()
         log.note("bridge: the server's plugin connected")
     }
 
@@ -151,7 +156,9 @@ internal class Bridge(context: Context, private val log: ServerLog) {
                     serve()
                 }
             }
-            is BridgeProtocol.Incoming.Alarms -> if (p === peer) alarms.update(msg.list)
+            // Under [serving], so a list from a plugin that has just gone cannot land after
+            // [disconnected] started the alarms' wait for the next one and so cancel it.
+            is BridgeProtocol.Incoming.Alarms -> synchronized(serving) { if (p === peer) alarms.update(msg.list, p::send) }
             is BridgeProtocol.Incoming.Stats -> if (p === peer) ServerStatus.publishDeltaRate(msg.deltaRate)
             is BridgeProtocol.Incoming.Glance -> if (p === peer) showGlance(msg.glance)
             is BridgeProtocol.Incoming.Satellite -> if (p === peer) SatelliteJob.linked(msg.state, msg.detail, msg.write)
@@ -168,8 +175,8 @@ internal class Bridge(context: Context, private val log: ServerLog) {
             usb.apply(BridgeProtocol.Serial.NONE)
             bluetooth.apply(BridgeProtocol.Serial.NONE)
             ble.apply(BridgeProtocol.Ble.NONE)
+            alarms.lost()
         }
-        alarms.lost()
         // With the plugin gone, nobody counts: no rate is better than the last one shown as current.
         ServerStatus.publishDeltaRate(null)
         glance.disconnected()
@@ -204,6 +211,16 @@ internal class Bridge(context: Context, private val log: ServerLog) {
         const val ENV = "POCKETSK_BRIDGE"
 
         private const val MAX_DROPPED_NOTES = 5
+
+        /**
+         * Where every bridge's starts and stops run, one after another and off the caller's
+         * thread: a stop waits for the accept thread to go, which the main thread must not, and a
+         * start right after a stop must find the old socket already closed. One for the process,
+         * not one per bridge, because a service destroyed and created again at once makes a new
+         * bridge whose start, at the same socket path, must wait for the old one's stop. The
+         * thread goes when idle.
+         */
+        private val CONTROL = ThreadPoolExecutor(0, 1, 30, TimeUnit.SECONDS, LinkedBlockingQueue()) { r -> Thread(r, "bridge-control") }
 
         /** The socket, in the app's private files: only this app's user can open it. */
         fun socketFile(context: Context): File = File(context.filesDir, "bridge.sock")

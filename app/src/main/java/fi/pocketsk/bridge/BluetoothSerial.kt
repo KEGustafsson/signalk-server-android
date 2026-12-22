@@ -67,6 +67,11 @@ internal class BluetoothSerial(
     private val links = HashMap<String, Link>()
     private var listed: List<Device> = emptyList()
     private var toldNoPermission = false
+    /** The paired devices as last seen with the adapter on, which lists none while it is off. */
+    private var known: List<Paired> = emptyList()
+
+    /** A paired device as listed: its address, its id for the plugin and what it calls itself. */
+    private class Paired(val address: String, val id: String, val name: String)
 
     /** One chosen device's link: dialled, read, and dialled again, on a thread of its own. */
     private class Link(val address: String, val id: String) {
@@ -169,36 +174,45 @@ internal class BluetoothSerial(
             publish(emptyList())
             return
         }
-        val paired = try {
-            adapter.bondedDevices.orEmpty().toList()
-        } catch (e: SecurityException) {
-            note("bt: cannot list the paired devices: $e")
-            emptyList()
-        }
         val chosen = prefs.bluetooth
         val on = try {
             adapter.isEnabled
         } catch (_: SecurityException) {
             false
         }
-        val found = paired.mapNotNull { dev -> SerialIds.bluetooth(dev.address)?.let { id -> dev to id } }
-            .sortedBy { (dev, _) -> nameOf(dev) }
-        for ((dev, id) in found) {
+        // Android lists no paired device while the adapter is off. The ones last seen stand
+        // meanwhile (the chosen ones alone, by address, when none has been seen yet), so the Dock
+        // and the plugin hear that Bluetooth is off rather than that the devices have gone, and
+        // the chosen ones' links wait for the adapter to come back.
+        val found = if (on) {
+            val paired = try {
+                adapter.bondedDevices.orEmpty().toList()
+            } catch (e: SecurityException) {
+                note("bt: cannot list the paired devices: $e")
+                emptyList()
+            }
+            paired.mapNotNull { dev -> SerialIds.bluetooth(dev.address)?.let { id -> Paired(dev.address, id, nameOf(dev)) } }
+                .sortedBy { it.name }
+                .also { known = it }
+        } else {
+            known.ifEmpty { chosen.sorted().mapNotNull { a -> SerialIds.bluetooth(a)?.let { id -> Paired(a, id, a) } } }
+        }
+        for (dev in found) {
             val wanted = wants.bluetooth && dev.address in chosen
             val link = links[dev.address]
-            if (wanted && link == null) dial(dev.address, id)
+            if (wanted && link == null) dial(dev.address, dev.id)
             if (!wanted && link != null) {
                 shut(link)
                 links.remove(dev.address)
             }
         }
-        val present = found.map { it.first.address }.toSet()
+        val present = found.map { it.address }.toSet()
         for (l in links.values.toList()) if (l.address !in present) {
             shut(l)
             links.remove(l.address)
         }
         publish(
-            found.map { (dev, id) ->
+            found.map { dev ->
                 val link = links[dev.address]
                 val (state, detail) = when {
                     !wants.bluetooth || dev.address !in chosen -> Device.IDLE to null
@@ -206,7 +220,7 @@ internal class BluetoothSerial(
                     link != null -> link.state to link.detail
                     else -> Device.CONNECTING to null
                 }
-                Device(id, BridgeProtocol.BLUETOOTH, nameOf(dev), 0, state, detail, address = dev.address, chosen = dev.address in chosen)
+                Device(dev.id, BridgeProtocol.BLUETOOTH, dev.name, 0, state, detail, address = dev.address, chosen = dev.address in chosen)
             },
         )
     }

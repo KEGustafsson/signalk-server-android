@@ -23,6 +23,7 @@ import android.os.Vibrator
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import fi.pocketsk.AlarmActivity
+import fi.pocketsk.LegacyPlatform
 import fi.pocketsk.R
 import fi.pocketsk.bridge.BridgeProtocol.Alarm
 import fi.pocketsk.net.reporting
@@ -69,6 +70,8 @@ internal class PhoneAlarm(
     /** What the notification shows now, so an unchanged list does not post it again. */
     private var posted: List<Any?>? = null
     private var ringing = false
+    /** The plugin connected anew since its last list: what it may not have heard is said again with the next. */
+    private var reconnected = false
     private var player: MediaPlayer? = null
     private var focus: AudioFocusRequest? = null
     private var vibrator: Vibrator? = null
@@ -79,20 +82,33 @@ internal class PhoneAlarm(
     }
 
     init {
-        handler.post { reporting({ note("alarm: cannot make the alarm channel: $it") }) { createChannel() } }
+        handler.post {
+            reporting({ note("alarm: cannot make the alarm channel: $it") }) { createChannel() }
+            // An ongoing alarm notification outlives a process that died while it stood, and the
+            // plugin that comes back with the server tells the phone of alarms only once there
+            // are some: without this, a stale alarm would stay in the shade for the whole run. An
+            // alarm that still stands is sent again by the server and posted afresh.
+            reporting({}) { app.getSystemService(NotificationManager::class.java)?.cancel(ID) }
+        }
     }
 
-    /** The plugin's list of the boat's alarms. */
-    fun update(list: List<Alarm>) = handler.post {
+    /**
+     * The plugin's list of the boat's alarms, from the connection that [reply] answers. A silence
+     * said again goes there alone: a newer connection may know the alarm as worse by now.
+     */
+    fun update(list: List<Alarm>, reply: (String) -> Unit) = handler.post {
         handler.removeCallbacks(forget)
         show(book.update(list))
+        if (!reconnected) return@post
+        reconnected = false
+        for (a in book.untaken()) a.action?.let { reply(BridgeProtocol.silence(a.id, it)) }
     }
 
-    /** The owner's Silence for the alarm [id]: quiet on the phone now, and on the server as it allows. */
-    fun silence(id: String) = handler.post {
-        val alarm = book.silence(id) ?: return@post
+    /** The owner's Silence for the alarm [id], shown offering [action]: quiet on the phone now, and on the server as it allows. */
+    fun silence(id: String, action: String?) = handler.post {
+        val alarm = book.silence(id, action) ?: return@post
         note("alarm: ${alarm.path} silenced on the phone")
-        if (alarm.action != null) send(BridgeProtocol.silence(id))
+        alarm.action?.let { send(BridgeProtocol.silence(id, it)) }
         show(book.view())
     }
 
@@ -101,6 +117,9 @@ internal class PhoneAlarm(
      * not be shown is posted now, as if it had just begun.
      */
     fun refresh() = handler.post { if (posted == null) notify(shown, alert = shown.ring) }
+
+    /** The plugin connected, perhaps before its last connection was seen to end. */
+    fun connected() = handler.post { reconnected = true }
 
     /** The plugin went: the alarms stand a while for it to come back. */
     fun lost() = handler.post {
@@ -179,12 +198,7 @@ internal class PhoneAlarm(
         if (more > 0) b.setSubText(app.resources.getQuantityString(R.plurals.alarm_more, more, more))
         if (view.ring) b.setFullScreenIntent(open, true)
         if (head.action != null || head.id !in view.quiet) {
-            val silence = PendingIntent.getService(
-                app,
-                SILENCE_CODE,
-                Intent(app, SignalKService::class.java).setAction(SignalKService.ACTION_SILENCE).putExtra(SignalKService.EXTRA_ALARM, head.id),
-                flags,
-            )
+            val silence = PendingIntent.getService(app, SILENCE_CODE, SignalKService.silenceIntent(app, head), flags)
             b.addAction(0, app.getString(actionLabel(head)), silence)
         }
         return b.build()
@@ -228,10 +242,13 @@ internal class PhoneAlarm(
         vibrator = app.getSystemService(Vibrator::class.java)?.takeIf { it.hasVibrator() }?.also { v ->
             val effect = VibrationEffect.createWaveform(VIBRATION, 0)
             reporting({ note("alarm: cannot vibrate: $it") }) {
+                // With the alarm usage on every level: a vibration without it (the bare form below
+                // Android 13) is one battery saver may drop, and an anchor alarm in a pocket is
+                // then neither heard nor felt.
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     v.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM))
                 } else {
-                    v.vibrate(effect)
+                    LegacyPlatform.vibrate(v, effect, attributes)
                 }
             }
         }

@@ -11,46 +11,57 @@ package fi.pocketsk.ui
  */
 internal object Needs {
 
-    /** In the order they are shown: the server's own trouble first, then what stops it working well, then what is merely on offer. */
-    enum class Need {
+    /**
+     * The row of its tab whose page deals with a need. A tab's rows are marked from the same
+     * [list] that puts its dot in the bottom bar ([alert], [offered]), so a row is never red
+     * without a dot on its tab (a server failed during an install) nor a dot without its row
+     * (a restricted battery with no server installed).
+     */
+    enum class Row { SENSORS, USB, MAIN_SERVER, VERSIONS, DATA, LOG, MISSING_BUILDS, POWER, PERMISSIONS, APP_UPDATE }
+
+    /**
+     * In the order they are shown: the server's own trouble first, then what stops it working
+     * well, then what is merely on offer ([offer]: its row is marked as an offer, not as trouble).
+     */
+    enum class Need(val row: Row, val offer: Boolean = false) {
         /** The server stopped with a failure: the log says why. */
-        SERVER_FAILED,
+        SERVER_FAILED(Row.LOG),
 
         /** No server installed: nothing runs until one is. */
-        NO_SERVER,
+        NO_SERVER(Row.VERSIONS),
 
         /** Notifications or local network not allowed: the server's notice, or the boat's network, are missing. */
-        PERMISSIONS,
+        PERMISSIONS(Row.PERMISSIONS),
 
         /** The server runs without the phone's GPS, which a start from the screen gives it. */
-        GPS_RESTART,
+        GPS_RESTART(Row.SENSORS),
 
         /** A USB serial device waits for Android's permission. */
-        USB_PERMISSION,
+        USB_PERMISSION(Row.USB),
 
         /** The card the data is on is not in the phone: the server waits for it. */
-        CARD_MISSING,
+        CARD_MISSING(Row.DATA),
 
         /** The boat's main server no longer takes this phone, or the request for it ended without access. */
-        MAIN_SERVER,
+        MAIN_SERVER(Row.MAIN_SERVER),
 
         /** Native addons installed without an Android build: their plugins do not load. */
-        MISSING_BUILDS,
+        MISSING_BUILDS(Row.MISSING_BUILDS),
 
         /** Android may stop the server to save the battery. */
-        BATTERY,
+        BATTERY(Row.PERMISSIONS),
 
         /** Passage dims through the helm screen's overlay, which is not allowed. */
-        PASSAGE_OVERLAY,
+        PASSAGE_OVERLAY(Row.POWER),
 
         /** A newer release of the server. */
-        SERVER_UPDATE,
+        SERVER_UPDATE(Row.VERSIONS, offer = true),
 
         /** A newer build of the app. */
-        APP_UPDATE,
+        APP_UPDATE(Row.APP_UPDATE, offer = true),
 
         /** Files copied over USB wait to be taken into the server's data. */
-        INBOX,
+        INBOX(Row.DATA, offer = true),
     }
 
     /** The facts the list is made from, read from [AppModel]. */
@@ -93,6 +104,12 @@ internal object Needs {
         if (input.appUpdate && input.idle) add(Need.APP_UPDATE)
         if (input.inboxFiles > 0 && input.idle) add(Need.INBOX)
     }.sortedBy { it.ordinal }
+
+    /** Whether [row] is marked as trouble: one of [needs] that is not an offer is dealt with there. */
+    fun alert(needs: List<Need>, row: Row): Boolean = needs.any { it.row == row && !it.offer }
+
+    /** Whether [row] is marked as an offer: one of [needs] that is one is taken up there. */
+    fun offered(needs: List<Need>, row: Row): Boolean = needs.any { it.row == row && it.offer }
 
     /**
      * How many of the phone's grants are missing, for the Phone tab's Permissions row: those the

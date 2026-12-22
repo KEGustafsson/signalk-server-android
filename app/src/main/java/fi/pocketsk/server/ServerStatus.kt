@@ -83,8 +83,14 @@ internal object ServerStatus {
         for (o in observers) o.onChange(state)
     }
 
+    /** The server's stops so far in this process; with [state], read under this object's lock. */
+    @Volatile var stops = Stops()
+        private set
+
     /** From the supervisor, on its threads. */
+    @Synchronized
     fun publish(state: ServerState) {
+        stops = stops.next(this.state, state)
         this.state = state
         main.post(::tell)
     }

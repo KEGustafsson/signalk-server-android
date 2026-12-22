@@ -57,6 +57,17 @@ class SatelliteTest {
     }
 
     @Test
+    fun aRequestAnswered404IsFollowedWithoutATokenOnlyWhenTheServerIsSignalK() {
+        val signalK = mapOf("endpoints" to mapOf("v1" to mapOf("version" to "2.35.1")), "server" to mapOf("id" to "signalk-server-node"))
+        assertEquals(Outcome.Approved(null), Satellite.afterNoSecurity(SignalKClient.Result.Ok(signalK)))
+        assertEquals("a router's page", Outcome.Refused(Why.NOT_SIGNAL_K), Satellite.afterNoSecurity(SignalKClient.Result.Ok(mapOf("status" to "ok"))))
+        assertEquals(Outcome.Refused(Why.NOT_SIGNAL_K), Satellite.afterNoSecurity(SignalKClient.Result.Ok(mapOf("endpoints" to "v1"))))
+        assertEquals(Outcome.Refused(Why.NOT_SIGNAL_K), Satellite.afterNoSecurity(failed(Failure.BAD_RESPONSE, 404)))
+        assertEquals(Outcome.Retry("detail"), Satellite.afterNoSecurity(failed(Failure.UNREACHABLE)))
+        assertEquals(Outcome.Retry("detail"), Satellite.afterNoSecurity(failed(Failure.BAD_RESPONSE, 502)))
+    }
+
+    @Test
     fun aPollsAnswer() {
         val href = "/signalk/v1/requests/1"
         assertEquals(Outcome.Pending(href), Satellite.afterPoll(href, ok(state = "PENDING")))

@@ -65,7 +65,8 @@ class ServerTile : TileService() {
     }
 
     private fun openToStart() {
-        val intent = Intent(this, MainActivity::class.java)
+        // Through the alias only the app can open: the Dock starts nothing for another app.
+        val intent = Intent().setClassName(this, MainActivity.START_FROM_TILE)
             .setAction(MainActivity.ACTION_START)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {

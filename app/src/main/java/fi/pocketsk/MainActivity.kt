@@ -10,7 +10,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
-import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.widget.Toast
@@ -35,6 +34,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import fi.pocketsk.bridge.BleScanner
 import fi.pocketsk.bridge.BluetoothSerial
+import fi.pocketsk.bridge.BridgeProtocol.Alarm
 import fi.pocketsk.bridge.SerialPrefs
 import fi.pocketsk.bridge.UsbSerial
 import fi.pocketsk.install.InstallJob
@@ -66,6 +66,7 @@ import fi.pocketsk.server.ServerState
 import fi.pocketsk.server.ServerStatus
 import fi.pocketsk.server.ServerUsage
 import fi.pocketsk.server.SignalKService
+import fi.pocketsk.server.WebappRequest
 import fi.pocketsk.signalk.SignalKDiscovery
 import fi.pocketsk.signalk.Webapps
 import fi.pocketsk.ui.AppActions
@@ -93,7 +94,8 @@ import java.nio.file.Files
  * the screens' [AppActions] into calls on the service and the installer.
  *
  * Opened with [ACTION_START] (the Quick Settings tile, when Android refused it a start of its
- * own), it starts the server as the Dock's Start would.
+ * own), it starts the server as the Dock's Start would; only through [START_FROM_TILE], the
+ * manifest's alias that no other app can open, since this activity itself is open to all.
  */
 class MainActivity : ComponentActivity() {
     private lateinit var runtime: NodeRuntime
@@ -111,42 +113,15 @@ class MainActivity : ComponentActivity() {
     /** Null until the first read of the prefs and the slots says which screen comes first. */
     private var setupDone by mutableStateOf<Boolean?>(null)
 
-    /**
-     * A webapp asked for by a shortcut, a deep link or the Webapps card, opened in the browser
-     * once the server answers. Main thread only; kept across a rotation.
-     */
-    private var pendingWebapp: String? = null
-
-    /**
-     * True when [pendingWebapp] came while the server was stopping: it is started once the stop
-     * is over. Only then, so a stop asked for after the link (from the tile, say) is not undone.
-     * Set when the request comes ([requestWebapp]), never inferred later, and kept across a
-     * rotation: after one, a server found stopping may be stopping for the owner. Main thread.
-     */
-    private var startWhenStopped = false
+    /** The webapp asked for and not opened yet. Main thread only; kept across a rotation. */
+    private var pendingWebapp: WebappRequest? = null
 
     private val serverObserver = ServerStatus.Observer { state ->
         val before = model.server
         val wasActive = before.isActive
         model.server = state
         refreshLog()
-        val gaveUp = state is ServerState.Failed && before !is ServerState.Failed
-        val stopped = state is ServerState.Stopped && before !is ServerState.Stopped && !startWhenStopped
-        if (gaveUp || stopped) {
-            // The server gave up (the Dock and the notification say why), a restart or rollback
-            // that was stopping it included, or was stopped before it answered (from the Dock, the
-            // tile or the notification): the webapp asked for is dropped, or it would open by
-            // surprise whenever the server is next started by hand. One asked for while it is
-            // stopping still starts it once it has stopped; one asked for while it is Stopped or
-            // Failed starts it.
-            pendingWebapp = null
-            startWhenStopped = false
-        } else if (startWhenStopped && state !is ServerState.Stopping) {
-            startWhenStopped = false
-            serveWebapp()
-        } else {
-            openPendingWebapp()
-        }
+        serveWebapp(start = false)
         model.devices = ServerStatus.devices
         model.alarms = ServerStatus.alarms
         model.locationHeld = ServerStatus.locationHeld
@@ -289,26 +264,29 @@ class MainActivity : ComponentActivity() {
         transportThread("dock-first-read", onError = {
             runOnUiThread {
                 setupDone = prefs.setupDone
-                serveWebapp()
+                serveWebapp(start = true)
             }
         }) {
             val done = prefs.setupDone || installs.liveSlot() != null
             runOnUiThread {
                 setupDone = done
-                serveWebapp()
+                serveWebapp(start = true)
             }
         }
         // Before the observer, which may finish them at once: a restart or a webapp asked for
         // before a rotation.
         restartPending = savedInstanceState?.getBoolean(STATE_RESTART_PENDING) == true
-        pendingWebapp = savedInstanceState?.getString(STATE_PENDING_WEBAPP)
-        startWhenStopped = savedInstanceState?.getBoolean(STATE_START_WHEN_STOPPED) == true
-        ServerStatus.observe(serverObserver)
+        pendingWebapp = savedInstanceState?.getString(STATE_PENDING_WEBAPP)?.let {
+            WebappRequest(it, savedInstanceState.getInt(STATE_WEBAPP_RESTS), savedInstanceState.getInt(STATE_WEBAPP_STOPPING, -1).takeIf { n -> n >= 0 })
+        }
+        observeServer()
         // Not from onResume, which runs before the lifecycle says RESUMED: AndroidX moves it there
         // only once onResume has returned, so the check in finishRestart would always fail.
         lifecycle.addObserver(
             LifecycleEventObserver { _, event ->
                 when (event) {
+                    Lifecycle.Event.ON_START -> observeServer()
+                    Lifecycle.Event.ON_STOP -> stopObservingServer()
                     Lifecycle.Event.ON_RESUME -> {
                         finishRestart()
                         // Here, not from refreshAppUpdate in onResume: the confirmation needs
@@ -340,7 +318,36 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // A stopped screen brought back by a link hears of the server before it acts on the link.
+        observeServer()
         handle(intent)
+    }
+
+    /** Whether [serverObserver] is attached. Main thread. */
+    private var observingServer = false
+
+    /** True once [serverObserver] has been detached: what it was not told is then looked up. */
+    private var wasAway = false
+
+    /**
+     * Follows the server's state, told it at once. The state is told on every log flush and every
+     * device or rate change, and each one filters the log here and looks up the address: so only
+     * while the screen can be seen (from its creation, or a link that brings it back, to its
+     * stop), not for the days a boat phone keeps the Dock behind its home screen. Told at once,
+     * the screen is current again as it comes back, and a change missed meanwhile still counts.
+     */
+    private fun observeServer() {
+        if (observingServer) return
+        observingServer = true
+        // The version shown may no longer be the live one: a rollback while the screen was away.
+        if (wasAway) refreshSlots()
+        ServerStatus.observe(serverObserver)
+    }
+
+    private fun stopObservingServer() {
+        if (observingServer) wasAway = true
+        observingServer = false
+        ServerStatus.detach(serverObserver)
     }
 
     override fun onResume() {
@@ -368,8 +375,11 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(STATE_RESTART_PENDING, restartPending)
-        outState.putString(STATE_PENDING_WEBAPP, pendingWebapp)
-        outState.putBoolean(STATE_START_WHEN_STOPPED, startWhenStopped)
+        pendingWebapp?.let {
+            outState.putString(STATE_PENDING_WEBAPP, it.name)
+            outState.putInt(STATE_WEBAPP_RESTS, it.rests)
+            outState.putInt(STATE_WEBAPP_STOPPING, it.stopping ?: -1)
+        }
     }
 
     /**
@@ -391,7 +401,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        ServerStatus.detach(serverObserver)
+        stopObservingServer()
         InstallJob.detach(installObserver)
         BackupJob.detach(backupObserver)
         ResetJob.detach(resetObserver)
@@ -400,9 +410,15 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    /**
+     * What the intent that opened the screen asks: the tile's start, or a webapp's link. Not when
+     * it comes from Recents, which hands back the task's first intent: the owner reopening the app
+     * there would otherwise start a server they had stopped, or open a webapp again.
+     */
     private fun handle(intent: Intent?) {
+        if (intent != null && (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return
         when {
-            intent?.action == ACTION_START -> startServer()
+            intent?.action == ACTION_START && intent.component?.className == START_FROM_TILE -> startServer()
             intent?.action == Intent.ACTION_VIEW && intent.data?.scheme == Webapps.SCHEME -> {
                 val name = Webapps.nameOf(intent.data?.host, intent.data?.path) ?: return
                 requestWebapp(name)
@@ -412,26 +428,29 @@ class MainActivity : ComponentActivity() {
 
     /** A webapp asked for by a shortcut, a deep link or the Webapps card: opened once the server answers. */
     private fun requestWebapp(name: String) {
-        pendingWebapp = name
-        startWhenStopped = model.server is ServerState.Stopping
-        serveWebapp()
+        // Together, and from the server itself: the screen may not have been told of the last change.
+        pendingWebapp = synchronized(ServerStatus) { WebappRequest.of(name, ServerStatus.state, ServerStatus.stops) }
+        serveWebapp(start = true)
     }
 
     /**
-     * [pendingWebapp], once it is known whether a server is installed: with none (the wizard
-     * not finished) there is nothing to open and the link is dropped; with one, a stopped server
-     * is started first, the way the tile starts it (a stopping one once it has stopped), and the
-     * webapp opens when it answers.
+     * [pendingWebapp], once it is known whether a server is installed: with none (the wizard not
+     * finished) there is nothing to open and the link is dropped. With one, it is dropped, waits
+     * or stands as [WebappRequest.follow] says, a server at rest is started for it, the way the
+     * tile starts it, when [start] or when the stop it waited for is over, and the webapp opens in
+     * the browser when the server answers: now, or at a later state.
      */
-    private fun serveWebapp() {
-        if (pendingWebapp == null) return
-        when (setupDone) {
-            null -> return
-            false -> pendingWebapp = null
-            true -> {
-                if (!model.server.isActive) startServer()
-                openPendingWebapp()
-            }
+    private fun serveWebapp(start: Boolean) {
+        val asked = pendingWebapp ?: return
+        if (setupDone == null) return
+        val (state, stops) = synchronized(ServerStatus) { ServerStatus.state to ServerStatus.stops }
+        val now = if (setupDone == true) asked.follow(state, stops) else null
+        pendingWebapp = now
+        if (now == null || now.stopping != null) return
+        if (!state.isActive && (start || asked.stopping != null)) startServer()
+        if (state is ServerState.Running && state.answering) {
+            pendingWebapp = null
+            ServerActions.openWebapp(this, now.name)
         }
     }
 
@@ -525,18 +544,22 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Pins [name] to the home screen; its icon, a file of up to 2 MB, is read and decoded on a worker thread. */
     private fun pinWebapp(name: String) {
         val found = webappFiles[name] ?: return
-        if (!WebappShortcuts.pin(this, found)) Toast.makeText(this, R.string.dock_webapps_pin_none, Toast.LENGTH_LONG).show()
-    }
-
-    /** Opens [pendingWebapp] in the browser if the server answers now; otherwise a later state will. */
-    private fun openPendingWebapp() {
-        val name = pendingWebapp ?: return
-        val running = model.server as? ServerState.Running ?: return
-        if (!running.answering) return
-        pendingWebapp = null
-        ServerActions.openWebapp(this, name)
+        transportThread("dock-pin", onError = { e -> ServerStatus.log(applicationContext).note("pinning $name failed: $e") }) {
+            val icon = WebappShortcuts.icon(this, found.icon)
+            runOnUiThread {
+                // Android takes the request only from an app in view, and throws otherwise: one the
+                // owner has left meanwhile is dropped.
+                if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@runOnUiThread
+                try {
+                    if (!WebappShortcuts.pin(this, found, icon)) Toast.makeText(this, R.string.dock_webapps_pin_none, Toast.LENGTH_LONG).show()
+                } catch (e: IllegalStateException) {
+                    ServerStatus.log(applicationContext).note("pinning $name failed: $e")
+                }
+            }
+        }
     }
 
     // ---- what the screens ask for ----------------------------------------------------------------
@@ -578,7 +601,7 @@ class MainActivity : ComponentActivity() {
 
         override fun askBluetooth() = askBluetoothPermission()
 
-        override fun silenceAlarm(id: String) = SignalKService.silence(this@MainActivity, id)
+        override fun silenceAlarm(alarm: Alarm) = SignalKService.silence(this@MainActivity, alarm)
 
         override fun openFullScreenSettings() = this@MainActivity.openFullScreenSettings()
 
@@ -655,32 +678,36 @@ class MainActivity : ComponentActivity() {
         pendingPassphrase = null
         when {
             uri == null -> p?.fill(' ')
-            p == null -> Toast.makeText(this, R.string.dock_backup_again_please, Toast.LENGTH_LONG).show()
+            // The screen was made again while the picker was open (a rotation, the process
+            // ended), and the passphrase went with it: the file a new backup was to go in is
+            // empty, and is removed rather than left there.
+            p == null -> {
+                if (created) discardBackupFile(uri)
+                Toast.makeText(this, R.string.dock_backup_again_please, Toast.LENGTH_LONG).show()
+            }
             // Refused: an install, a reset or the app's update began while the picker was open.
-            // The file a new backup was to go in is empty, and is removed rather than left there.
+            // The same: the empty file goes.
             !run(uri, p) -> {
-                if (created) {
-                    try {
-                        // A provider may answer false rather than throw: the file stayed.
-                        if (!DocumentsContract.deleteDocument(contentResolver, uri)) {
-                            ServerStatus.log(this).note("could not remove the unused backup file: the provider kept it")
-                        }
-                    } catch (e: IOException) {
-                        // A provider that cannot delete keeps an empty file; the owner was told.
-                        ServerStatus.log(this).note("could not remove the unused backup file: $e")
-                    } catch (e: RuntimeException) {
-                        // Refused or unsupported by the provider: the same.
-                        ServerStatus.log(this).note("could not remove the unused backup file: $e")
-                    }
-                }
+                if (created) discardBackupFile(uri)
                 Toast.makeText(this, R.string.backup_busy, Toast.LENGTH_LONG).show()
             }
         }
     }
 
+    /** A backup file the picker made and nothing was written to, removed off the main thread (a provider's call). */
+    private fun discardBackupFile(uri: Uri) {
+        val app = applicationContext
+        transportThread("dock-backup-discard", onError = {}) { BackupJob.discard(app, uri) }
+    }
+
     private fun startServer() {
         val wanted = ServerActions.missingPermissions(this, prefs.lanAccess)
-        if (wanted.isEmpty()) SignalKService.start(this) else askThenStart.launch(wanted.toTypedArray())
+        if (wanted.isEmpty()) {
+            SignalKService.start(this)
+        } else {
+            prefs.permissionsAsked += wanted
+            askThenStart.launch(wanted.toTypedArray())
+        }
     }
 
     private fun stopServer() = SignalKService.stop(this)
@@ -859,9 +886,27 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Asks for what the server needs (notifications, local network), or, once Android has stopped
+     * showing the dialog for every one still missing (refused twice, or "don't ask again"), opens
+     * this app's settings page, where they can still be allowed, as [askLocation] does: without
+     * it the Allow button did nothing and the row stayed red for good.
+     */
     private fun askPermissions() {
         val wanted = ServerActions.missingPermissions(this)
-        if (wanted.isNotEmpty()) askOnly.launch(wanted.toTypedArray())
+        if (wanted.isEmpty()) return
+        val asked = prefs.permissionsAsked
+        if (wanted.all { it in asked && !shouldShowRequestPermissionRationale(it) } && openAppSettings()) return
+        prefs.permissionsAsked = asked + wanted
+        askOnly.launch(wanted.toTypedArray())
+    }
+
+    /** This app's page in the system settings; false where the build has none. */
+    private fun openAppSettings(): Boolean = try {
+        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
     }
 
     /**
@@ -872,14 +917,8 @@ class MainActivity : ComponentActivity() {
      */
     private fun askLocation() {
         val fine = android.Manifest.permission.ACCESS_FINE_LOCATION
-        if (prefs.locationAsked && !shouldShowRequestPermissionRationale(fine)) {
-            try {
-                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
-                return
-            } catch (_: ActivityNotFoundException) {
-                // No settings page on this build: the request below is all there is.
-            }
-        }
+        // Where the build has no settings page, the request below is all there is.
+        if (prefs.locationAsked && !shouldShowRequestPermissionRationale(fine) && openAppSettings()) return
         prefs.locationAsked = true
         askLocationLauncher.launch(arrayOf(fine, android.Manifest.permission.ACCESS_COARSE_LOCATION))
     }
@@ -898,14 +937,8 @@ class MainActivity : ComponentActivity() {
         // Android shows no rationale both before a first request and after a refusal it will not
         // ask again; the flags tell the two apart, one per permission, since scanning came later.
         val asked = mapOf(connect to prefs.bluetoothAsked, scan to prefs.bluetoothScanAsked)
-        if (missing.all { asked[it] == true && !shouldShowRequestPermissionRationale(it) }) {
-            try {
-                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
-                return
-            } catch (_: ActivityNotFoundException) {
-                // No settings page on this build: the request below is all there is.
-            }
-        }
+        // Where the build has no settings page, the request below is all there is.
+        if (missing.all { asked[it] == true && !shouldShowRequestPermissionRationale(it) } && openAppSettings()) return
         prefs.bluetoothAsked = true
         prefs.bluetoothScanAsked = true
         askBluetoothLauncher.launch(missing.toTypedArray())
@@ -1199,8 +1232,14 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
-        /** Starts the server as the Dock's Start would: from the Quick Settings tile. */
+        /** Starts the server as the Dock's Start would: from the Quick Settings tile, through [START_FROM_TILE]. */
         const val ACTION_START = "fi.pocketsk.action.OPEN_AND_START"
+
+        /**
+         * The manifest's activity-alias for [ACTION_START], not exported: another app may open
+         * this activity, but not start the server through it.
+         */
+        const val START_FROM_TILE = "fi.pocketsk.StartFromTile"
 
         private const val LOG_LINES = 60
 
@@ -1213,8 +1252,9 @@ class MainActivity : ComponentActivity() {
         /** Saved across a rotation: a webapp to open once the server answers. */
         private const val STATE_PENDING_WEBAPP = "pending_webapp"
 
-        /** Saved across a rotation: whether that webapp came while the server was stopping. */
-        private const val STATE_START_WHEN_STOPPED = "start_when_stopped"
+        /** Saved across a rotation: when that webapp was asked for ([WebappRequest]). */
+        private const val STATE_WEBAPP_RESTS = "webapp_rests"
+        private const val STATE_WEBAPP_STOPPING = "webapp_stopping"
 
         /** Under the cache: the sideloaded tarballs, a directory per pick. */
         private const val SIDELOAD_DIR = "sideload"

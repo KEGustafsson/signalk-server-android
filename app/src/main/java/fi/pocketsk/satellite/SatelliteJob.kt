@@ -85,6 +85,9 @@ internal object SatelliteJob {
     private var generation = 0
     private var worker: Thread? = null
 
+    /** The latest run whose request the main server took or answered: an older run's is then past ([keep]). */
+    private var answered = 0
+
     fun observe(context: Context, observer: Observer) {
         val state = synchronized(this) {
             latest ?: resume(context.applicationContext).also { latest = it }
@@ -249,11 +252,14 @@ internal object SatelliteJob {
         }
         while (true) {
             val outcome = href?.let { Satellite.afterPoll(it, client.pollAccess(it)) }
-                ?: Satellite.afterRequest(client.requestAccess(prefs.clientId, description(app), if (write) READ_WRITE else null))
+                ?: request(client, prefs, app, write)
             when (outcome) {
                 is Satellite.Outcome.Pending -> {
                     if (href == null) {
-                        if (!settle(gen) { prefs.asking(url, name, outcome.href, keepFollowing = write); asking(true) }) return
+                        if (!settle(gen) { answered = gen; prefs.asking(url, name, outcome.href, keepFollowing = write); asking(true) }) {
+                            keep(gen, prefs, url, outcome.href)
+                            return
+                        }
                         log.note("satellite: asked $url for $what; its admin approves it under Security, Access Requests")
                     } else if (!settle(gen) { asking(true) }) return
                     href = outcome.href
@@ -262,6 +268,7 @@ internal object SatelliteJob {
                 }
                 is Satellite.Outcome.Approved -> {
                     val done = settle(gen) {
+                        answered = gen
                         if (write) {
                             // A server without security answers as for the first request: the token stays.
                             outcome.token?.let { prefs.token(it) } ?: prefs.forgetRequest()
@@ -281,6 +288,19 @@ internal object SatelliteJob {
                     return
                 }
                 is Satellite.Outcome.Refused -> {
+                    if (outcome.why == Satellite.Why.ALREADY_ASKED && href == null) {
+                        // The request in the way may be this phone's own, whose late answer an
+                        // earlier run kept while this one was asking ([keep]): it is polled.
+                        href = synchronized(this) {
+                            prefs.href?.takeIf { gen == generation && prefs.askedOf == url }
+                                // Waited for again, also by the next process ([resume]).
+                                ?.also { prefs.asking(url, name, it, keepFollowing = write) }
+                        }
+                        if (href != null) {
+                            resumed = true
+                            continue
+                        }
+                    }
                     if (outcome.why == Satellite.Why.EXPIRED && resumed) {
                         resumed = false
                         href = null
@@ -297,6 +317,33 @@ internal object SatelliteJob {
                     if (!sleepQuietly(backoff.next())) return
                 }
             }
+        }
+    }
+
+    /**
+     * One access request made, its answer read. A 404 is a server without security only when
+     * its discovery document says it is a Signal K server at all ([Satellite.afterNoSecurity]).
+     */
+    private fun request(client: SignalKClient, prefs: SatellitePrefs, app: Context, write: Boolean): Satellite.Outcome {
+        val outcome = Satellite.afterRequest(client.requestAccess(prefs.clientId, description(app), if (write) READ_WRITE else null))
+        if (outcome != Satellite.Outcome.Approved(null)) return outcome
+        val discovery = when (val r = client.endpoints()) {
+            is SignalKClient.Result.Ok -> SignalKClient.Result.Ok(SignalKClient.toMap(r.value))
+            is SignalKClient.Result.Failed -> r
+        }
+        return Satellite.afterNoSecurity(discovery)
+    }
+
+    /**
+     * A request this run made after a cancel or a newer follow moved past it: the main server
+     * holds it now, and refuses another from this phone while it waits, so its `href` is kept
+     * for asking the same server again to poll ([SatellitePrefs.href]); unless a request is
+     * already kept, or a newer run's was taken or approved since, which this one is older than.
+     */
+    private fun keep(gen: Int, prefs: SatellitePrefs, url: String, href: String) = synchronized(this) {
+        if (prefs.href == null && answered < gen) {
+            answered = gen
+            prefs.keep(url, href)
         }
     }
 

@@ -527,7 +527,7 @@ module.exports = function androidBridge(app, deps = {}) {
     }
     if (msg.t === "silence") {
       const path = alarms?.pathOf(msg.id);
-      const done = alarms?.silence(msg.id);
+      const done = alarms?.silence(msg.id, msg.action);
       app.debug(done ? `the phone asked to ${done} ${msg.id}` : `the phone silenced ${msg.id} on the phone alone`);
       // An alarm that came from the boat's main server goes quiet there too, whatever this server
       // could do with its copy, with the action the alarm offers; none (it changed meanwhile), none.

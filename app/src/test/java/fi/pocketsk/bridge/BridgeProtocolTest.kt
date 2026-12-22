@@ -4,6 +4,7 @@ import fi.pocketsk.bridge.BridgeProtocol.Incoming
 import fi.pocketsk.bridge.BridgeProtocol.Subscription
 import fi.pocketsk.satellite.Satellite
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -24,6 +25,25 @@ class BridgeProtocolTest {
             """{"t":"sensor","path":"navigation.speedOverGround","value":null,"src":"android.gnss","ts":7}""",
             BridgeProtocol.sensor("navigation.speedOverGround", null, "android.gnss", 7),
         )
+    }
+
+    @Test
+    fun readingsAreToldApartFromLinesThatMustArrive() {
+        for (reading in listOf(
+            BridgeProtocol.sensor("a.b", 1.0, "android.x", 0),
+            BridgeProtocol.sensor("a.b", mapOf("x" to 1.0), "android.x", 0),
+            BridgeProtocol.sensorText("a.b", "x", "android.x", 0),
+            BridgeProtocol.sensorFlag("a.b", true, "android.x", 0),
+            BridgeProtocol.serial("usb-1", byteArrayOf(1, 2), 2),
+            BridgeProtocol.adv("CB:B8:33:4C:88:4F", -60, byteArrayOf(1), 1, null, null, 0),
+        )) assertTrue(reading, BridgeProtocol.isReading(reading))
+        for (control in listOf(
+            BridgeProtocol.hello("1.1"),
+            BridgeProtocol.glance(true),
+            BridgeProtocol.silence("x", "silence"),
+            BridgeProtocol.satellite(null),
+            BridgeProtocol.devices(emptyList()),
+        )) assertFalse(control, BridgeProtocol.isReading(control))
     }
 
     @Test
@@ -285,8 +305,8 @@ class BridgeProtocolTest {
     }
 
     @Test
-    fun aSilenceNamesTheAlarm() {
-        assertEquals("""{"t":"silence","id":"notifications.mob"}""", BridgeProtocol.silence("notifications.mob"))
+    fun aSilenceNamesTheAlarmAndWhatWasAsked() {
+        assertEquals("""{"t":"silence","id":"notifications.mob","action":"acknowledge"}""", BridgeProtocol.silence("notifications.mob", "acknowledge"))
     }
 
     @Test

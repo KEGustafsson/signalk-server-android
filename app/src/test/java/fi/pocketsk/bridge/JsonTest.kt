@@ -29,6 +29,14 @@ class JsonTest {
     }
 
     @Test
+    fun unicodeEscapesTakeExactlyFourHexDigits() {
+        assertEquals("A\u00e4\uFFFF", Json.parse("\"\\u0041\\u00E4\\uffff\""))
+        for (bad in listOf("\"\\u+041\"", "\"\\u-001\"", "\"\\u 041\"", "\"\\u00g1\"", "\"\\u041\"")) {
+            assertThrows(bad, Json.ParseException::class.java) { Json.parse(bad) }
+        }
+    }
+
+    @Test
     fun refusesDeepNesting() {
         Json.parse("[".repeat(16) + "]".repeat(16))
         assertThrows(Json.ParseException::class.java) { Json.parse("[".repeat(18) + "]".repeat(18)) }
