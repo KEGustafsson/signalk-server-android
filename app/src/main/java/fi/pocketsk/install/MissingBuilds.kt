@@ -15,7 +15,8 @@ import java.net.URLEncoder
  * The record says what an install found; the Dock shows what is still so. A package removed since,
  * installed again in another version, or that built an addon of its own is no longer missing
  * ([stillMissing]); one whose build a later install placed, now that the Release has it, drops
- * out because that install rewrites its tree's record.
+ * out because that install rewrites its tree's record. One that nothing on a phone needs
+ * ([NOT_NEEDED]) is not recorded, and is passed over in a record made before it was known.
  *
  * [parse] and [requestUrl] are pure and tested; [read] looks at the files.
  */
@@ -85,7 +86,7 @@ internal object MissingBuilds {
             } catch (_: IOException) {
                 emptyList()
             }
-        }.filter(::stillMissing).distinctBy { it.name to it.version }
+        }.filter { it.name !in NOT_NEEDED && stillMissing(it) }.distinctBy { it.name to it.version }
     }
 
     /**
@@ -115,6 +116,9 @@ internal object MissingBuilds {
 
     /** What prebuilds.js leaves in `build/Release` beside a build it put there. */
     const val MARKER = ".pocketsk-prebuild"
+
+    /** Packages whose addon no phone can use and that load without it: prebuilds.js's list, with the reasons. */
+    val NOT_NEEDED = setOf("@canboat/canboatjs")
 
     private const val FORMAT = 1.0
 

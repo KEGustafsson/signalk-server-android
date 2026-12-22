@@ -384,3 +384,13 @@ test("report: what was put in place for stdout, the rest for stderr", () => {
   assert.match(lines.err[0], /no Android build of b@2\.0\.0 yet/);
   assert.match(lines.err[1], /c@3\.0\.0: HTTP 500$/);
 });
+
+test("a package whose addon no phone can use is not looked for, nor said to be missing", async () => {
+  const root = path.join(tmp(), "node_modules");
+  const cacheDir = tmp();
+  pkg(path.join(pkg(root, "signalk-server", "2.38.2", { gyp: false }), "node_modules"), "@canboat/canboatjs", "3.20.0");
+  const idle = server({});
+  assert.deepEqual(await prebuilds.place(root, { ...ANDROID, baseUrl: BASE, cacheDir, fetch: idle.fetch }), { placed: [], missing: [], failed: [] });
+  assert.deepEqual(idle.asked, [], "nothing to fetch the index for");
+  assert.equal(fs.existsSync(prebuilds.missingFile(cacheDir, root)), false);
+});
