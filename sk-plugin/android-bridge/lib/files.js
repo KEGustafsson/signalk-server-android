@@ -19,11 +19,14 @@ const { Transform } = require("node:stream");
  * last piece that arrived. The pieces gather in `.pocketsk-uploads` beside the folder, on the
  * same volume, named by the file and its whole size, and the finished file is renamed into the
  * folder: the charts plugin never sees half a chart, and its watcher is not woken by every piece.
+ * Where the folder is a disk of its own, mounted there (a server on a Raspberry Pi, never the
+ * phone), the pieces gather in it, hidden, since beside it would be another, smaller disk.
  *
  * Only the server's data folders: a name of letters, digits, `.`, `_` and `-`, not hidden, not
- * `node_modules` and not `plugin-config-data` (the plugins and their settings); a file name with
- * no path in it. The routes are the plugin's own, which signalk-server lets admins alone use when
- * security is on.
+ * `node_modules` and not `plugin-config-data` (the plugins and their settings), in capitals or
+ * not, since a card's file system and a Mac's take both for the same folder; a file name with no
+ * path in it and no control characters. The routes are the plugin's own, which signalk-server lets
+ * admins alone use when security is on.
  */
 
 const UPLOADS = ".pocketsk-uploads";
@@ -32,7 +35,13 @@ const MAX_PIECE = 64 * 1024 * 1024;
 /** Room kept free beyond what an upload still needs, for the server's own writes. */
 const MARGIN = 64 * 1024 * 1024;
 const FOLDER = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+/** In lower case, as they are compared. */
 const NOT_DATA = new Set(["node_modules", "plugin-config-data"]);
+/**
+ * An upload under way: the file's name and its whole size. A name may have a line break in it, from
+ * before those were refused.
+ */
+const PART = /^(.*)\.(\d+)\.part$/s;
 
 /** An error with the HTTP status the route answers with. */
 class FilesError extends Error {
@@ -45,11 +54,18 @@ class FilesError extends Error {
 
 /** Whether `name` is one of the server's data folders. */
 function validFolder(name) {
-  return typeof name === "string" && FOLDER.test(name) && !NOT_DATA.has(name) && !name.endsWith(".partial") && !name.endsWith(".moved");
+  if (typeof name !== "string" || !FOLDER.test(name)) return false;
+  const lower = name.toLowerCase();
+  return !NOT_DATA.has(lower) && !lower.endsWith(".partial") && !lower.endsWith(".moved");
 }
 
-/** Whether `name` is a plain file name: no path, not hidden, not too long. */
+/** Whether `name` may be uploaded: a plain file name that shows as what it is. */
 function validName(name) {
+  return plainName(name) && !/[\u0000-\u001f\u007f-\u009f]/.test(name);
+}
+
+/** Whether `name` is a plain file name: no path, not hidden, not too long. What is there under one can be deleted. */
+function plainName(name) {
   return typeof name === "string" && name.length > 0 && Buffer.byteLength(name) <= 200 && !name.startsWith(".") && !/[/\\\0]/.test(name) && name.trim() === name;
 }
 
@@ -64,10 +80,14 @@ class Files {
    * @param {object} o
    * @param {string} o.configDir the server's `.signalk`
    * @param {(dir: string) => Promise<number>} [o.free] bytes free on a directory's volume
+   * @param {(dir: string) => Promise<number>} [o.device] which volume a directory is on
+   * @param {(from: string, to: string) => Promise<void>} [o.rename] these three for tests
    */
-  constructor({ configDir, free = freeBytes }) {
+  constructor({ configDir, free = freeBytes, device = deviceOf, rename = fsp.rename }) {
     this.configDir = configDir;
     this.free = free;
+    this.device = device;
+    this.rename = rename;
     /** The uploads a request is writing now, by their staging path: one writer each. */
     this.busy = new Set();
   }
@@ -95,9 +115,9 @@ class Files {
       files.push({ name: e.name, size: st.size, modified: st.mtime.toISOString() });
     }
     const uploads = [];
-    const staging = this.staging(dir, folder);
+    const staging = await this.staging(dir, folder);
     for (const e of await fsp.readdir(staging, { withFileTypes: true }).catch(() => [])) {
-      const m = /^(.*)\.(\d+)\.part$/.exec(e.name);
+      const m = PART.exec(e.name);
       if (!e.isFile() || !m) continue;
       const st = await fsp.stat(path.join(staging, e.name));
       uploads.push({ name: m[1], size: Number(m[2]), received: st.size });
@@ -120,7 +140,7 @@ class Files {
       throw new FilesError(400, `a piece is at most ${MAX_PIECE} bytes and ends within the file`);
     }
     const dir = await this.folder(folder, true);
-    const staging = this.staging(dir, folder);
+    const staging = await this.staging(dir, folder);
     await fsp.mkdir(staging, { recursive: true });
     const part = path.join(staging, `${name}.${total}.part`);
     if (this.busy.has(part)) throw new FilesError(409, "this file is being written by another request", { received: null });
@@ -144,7 +164,7 @@ class Files {
       const received = offset + seen;
       if (received < total) return { received, done: false };
       // Whole: into the folder, over a file of the same name (a newer chart of the same area).
-      await fsp.rename(part, path.join(dir, name));
+      await this.finish(part, dir, name, total);
       return { received, done: true };
     } finally {
       this.busy.delete(part);
@@ -153,11 +173,11 @@ class Files {
 
   /** Deletes the file `name` in the folder, or the upload of it under way when `upload` is set. */
   async remove(folder, name, upload) {
-    if (!validName(name)) throw new FilesError(400, "not a file name");
+    if (!plainName(name)) throw new FilesError(400, "not a file name");
     const dir = await this.folder(folder, false);
     if (upload) {
-      const staging = this.staging(dir, folder);
-      const parts = (await fsp.readdir(staging).catch(() => [])).filter((f) => /^(.*)\.\d+\.part$/.exec(f)?.[1] === name);
+      const staging = await this.staging(dir, folder);
+      const parts = (await fsp.readdir(staging).catch(() => [])).filter((f) => PART.exec(f)?.[1] === name);
       if (parts.length === 0) throw new FilesError(404, "no such upload");
       for (const f of parts) await fsp.rm(path.join(staging, f), { force: true });
       return;
@@ -183,9 +203,44 @@ class Files {
     }
   }
 
-  /** Where the pieces of a folder's uploads gather: beside the folder, on its volume. */
-  staging(realDir, folder) {
-    return path.join(path.dirname(realDir), UPLOADS, folder);
+  /**
+   * Where the pieces of a folder's uploads gather: beside the folder, on its volume; in it when it
+   * is a volume of its own.
+   */
+  async staging(realDir, folder) {
+    const beside = path.dirname(realDir);
+    const mounted = (await this.device(realDir)) !== (await this.device(beside));
+    return path.join(mounted ? realDir : beside, UPLOADS, folder);
+  }
+
+  /**
+   * Puts the whole upload `part` in the folder `dir` as `name`, over a file of that name, in one
+   * step. Two mounts of one volume (a folder given to a container) look like one and still refuse a
+   * rename from one to the other: there the file is copied in under a hidden name first, so the
+   * folder never holds half of it, and the upload goes only once the copy has taken its place.
+   */
+  async finish(part, dir, name, total) {
+    const file = path.join(dir, name);
+    try {
+      await this.rename(part, file);
+      return;
+    } catch (e) {
+      if (e.code !== "EXDEV") throw e;
+    }
+    const room = await this.free(dir);
+    if (room < total + MARGIN) throw new FilesError(507, `the file needs ${mb(total)} MB more, and there are ${mb(room)} MB free`);
+    // Named as the upload is, which has one writer: what a server stopped half way through leaves
+    // here is written over when the upload is carried on.
+    const copy = path.join(dir, `.${path.basename(part)}`);
+    try {
+      await fsp.copyFile(part, copy);
+      await this.rename(copy, file);
+    } catch (e) {
+      await fsp.rm(copy, { force: true });
+      throw e;
+    }
+    // The file is in place whatever becomes of this.
+    await fsp.rm(part, { force: true }).catch(() => {});
   }
 }
 
@@ -201,6 +256,11 @@ async function size(file) {
 async function freeBytes(dir) {
   const s = await fsp.statfs(dir);
   return s.bavail * s.bsize;
+}
+
+/** The volume a directory is on, as a number that is another for another volume. */
+async function deviceOf(dir) {
+  return (await fsp.stat(dir)).dev;
 }
 
 function mb(n) {

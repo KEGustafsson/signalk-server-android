@@ -98,7 +98,8 @@ server's data folders: offline charts (MBTiles and the like) into `charts`, wher
 finds them as they arrive, or any other data folder of the server's configuration. Drop the files
 on the page or choose them. They go in pieces of 16 MB, so a chart of several gigabytes survives a
 dropped Wi-Fi: choose the same file again and the upload carries on where it stopped. A file is in
-the folder only once it is whole, and replaces one of the same name. On a phone that keeps the
+the folder only once it is whole, and replaces one of the same name. An upload goes into the folder
+that was chosen when it was started, whichever is shown meanwhile. On a phone that keeps the
 server's data on an SD card, the files go to the card. The page lists each folder's files and the
 uploads not yet finished, with the room left, and deletes them. Only an admin may use it while the
 server's security is on. It works on any server, phone or not.
