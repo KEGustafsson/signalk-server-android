@@ -51,6 +51,24 @@ class ServerVersionTest {
     }
 
     @Test
+    fun publishedReadsNpmsListWhateverIsPrintedAroundIt() {
+        val list = listOf("0.1.24", "2.38.0", "2.39.0-beta.1")
+        assertEquals(list, ServerVersion.published("""["0.1.24","2.38.0","2.39.0-beta.1"]"""))
+        val npm = "[\n  \"0.1.24\",\n  \"2.38.0\",\n  \"2.39.0-beta.1\"\n]\n"
+        assertEquals(list, ServerVersion.published(npm))
+        assertEquals(list, ServerVersion.published("WARNING: linker: libnode.so has [an] unused entry\n$npm(node:1) [DEP0040] DeprecationWarning: \"x\"\n"))
+        assertEquals("a line among the versions", list, ServerVersion.published(npm.replace("\"2.38.0\",\n", "\"2.38.0\",\nnpm warn using --force\n")))
+        assertEquals("Windows line ends", list, ServerVersion.published("x\n" + npm.replace("\n", "\r\n")))
+    }
+
+    @Test
+    fun publishedRefusesAListThatIsNotWhole() {
+        for (output in listOf("", "\n", "npm warn nothing", "[]", "[\n]", "{}", "\"2.38.0\"", "x\n[\n  \"0.1.24\",\n  \"2.38.0\",\n", "]\n  \"2.38.0\"\n[")) {
+            assertNull(output, ServerVersion.published(output))
+        }
+    }
+
+    @Test
     fun newestFirstLeavesBetasOutUnlessAsked() {
         val published = listOf("2.32.0", "2.34.0-beta.1", "2.33.0", "junk", "2.33.1")
         assertEquals(listOf("2.33.1", "2.33.0", "2.32.0"), ServerVersion.newestFirst(published).map { it.text })

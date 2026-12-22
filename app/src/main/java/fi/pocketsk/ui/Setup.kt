@@ -80,8 +80,8 @@ private fun WelcomePage(onNext: () -> Unit) {
 
 /**
  * Which version: the latest release unless another is picked from npm's list, the beta and test
- * releases among them when asked for, a `.tgz` made by `npm pack signalk-server` on any computer
- * for a boat with no internet (§5.1), or the web address of a build ([VersionChooser]).
+ * releases among them when asked for, a `.tgz` made by `npm pack` on any computer (§5.1), or the
+ * web address of a build ([VersionChooser]).
  */
 @Composable
 private fun VersionPage(model: AppModel, actions: AppActions, onInstall: () -> Unit) {

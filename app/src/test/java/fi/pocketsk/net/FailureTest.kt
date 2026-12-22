@@ -45,6 +45,14 @@ class FailureTest {
     }
 
     @Test
+    fun anAnswerOfNpmsThatCannotBeReadIsShown() {
+        assertEquals(Phrase.Words(R.string.failure_npm_unreadable, "WARNING: linker"), Failure.npmUnreadablePhrase(" WARNING: linker\n"))
+        assertEquals(Phrase.Words(R.string.failure_npm_unreadable, "[ \"2.38.0\","), Failure.npmUnreadablePhrase("[\n  \"2.38.0\",\n"))
+        assertEquals(200, (Failure.npmUnreadablePhrase("x".repeat(1000)) as Phrase.Words).arg?.length)
+        for (nothing in listOf("", " \n")) assertEquals(Phrase.Words(R.string.failure_npm_silent), Failure.npmUnreadablePhrase(nothing))
+    }
+
+    @Test
     fun npmsErrorCodeSaysWhatHappened() {
         val offline = Phrase.Words(R.string.failure_npm_offline)
         assertEquals(offline, Failure.npmPhrase("npm error code ENOTFOUND"))

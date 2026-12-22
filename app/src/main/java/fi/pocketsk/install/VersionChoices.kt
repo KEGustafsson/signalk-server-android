@@ -83,6 +83,23 @@ internal object VersionChoices {
     }
 
     /**
+     * The name a picked file called [shown] is kept and given to npm under: nothing that means
+     * something in a path or an argument, and an ending npm takes for a package's (a path without
+     * one it takes for a directory), which a browser or a file manager may have changed.
+     */
+    fun fileName(shown: String?): String {
+        val name = shown.orEmpty().replace(UNSAFE_NAME, "_").trim('.', '_').ifEmpty { "signalk-server" }
+        return if (PACKAGE_NAME.containsMatchIn(name)) name else "$name.tgz"
+    }
+
+    /** Whether a file that begins with [head] may be a `.tgz`: gzip's two first bytes. */
+    fun isGzip(head: ByteArray): Boolean = head.size >= 2 && head[0] == 0x1f.toByte() && head[1] == 0x8b.toByte()
+
+    /** What a picked file's name may not carry into a path or an npm argument. */
+    private val UNSAFE_NAME = Regex("[^A-Za-z0-9._-]")
+    private val PACKAGE_NAME = Regex("""(?i)\.(tgz|tar\.gz)$""")
+
+    /**
      * [url] as the install history and the install log may keep it: scheme, host and path, without
      * a user, a password, a query or a fragment, which a signed link to a CI build carries as its
      * credential and the diagnostics bundle would then share. npm is given the whole address.

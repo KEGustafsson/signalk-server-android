@@ -4,7 +4,9 @@ import fi.pocketsk.install.InstallHistory.Entry
 import fi.pocketsk.install.InstallHistory.Outcome
 import fi.pocketsk.install.VersionChoices.Note
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The versions the Updates card and the wizard list, and what each says. */
@@ -133,5 +135,23 @@ class VersionChoicesTest {
             "fetch failed: \"https://example.org:8443/a.tgz (redirected)",
             VersionChoices.redact("fetch failed: \"https://example.org:8443/a.tgz#frag\" (redirected)"),
         )
+    }
+
+    @Test
+    fun aPickedFileKeepsItsNameAndEndsAsNpmExpects() {
+        assertEquals("signalk-server-2.38.0.tgz", VersionChoices.fileName("signalk-server-2.38.0.tgz"))
+        assertEquals("signalk-server.TAR.GZ", VersionChoices.fileName("signalk-server.TAR.GZ"))
+        assertEquals("signalk-server-2.38.0__1.tgz", VersionChoices.fileName("signalk-server-2.38.0 (1.tgz"))
+        assertEquals("signalk-server-2.38.0.tgz.bin.tgz", VersionChoices.fileName("signalk-server-2.38.0.tgz.bin"))
+        assertEquals("etc_passwd.tgz", VersionChoices.fileName("../etc/passwd"))
+        for (nameless in listOf(null, "", "..", "___")) assertEquals("signalk-server.tgz", VersionChoices.fileName(nameless))
+    }
+
+    @Test
+    fun aPackageBeginsAsGzipDoes() {
+        assertTrue(VersionChoices.isGzip(byteArrayOf(0x1f, 0x8b.toByte())))
+        assertFalse("a zip", VersionChoices.isGzip("PK".toByteArray()))
+        assertFalse(VersionChoices.isGzip(ByteArray(2)))
+        assertFalse(VersionChoices.isGzip(byteArrayOf(0x1f)))
     }
 }

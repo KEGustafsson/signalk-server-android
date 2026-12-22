@@ -62,7 +62,10 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
         /** The npm registry: [version], or the latest release when null. */
         data class Registry(val version: String? = null) : Source
 
-        /** A `.tgz` made by `npm pack` on any machine, for a boat with no internet (sideload). */
+        /**
+         * A `.tgz` made by `npm pack` on any machine (sideload): the server without the packages it
+         * depends on, which npm still downloads.
+         */
         data class Tarball(val file: File) : Source
 
         /**
@@ -553,11 +556,9 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
         if (code != 0) {
             throw IOException(if (code == null) "npm view ran out of time" else npmError ?: "npm view failed with exit code $code")
         }
-        return try {
-            JSONArray(out.toString()).let { a -> List(a.length()) { a.getString(it) } }
-        } catch (e: JSONException) {
-            throw IOException("npm view gave no version list", e)
-        }
+        // With what npm said instead, which is all there is to find the reason by.
+        return ServerVersion.published(out.toString())
+            ?: throw IOException(Failure.npmUnreadable(VersionChoices.redact(out.toString())))
     }
 
     private fun readVersions(): Pair<Long, List<String>>? = try {

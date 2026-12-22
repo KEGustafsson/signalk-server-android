@@ -1,5 +1,7 @@
 package fi.pocketsk.install
 
+import fi.pocketsk.bridge.Json
+
 /**
  * A signalk-server version as npm publishes it, `MAJOR.MINOR.PATCH[-PRERELEASE][+BUILD]`, ordered
  * the way semver orders it, so the installer can offer the newest stable release first and keep
@@ -51,6 +53,30 @@ internal data class ServerVersion(
                 text.trim(),
             )
         }
+
+        /**
+         * The versions in [output], all that `npm view signalk-server versions --json` printed, or
+         * null when it holds no whole list. Warnings are printed among it (npm's own, Node's,
+         * Android's linker's), and one line of those must not cost the owner the list: npm writes
+         * the array over many lines, a version on each, so the lines that are its own are read and
+         * the others passed over. Its closing bracket must be there, since the newest come last.
+         */
+        fun published(output: String): List<String>? {
+            val whole = try {
+                Json.parse(output)
+            } catch (_: Json.ParseException) {
+                null
+            }
+            if (whole is List<*>) return whole.filterIsInstance<String>().ifEmpty { null }
+            val lines = output.lines().map { it.trim() }
+            val first = lines.indexOf("[")
+            val last = lines.lastIndexOf("]")
+            if (first < 0 || last < first) return null
+            return lines.subList(first, last).mapNotNull { LISTED.matchEntire(it)?.groupValues?.get(1) }.ifEmpty { null }
+        }
+
+        /** A version on a line of its own in npm's array. */
+        private val LISTED = Regex("\"([^\"\\\\]+)\",?")
 
         /**
          * What `npm view signalk-server versions --json` lists, parsed, newest first; betas only

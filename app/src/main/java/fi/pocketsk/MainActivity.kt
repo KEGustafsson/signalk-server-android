@@ -42,6 +42,7 @@ import fi.pocketsk.install.InstallManager
 import fi.pocketsk.install.MissingBuilds
 import fi.pocketsk.install.ReleaseNotesSource
 import fi.pocketsk.install.Slots
+import fi.pocketsk.install.VersionChoices
 import fi.pocketsk.net.Failure
 import fi.pocketsk.net.transportThread
 import fi.pocketsk.night.NightFilter
@@ -871,7 +872,9 @@ class MainActivity : ComponentActivity() {
         model.installing = ServerActions.install(this, runtime, source, allowBad) || InstallJob.isRunning
     }
 
-    private fun pickTarball() = pickFile.launch(TARBALL_TYPES)
+    // Any file: Android calls a .tgz application/x-gtar-compressed, a browser or a cloud's app
+    // something else, and one not asked for cannot be chosen. What was picked is checked instead.
+    private fun pickTarball() = pickFile.launch(arrayOf("*/*"))
 
     /** Back to the other slot's version, by hand: no version is marked bad, and a running server moves to it. */
     private fun rollBack(fromSlot: String) {
@@ -1190,17 +1193,29 @@ class MainActivity : ComponentActivity() {
     private fun copyTarball(uri: Uri) {
         val pick = ++picks
         val app = applicationContext
-        transportThread("dock-sideload", onError = { e -> ServerStatus.log(app).note("could not read $uri: $e") }) {
+        transportThread("dock-sideload", onError = { e ->
+            ServerStatus.log(app).note("could not use the file picked, $uri: $e")
+            val why = getString(R.string.setup_version_file_failed, Failure.text(e))
+            runOnUiThread { Toast.makeText(app, why, Toast.LENGTH_LONG).show() }
+        }) {
             val shown = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                 if (c.moveToFirst()) c.getString(0) else null
             } ?: uri.lastPathSegment
-            val name = shown?.replace(UNSAFE_NAME, "_")?.trim('.', '_')?.takeIf { it.isNotEmpty() && it != PARTIAL } ?: "signalk-server.tgz"
+            val name = VersionChoices.fileName(shown)
             val dir = Files.createTempDirectory(File(cacheDir, SIDELOAD_DIR).apply { mkdirs() }.toPath(), "pick-").toFile()
             val partial = File(dir, PARTIAL)
             val target = File(dir, name)
             try {
                 val input = contentResolver.openInputStream(uri) ?: throw IOException("$uri cannot be opened")
-                input.use { i -> partial.outputStream().use { o -> i.copyTo(o) } }
+                input.use { i ->
+                    // Before the copy: any file can be picked, a film of some gigabytes too. An end is -1, no gzip either.
+                    val head = ByteArray(2) { i.read().toByte() }
+                    if (!VersionChoices.isGzip(head)) throw IOException(getString(R.string.setup_version_file_bad))
+                    partial.outputStream().use { o ->
+                        o.write(head)
+                        i.copyTo(o)
+                    }
+                }
                 if (!partial.renameTo(target)) throw IOException("cannot rename $PARTIAL to $name")
             } catch (e: IOException) {
                 FileTree.deleteQuietly(dir)
@@ -1265,14 +1280,8 @@ class MainActivity : ComponentActivity() {
         /** GitHub's answer for the release notes, in the cache Android may clear: it is fetched again. */
         private const val RELEASE_NOTES = "release-notes.json"
 
-        /** What a picked file's name may not carry into a path or an npm argument. */
-        private val UNSAFE_NAME = Regex("[^A-Za-z0-9._-]")
-
-        /** What a `.tgz` from `npm pack` is called, depending on who serves it. */
         /** A backup is a zip; Drive and some file managers call any file they do not know a stream of bytes. */
         private const val BACKUP_TYPE = "application/zip"
         private val BACKUP_TYPES = arrayOf(BACKUP_TYPE, "application/x-zip-compressed", "application/octet-stream")
-
-        private val TARBALL_TYPES = arrayOf("application/gzip", "application/x-gzip", "application/x-tar", "application/octet-stream")
     }
 }
