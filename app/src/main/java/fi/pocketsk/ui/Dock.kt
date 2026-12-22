@@ -185,7 +185,7 @@ internal fun needsInput(model: AppModel): Needs.Input {
         usbWaiting = model.devices.any { it.kind == BridgeProtocol.USB && it.state == BridgeProtocol.Device.NEEDS_PERMISSION },
         cardMissing = storage?.chosen != null && storage.volumes.none { it.mounted && it.uuid == storage.chosen },
         mainServerTrouble = satellite is SatelliteJob.State.Ended ||
-            (satellite as? SatelliteJob.State.Following)?.link == BridgeProtocol.SatelliteLink.UNAUTHORIZED,
+            (satellite as? SatelliteJob.State.Following)?.link?.needsOwner == true,
         missingBuilds = model.missingBuilds.isNotEmpty(),
         batteryRestricted = !p.batteryUnrestricted,
         passageNeedsOverlay = model.power == PowerProfile.PASSAGE && !model.nightAllowed,
@@ -252,7 +252,8 @@ private fun DevicesTab(model: AppModel, needs: List<Needs.Need>, open: (Page) ->
         NavRow(
             stringResource(R.string.dock_satellite_title),
             when (s) {
-                is SatelliteJob.State.Following -> stringResource(R.string.main_summary_following, s.name)
+                is SatelliteJob.State.Following ->
+                    stringResource(if (s.link?.needsOwner == true) R.string.main_summary_trouble else R.string.main_summary_following, s.name)
                 is SatelliteJob.State.Asking -> stringResource(R.string.main_summary_asking, s.name)
                 is SatelliteJob.State.Ended -> stringResource(R.string.main_summary_ended, s.name)
                 SatelliteJob.State.Off ->

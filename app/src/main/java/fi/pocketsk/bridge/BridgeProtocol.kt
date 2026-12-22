@@ -262,6 +262,10 @@ internal object BridgeProtocol {
 
         /** A server the plugin cannot follow as it was named: let go of, and not tried again. */
         REFUSED("refused"),
+        ;
+
+        /** Whether it stays so until the owner does something. */
+        val needsOwner: Boolean get() = this == UNAUTHORIZED || this == REFUSED
     }
 
     /**

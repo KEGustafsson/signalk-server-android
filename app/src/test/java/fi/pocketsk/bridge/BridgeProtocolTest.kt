@@ -333,6 +333,10 @@ class BridgeProtocolTest {
         for (state in listOf("off", "connecting", "connected", "unauthorized", "unreachable", "refused")) {
             assertTrue(state, BridgeProtocol.parse("""{"t":"satellite","state":"$state"}""") is Incoming.Satellite)
         }
+        assertEquals(
+            listOf(BridgeProtocol.SatelliteLink.UNAUTHORIZED, BridgeProtocol.SatelliteLink.REFUSED),
+            BridgeProtocol.SatelliteLink.entries.filter { it.needsOwner },
+        )
         assertEquals(Incoming.Dropped("satellite without a state"), BridgeProtocol.parse("""{"t":"satellite","state":"up"}"""))
     }
 

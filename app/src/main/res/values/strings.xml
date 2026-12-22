@@ -449,6 +449,7 @@
     </plurals>
     <string name="main_summary_off">Not following one</string>
     <string name="main_summary_following">Following %1$s</string>
+    <string name="main_summary_trouble">Cannot follow %1$s</string>
     <string name="main_summary_asking">Waiting for %1$s to approve this phone</string>
     <string name="main_summary_ended">Could not follow %1$s</string>
     <plurals name="main_summary_found">

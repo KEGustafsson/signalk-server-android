@@ -156,7 +156,7 @@ internal fun MainServerPage(model: AppModel, actions: AppActions, onBack: () -> 
                         BridgeProtocol.SatelliteLink.REFUSED -> stringResource(R.string.dock_satellite_refused, s.detail.orEmpty())
                         BridgeProtocol.SatelliteLink.OFF, null -> stringResource(R.string.dock_satellite_waiting)
                     },
-                    color = if (s.link == BridgeProtocol.SatelliteLink.UNAUTHORIZED || s.link == BridgeProtocol.SatelliteLink.REFUSED) MaterialTheme.colorScheme.error else Color.Unspecified,
+                    color = if (s.link?.needsOwner == true) MaterialTheme.colorScheme.error else Color.Unspecified,
                 )
                 if (!s.secured) Note(stringResource(R.string.dock_satellite_open))
             }
