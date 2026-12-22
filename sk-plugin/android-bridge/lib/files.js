@@ -93,6 +93,8 @@ class Files {
      * one, and not another put in its place since, by an upload or by hand.
      */
     this.finished = new Map();
+    /** The last [place], done or failed: the next begins after it. */
+    this.placing = Promise.resolve();
   }
 
   /** The data folders there are, and `charts` always, sorted. */
@@ -173,20 +175,26 @@ class Files {
       const received = offset + seen;
       if (received < total) return { received, done: false };
       // Whole: into the folder, over a file of the same name (a newer chart of the same area).
-      const file = path.join(dir, name);
-      if (id === null) {
-        this.finished.delete(file);
-      } else {
-        // Before the rename, which keeps both: whichever of two uploads of a name is renamed last,
-        // the file is only ever taken for the one it is.
-        const st = await fsp.stat(part);
-        this.finished.set(file, { id, size: st.size, modified: st.mtimeMs });
-      }
-      await fsp.rename(part, file);
+      await this.place(part, path.join(dir, name), id);
       return { received, done: true };
     } finally {
       this.busy.delete(part);
     }
+  }
+
+  /**
+   * Renames the whole upload `part` to `file` and notes its `id`, one upload at a time: two of one
+   * name and other sizes can end together, and the id is then the last one's, as the file is.
+   */
+  place(part, file, id) {
+    const done = this.placing.then(async () => {
+      const st = await fsp.stat(part);
+      await fsp.rename(part, file);
+      if (id === null) this.finished.delete(file);
+      else this.finished.set(file, { id, size: st.size, modified: st.mtimeMs });
+    });
+    this.placing = done.catch(() => {});
+    return done;
   }
 
   /** Deletes the file `name` in the folder, or the upload of it under way when `upload` is set. */

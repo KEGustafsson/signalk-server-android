@@ -160,7 +160,7 @@ test("a file put there by hand since has not the id of the upload it replaced", 
   assert.deepEqual(await listed(), [undefined], "deleted, and another come");
 });
 
-test("two uploads of one name finished together: the file has the id it came under, or none", async () => {
+test("two uploads of one name finished together: the file has the id it came under", async () => {
   const dir = config();
   const files = new Files({ configDir: dir, free: plenty });
   for (let i = 0; i < 50; i++) {
@@ -169,8 +169,13 @@ test("two uploads of one name finished together: the file has the id it came und
       files.put("charts", "bay.mbtiles", 0, 8, 8, body("bbbbbbbb"), "b"),
     ]);
     const [{ size, upload }] = (await files.list("charts")).files;
-    if (upload !== undefined) assert.equal(upload, size === 4 ? "a" : "b");
+    assert.equal(upload, size === 4 ? "a" : "b");
   }
+  // One that cannot be put in place does not hold up the next.
+  fs.rmSync(path.join(dir, "charts", "bay.mbtiles"));
+  fs.mkdirSync(path.join(dir, "charts", "bay.mbtiles", "full"), { recursive: true });
+  await assert.rejects(files.put("charts", "bay.mbtiles", 0, 1, 1, body("a"), "a"));
+  assert.equal((await files.put("charts", "other.mbtiles", 0, 1, 1, body("a"), "a")).done, true);
 });
 
 test("an upload's id is letters, digits and dashes", async () => {
