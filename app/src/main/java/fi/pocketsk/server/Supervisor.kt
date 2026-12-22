@@ -86,8 +86,10 @@ internal class Supervisor(
 
     /**
      * A [start] that came with the loop there but no server running: seen by the give-up in
-     * [runLoop], which would otherwise drop it. Served, and so cleared, by the next look or spawn;
-     * one that comes while the server runs asks for nothing and must not count at a later crash.
+     * [runLoop], which would otherwise drop it. Cleared at the loop's next pass, not at the spawn,
+     * where one that came as a process died at once would be lost; a spawn it did ask for then
+     * costs one more round of restarts at most. One that comes while the server runs asks for
+     * nothing and is not noted.
      */
     private var startAsked = false
     private var gate: HealthGate? = null
@@ -308,7 +310,6 @@ internal class Supervisor(
             synchronized(this) {
                 node = n
                 runSlot = slot
-                startAsked = false
                 if (trial && gateFor == version && !gateRan) {
                     gate = HealthGate(promotedAt = startedAt)
                     gateRan = true
