@@ -1216,7 +1216,8 @@ class MainActivity : ComponentActivity() {
                     throw IOException(getString(R.string.setup_version_file_bad))
                 }
                 if (!partial.renameTo(target)) throw IOException("cannot rename $PARTIAL to $name")
-            } catch (e: IOException) {
+            } catch (e: Exception) {
+                // Whatever it was, a provider that refuses included: no later pick deletes a copy still being made.
                 FileTree.deleteQuietly(dir)
                 throw e
             }

@@ -170,7 +170,8 @@ object Tar {
         while (i < body.size) {
             val space = (i until body.size).firstOrNull { body[it] == ' '.code.toByte() } ?: break
             val len = String(body, i, space - i, Charsets.US_ASCII).toIntOrNull() ?: break
-            if (len <= 0 || i + len > body.size) break
+            // A length that ends before its own record does, or beyond the body, is no length.
+            if (i + len <= space || i + len > body.size) break
             val record = String(body, space + 1, i + len - space - 1, Charsets.UTF_8).removeSuffix("\n")
             val eq = record.indexOf('=')
             if (eq > 0 && record.substring(0, eq) == "path") return record.substring(eq + 1)
@@ -193,7 +194,8 @@ object Tar {
     private fun octal(header: ByteArray, offset: Int, length: Int, field: String): Long {
         val text = cString(header, offset, length).trim()
         if (text.isEmpty()) return 0
-        return text.toLongOrNull(8) ?: throw TarException("${cString(header, 0, NAME_LENGTH)}: $field '$text' is not octal")
+        // A sign is a digit to Kotlin, and none here: a size below nothing is no size.
+        return text.toLongOrNull(8)?.takeIf { it >= 0 } ?: throw TarException("${cString(header, 0, NAME_LENGTH)}: $field '$text' is not octal")
     }
 
     private fun cString(bytes: ByteArray, offset: Int, length: Int): String {

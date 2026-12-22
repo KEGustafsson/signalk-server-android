@@ -22,13 +22,13 @@ class TarTest {
     private class TarBuilder {
         private val out = ByteArrayOutputStream()
 
-        fun entry(name: String, body: ByteArray = ByteArray(0), type: Char = '0', mode: Int = 420, prefix: String = "") = apply {
+        fun entry(name: String, body: ByteArray = ByteArray(0), type: Char = '0', mode: Int = 420, prefix: String = "", size: String = "%011o".format(body.size)) = apply {
             val h = ByteArray(512)
             name.toByteArray().copyInto(h, 0)
             "%07o\u0000".format(mode).toByteArray().copyInto(h, 100)
             "%07o\u0000".format(0).toByteArray().copyInto(h, 108)
             "%07o\u0000".format(0).toByteArray().copyInto(h, 116)
-            "%011o\u0000".format(body.size).toByteArray().copyInto(h, 124)
+            "$size\u0000".toByteArray().copyInto(h, 124)
             "%011o\u0000".format(0).toByteArray().copyInto(h, 136)
             h[156] = type.code.toByte()
             "ustar\u000000".toByteArray().copyInto(h, 257)
@@ -172,6 +172,20 @@ class TarTest {
         val body = "20 mtime=1700000000\n17 path=a/b/c.js\n".toByteArray()
         assertEquals("a/b/c.js", Tar.paxPath(body))
         assertNull(Tar.paxPath("20 mtime=1700000000\n".toByteArray()))
+    }
+
+    @Test
+    fun aPaxRecordWhoseLengthIsNoLengthNamesNothing() {
+        for (length in listOf("1", "2", "0", "-5", "99", "${Int.MAX_VALUE}", "x")) assertNull(length, Tar.paxPath("$length path=a\n".toByteArray()))
+        assertNull("after a good one", Tar.paxPath("20 mtime=1700000000\n1 path=a\n".toByteArray()))
+    }
+
+    @Test
+    fun aSizeBelowNothingIsRefusedLikeAnyDamage() {
+        for (type in listOf('0', '5', 'x', 'g', 'L')) {
+            val tgz = TarBuilder().entry("package/package.json", type = type, size = "-0000000001").tgz()
+            assertThrows("$type", Tar.TarException::class.java) { packageJson(tgz) }
+        }
     }
 
     private fun packageJson(bytes: ByteArray) = Tar.look(ByteArrayInputStream(bytes)).json
