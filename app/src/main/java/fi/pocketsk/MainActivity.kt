@@ -350,6 +350,9 @@ class MainActivity : ComponentActivity() {
     /** Whether [serverObserver] is attached. Main thread. */
     private var observingServer = false
 
+    /** [ServerStatus.stops] when [serverObserver] was last detached; null before the first time. */
+    private var stopsSeen: Int? = null
+
     /**
      * Follows the server's state, told it at once. The state is told on every log flush and every
      * device or rate change, and each one filters the log here and looks up the address: so only
@@ -360,10 +363,21 @@ class MainActivity : ComponentActivity() {
     private fun observeServer() {
         if (observingServer) return
         observingServer = true
+        stopsSeen?.let { seen ->
+            // A stop missed while the screen was away drops the webapp asked for before it, as
+            // [serverObserver] would have; the one stop a webapp waits for is no such stop.
+            if (ServerStatus.stops - seen > (if (startWhenStopped) 1 else 0)) {
+                pendingWebapp = null
+                startWhenStopped = false
+            }
+            // As is a rollback: the version shown may no longer be the live one.
+            refreshSlots()
+        }
         ServerStatus.observe(serverObserver)
     }
 
     private fun stopObservingServer() {
+        if (observingServer) stopsSeen = ServerStatus.stops
         observingServer = false
         ServerStatus.detach(serverObserver)
     }

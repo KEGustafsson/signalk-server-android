@@ -84,10 +84,16 @@ internal object BackupJob {
             } finally {
                 passphrase.fill(' ')
             }
-            (app.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("the file cannot be written")).use {
-                // Emptied by the opening: whatever it held before is gone, and half a backup is worth nothing.
-                savingBegun = true
-                it.write(bytes)
+            try {
+                (app.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("the file cannot be written")).use {
+                    // Emptied by the opening: whatever it held before is gone, and half a backup is worth nothing.
+                    savingBegun = true
+                    it.write(bytes)
+                }
+            } catch (e: IOException) {
+                // A provider may take the whole file and fail only as it is closed: a backup that is there is saved.
+                if (!savingBegun || !holds(app, uri, bytes)) throw e
+                ServerStatus.log(app).note("the backup's file failed to close ($e), but holds the whole backup")
             }
             ServerStatus.log(app).note("backup of ${entries.size} settings files saved")
             State.Saved(entries.size)
@@ -201,6 +207,15 @@ internal object BackupJob {
             // Refused or unsupported by the provider: the same.
             log.note("could not remove the unused backup file: $e")
         }
+    }
+
+    /** Whether the file at [uri] is [bytes], whole; false when it cannot be read. */
+    private fun holds(app: Context, uri: Uri, bytes: ByteArray): Boolean = try {
+        read(app, uri).contentEquals(bytes)
+    } catch (_: IOException) {
+        false
+    } catch (_: RuntimeException) {
+        false
     }
 
     /** The file at [uri], refused past [AesZip.MAX_BYTES] before it is all read. */

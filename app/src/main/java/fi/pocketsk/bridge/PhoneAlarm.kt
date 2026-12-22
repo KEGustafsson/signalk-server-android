@@ -70,6 +70,8 @@ internal class PhoneAlarm(
     /** What the notification shows now, so an unchanged list does not post it again. */
     private var posted: List<Any?>? = null
     private var ringing = false
+    /** The plugin went since its last list: what it may not have heard is said again with the next. */
+    private var reconnected = false
     private var player: MediaPlayer? = null
     private var focus: AudioFocusRequest? = null
     private var vibrator: Vibrator? = null
@@ -94,6 +96,9 @@ internal class PhoneAlarm(
     fun update(list: List<Alarm>) = handler.post {
         handler.removeCallbacks(forget)
         show(book.update(list))
+        if (!reconnected) return@post
+        reconnected = false
+        for (a in book.untaken()) if (a.action != null) send(BridgeProtocol.silence(a.id))
     }
 
     /** The owner's Silence for the alarm [id]: quiet on the phone now, and on the server as it allows. */
@@ -112,6 +117,7 @@ internal class PhoneAlarm(
 
     /** The plugin went: the alarms stand a while for it to come back. */
     fun lost() = handler.post {
+        reconnected = true
         handler.removeCallbacks(forget)
         if (shown.alarms.isNotEmpty()) handler.postDelayed(forget, LOST_MS)
     }

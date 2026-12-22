@@ -287,6 +287,9 @@ class SignalKService : Service() {
      */
     private fun onAlert(text: String, failed: ServerState.Failed?) = main.post {
         if (!alive || !mayNotify()) return@post
+        // Started again before this came to the main thread: the failure is past, and the start
+        // has taken its notice away already.
+        if (failed != null && supervisor.isActive) return@post
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         val b = NotificationCompat.Builder(this, ALERT_CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)

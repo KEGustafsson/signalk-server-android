@@ -85,6 +85,9 @@ internal object SatelliteJob {
     private var generation = 0
     private var worker: Thread? = null
 
+    /** The latest run whose request the main server took or answered: an older run's is then past ([keep]). */
+    private var answered = 0
+
     fun observe(context: Context, observer: Observer) {
         val state = synchronized(this) {
             latest ?: resume(context.applicationContext).also { latest = it }
@@ -253,8 +256,8 @@ internal object SatelliteJob {
             when (outcome) {
                 is Satellite.Outcome.Pending -> {
                     if (href == null) {
-                        if (!settle(gen) { prefs.asking(url, name, outcome.href, keepFollowing = write); asking(true) }) {
-                            keep(prefs, url, outcome.href)
+                        if (!settle(gen) { answered = gen; prefs.asking(url, name, outcome.href, keepFollowing = write); asking(true) }) {
+                            keep(gen, prefs, url, outcome.href)
                             return
                         }
                         log.note("satellite: asked $url for $what; its admin approves it under Security, Access Requests")
@@ -265,6 +268,7 @@ internal object SatelliteJob {
                 }
                 is Satellite.Outcome.Approved -> {
                     val done = settle(gen) {
+                        answered = gen
                         if (write) {
                             // A server without security answers as for the first request: the token stays.
                             outcome.token?.let { prefs.token(it) } ?: prefs.forgetRequest()
@@ -321,10 +325,10 @@ internal object SatelliteJob {
      * A request this run made after a cancel or a newer follow moved past it: the main server
      * holds it now, and refuses another from this phone while it waits, so its `href` is kept
      * for asking the same server again to poll ([SatellitePrefs.href]); unless a request is
-     * already kept, which is the newer run's.
+     * already kept, or a newer run's was taken or approved since, which this one is older than.
      */
-    private fun keep(prefs: SatellitePrefs, url: String, href: String) = synchronized(this) {
-        if (prefs.href == null) prefs.keep(url, href)
+    private fun keep(gen: Int, prefs: SatellitePrefs, url: String, href: String) = synchronized(this) {
+        if (prefs.href == null && answered < gen) prefs.keep(url, href)
     }
 
     /**

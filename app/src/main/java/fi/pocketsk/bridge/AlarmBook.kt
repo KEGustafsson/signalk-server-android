@@ -32,6 +32,9 @@ internal class AlarmBook {
     /** The alarms silenced on the phone, by id, with the state each was silenced in. */
     private val quiet = HashMap<String, Int>()
 
+    /** Those of [quiet] the server still wants heard: it has not taken the Silence, or not yet. */
+    private val untaken = HashSet<String>()
+
     /** The plugin's list, now. */
     fun update(list: List<Alarm>): View {
         // Stable: alarms as urgent as each other stay in the plugin's order.
@@ -39,6 +42,7 @@ internal class AlarmBook {
         val now = list.associateBy { it.id }
         // Gone, or worse than when it was silenced: it rings again.
         quiet.entries.removeAll { (id, rank) -> now[id]?.let { it.rank > rank } ?: true }
+        untaken.removeAll { it !in quiet || now[it]?.sound != true }
         return view()
     }
 
@@ -46,13 +50,23 @@ internal class AlarmBook {
     fun silence(id: String): Alarm? {
         val alarm = alarms.firstOrNull { it.id == id } ?: return null
         quiet[id] = alarm.rank
+        untaken += id
         return alarm
     }
+
+    /**
+     * The alarms silenced here that the server has never shown as silenced: to be said again to a
+     * plugin that connects anew, since the Silence may have gone with the last connection. One the
+     * server did take is not among them, so an alarm a restarted server raises again keeps
+     * sounding on the boat's other screens.
+     */
+    fun untaken(): List<Alarm> = alarms.filter { it.id in untaken }
 
     /** Every alarm forgotten: the server stopped. */
     fun clear(): View {
         alarms = emptyList()
         quiet.clear()
+        untaken.clear()
         return view()
     }
 

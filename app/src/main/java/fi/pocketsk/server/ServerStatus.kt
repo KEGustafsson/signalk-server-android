@@ -83,8 +83,17 @@ internal object ServerStatus {
         for (o in observers) o.onChange(state)
     }
 
+    /**
+     * How many times the server has come to rest, stopped or given up, in this process: a screen
+     * that did not follow for a while learns from it that one was missed.
+     */
+    @Volatile var stops = 0
+        private set
+
     /** From the supervisor, on its threads. */
+    @Synchronized
     fun publish(state: ServerState) {
+        if (!state.isActive && this.state.isActive) stops++
         this.state = state
         main.post(::tell)
     }

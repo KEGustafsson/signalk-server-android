@@ -40,6 +40,29 @@ class AlarmBookTest {
     }
 
     @Test
+    fun aSilenceTheServerNeverShowedIsSaidAgainAndOneItTookIsNot() {
+        book.update(listOf(anchor, engine))
+        book.silence("a")
+        // Still sounding there: it has not heard.
+        book.update(listOf(anchor, engine))
+        assertEquals(listOf(anchor), book.untaken())
+        // Taken; a server that raises it again after a restart is not silenced for it.
+        book.update(listOf(anchor.copy(sound = false), engine))
+        book.update(listOf(anchor, engine))
+        assertTrue(book.untaken().isEmpty())
+        assertEquals(setOf("a"), book.view().quiet)
+    }
+
+    @Test
+    fun aSilenceIsNotSaidAgainForAnAlarmThatWentOrGotWorse() {
+        book.update(listOf(anchor, engine))
+        book.silence("a")
+        book.silence("e")
+        book.update(listOf(anchor.copy(state = "emergency")))
+        assertTrue(book.untaken().isEmpty())
+    }
+
+    @Test
     fun anAlarmThatGoesAndComesBackRingsAgain() {
         book.update(listOf(anchor))
         book.silence("a")
