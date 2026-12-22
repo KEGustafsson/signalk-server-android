@@ -115,6 +115,8 @@
     /** One file into the folder `into`, piece by piece, from where an earlier upload of it stopped; retried through drops. */
     async function upload(file, into) {
       const before = await refresh(into);
+      // This upload's own, to know its file by. Not randomUUID, which a page over plain http lacks.
+      const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
       const line = document.createElement("div");
       const label = document.createElement("div");
       const bar = document.createElement("progress");
@@ -133,7 +135,7 @@
         const end = Math.min(file.size, offset + PIECE);
         let res, body;
         try {
-          ({ res, body } = await call(`${target}?offset=${offset}&total=${file.size}`, {
+          ({ res, body } = await call(`${target}?offset=${offset}&total=${file.size}&id=${id}`, {
             method: "PUT",
             headers: { "Content-Type": "application/octet-stream" },
             body: file.slice(offset, end),
@@ -143,7 +145,7 @@
           if (e.auth || ++tries > 20) throw e;
           label.textContent = `${file.name}: connection lost, trying again…`;
           await pause(tries);
-          offset = await received(file, into, before) ?? offset;
+          offset = await received(file, into, id) ?? offset;
           continue;
         }
         if (res.status === 409) {
@@ -154,7 +156,7 @@
             // Either the request a dropped connection left on the server still writes this file, to
             // be waited for, or nothing of it is there: never begun, or whole already.
             await pause(tries);
-            offset = await received(file, into, before) ?? offset;
+            offset = await received(file, into, id) ?? offset;
           }
           continue;
         }
@@ -177,17 +179,16 @@
 
     /**
      * How much of `file` the server has in the folder `into`, from its list; DONE when it finished
-     * and only its answer was lost, null when it cannot be asked. A file of the same name and size
-     * is this one only if it is not the one that was there `before`, an older chart to replace.
+     * and only its answer was lost, null when it cannot be asked. A file of that name is this one
+     * only with this upload's `id` on it: it may be an older chart to replace, or another
+     * browser's. A server started again since knows no id, and is sent the file again.
      */
-    async function received(file, into, before) {
+    async function received(file, into, id) {
       try {
         const now = await refresh(into);
         const upload = unfinished(now, file);
         if (upload) return upload.received;
-        const whole = now.files.find((f) => f.name === file.name && f.size === file.size);
-        const old = before.files.find((f) => f.name === file.name);
-        return whole && whole.modified !== old?.modified ? DONE : 0;
+        return now.files.some((f) => f.name === file.name && f.upload === id) ? DONE : 0;
       } catch {
         return null;
       }

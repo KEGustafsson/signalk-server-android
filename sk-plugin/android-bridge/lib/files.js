@@ -43,6 +43,9 @@ const NOT_DATA = new Set(["node_modules", "plugin-config-data"]);
  */
 const PART = /^(.*)\.(\d+)\.part$/s;
 
+/** An upload's id, as the page makes one. */
+const UPLOAD_ID = /^[A-Za-z0-9-]{1,64}$/;
+
 /** An error with the HTTP status the route answers with. */
 class FilesError extends Error {
   constructor(status, message, extra = {}) {
@@ -81,15 +84,16 @@ class Files {
    * @param {string} o.configDir the server's `.signalk`
    * @param {(dir: string) => Promise<number>} [o.free] bytes free on a directory's volume
    * @param {(dir: string) => Promise<number>} [o.device] which volume a directory is on
-   * @param {(from: string, to: string) => Promise<void>} [o.rename] these three for tests
+   * these two for tests
    */
-  constructor({ configDir, free = freeBytes, device = deviceOf, rename = fsp.rename }) {
+  constructor({ configDir, free = freeBytes, device = deviceOf }) {
     this.configDir = configDir;
     this.free = free;
     this.device = device;
-    this.rename = rename;
     /** The uploads a request is writing now, by their staging path: one writer each. */
     this.busy = new Set();
+    /** The id each file here was last uploaded under ([put]), by its path; those of this run of the server. */
+    this.ids = new Map();
   }
 
   /** The data folders there are, and `charts` always, sorted. */
@@ -102,7 +106,8 @@ class Files {
   }
 
   /**
-   * A folder's files, the uploads under way into it, and the room left where it is. `charts`,
+   * A folder's files, each with the `upload` id it came under when this run of the server knows
+   * it, the uploads under way into it, and the room left where it is. `charts`,
    * which [folders] offers on a server that has none yet, is made here, or the page could not
    * list it and so never upload into it.
    */
@@ -112,7 +117,8 @@ class Files {
     for (const e of await fsp.readdir(dir, { withFileTypes: true }).catch(() => [])) {
       if (!e.isFile() || e.name.startsWith(".")) continue;
       const st = await fsp.stat(path.join(dir, e.name));
-      files.push({ name: e.name, size: st.size, modified: st.mtime.toISOString() });
+      const id = this.ids.get(path.join(dir, e.name));
+      files.push({ name: e.name, size: st.size, modified: st.mtime.toISOString(), ...(id && { upload: id }) });
     }
     const uploads = [];
     const staging = await this.staging(dir, folder);
@@ -131,10 +137,13 @@ class Files {
    * One piece of the file `name` of `total` bytes, starting at `offset`, read from `body`. A piece
    * must start where the last one ended: otherwise the answer is 409 with what has arrived, so a
    * browser knows where to carry on (offset 0 starts the file again). Returns the bytes received
-   * and whether the file is whole, and in place.
+   * and whether the file is whole, and in place. `id`, the browser's own for this upload, is then
+   * [list]ed with the file: a browser that lost the answer to its last piece knows its file by it
+   * from another browser's of the same name and size.
    */
-  async put(folder, name, offset, total, length, body) {
+  async put(folder, name, offset, total, length, body, id = null) {
     if (!validName(name)) throw new FilesError(400, "not a file name");
+    if (id !== null && (typeof id !== "string" || !UPLOAD_ID.test(id))) throw new FilesError(400, "not an upload's id");
     if (offset === null || total === null || offset > total) throw new FilesError(400, "offset and total are byte counts, offset no more than total");
     if (length === null || length > MAX_PIECE || offset + length > total) {
       throw new FilesError(400, `a piece is at most ${MAX_PIECE} bytes and ends within the file`);
@@ -164,7 +173,10 @@ class Files {
       const received = offset + seen;
       if (received < total) return { received, done: false };
       // Whole: into the folder, over a file of the same name (a newer chart of the same area).
-      await this.finish(part, dir, name, total);
+      const file = path.join(dir, name);
+      await fsp.rename(part, file);
+      if (id === null) this.ids.delete(file);
+      else this.ids.set(file, id);
       return { received, done: true };
     } finally {
       this.busy.delete(part);
@@ -211,36 +223,6 @@ class Files {
     const beside = path.dirname(realDir);
     const mounted = (await this.device(realDir)) !== (await this.device(beside));
     return path.join(mounted ? realDir : beside, UPLOADS, folder);
-  }
-
-  /**
-   * Puts the whole upload `part` in the folder `dir` as `name`, over a file of that name, in one
-   * step. Two mounts of one volume (a folder given to a container) look like one and still refuse a
-   * rename from one to the other: there the file is copied in under a hidden name first, so the
-   * folder never holds half of it, and the upload goes only once the copy has taken its place.
-   */
-  async finish(part, dir, name, total) {
-    const file = path.join(dir, name);
-    try {
-      await this.rename(part, file);
-      return;
-    } catch (e) {
-      if (e.code !== "EXDEV") throw e;
-    }
-    const room = await this.free(dir);
-    if (room < total + MARGIN) throw new FilesError(507, `the file needs ${mb(total)} MB more, and there are ${mb(room)} MB free`);
-    // Named as the upload is, which has one writer: what a server stopped half way through leaves
-    // here is written over when the upload is carried on.
-    const copy = path.join(dir, `.${path.basename(part)}`);
-    try {
-      await fsp.copyFile(part, copy);
-      await this.rename(copy, file);
-    } catch (e) {
-      await fsp.rm(copy, { force: true });
-      throw e;
-    }
-    // The file is in place whatever becomes of this.
-    await fsp.rm(part, { force: true }).catch(() => {});
   }
 }
 

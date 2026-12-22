@@ -319,7 +319,7 @@ module.exports = function androidBridge(app, deps = {}) {
      * The file routes (lib/files.js), under /plugins/pocketsk-android-bridge/files, which
      * signalk-server lets admins alone use while security is on:
      * GET /files the data folders; GET /files/:folder its files and uploads under way;
-     * PUT /files/:folder/:name?offset=&total= one piece of a file, the raw bytes as the body;
+     * PUT /files/:folder/:name?offset=&total=&id= one piece of a file, the raw bytes as the body;
      * DELETE /files/:folder/:name a file (?upload=1: the upload of it under way).
      */
     registerWithRouter(router) {
@@ -333,6 +333,7 @@ module.exports = function androidBridge(app, deps = {}) {
           bytes(req.query.total),
           bytes(req.headers["content-length"]),
           req,
+          req.query.id ?? null,
         ),
       ));
       router.delete("/files/:folder/:name", answer(async (req) => {

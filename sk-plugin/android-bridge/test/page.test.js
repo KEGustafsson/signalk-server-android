@@ -48,7 +48,7 @@ function page(t, { drop = () => false, before = () => {} } = {}) {
     try {
       if (method === "GET") res = answer(200, folder ? await files.list(folder) : { folders: await files.folders() });
       else if (method === "DELETE") res = answer(200, await files.remove(folder, name, at.searchParams.get("upload") === "1"));
-      else res = answer(200, await files.put(folder, name, request.offset, bytes(at.searchParams.get("total")), body.length, Readable.from([body])));
+      else res = answer(200, await files.put(folder, name, request.offset, bytes(at.searchParams.get("total")), body.length, Readable.from([body]), at.searchParams.get("id")));
     } catch (e) {
       if (!(e instanceof FilesError)) throw e;
       res = answer(e.status, { message: e.message, ...e.extra });
@@ -97,23 +97,25 @@ test("the same, and the server cannot be asked at first either", async (t) => {
   assert.match(p.labels()[0], /done/);
 });
 
-test("an older file of the same name and size is not taken for the one being sent", async (t) => {
-  let lost = false;
-  const p = page(t, {
-    // The first piece never reached the server: nothing of the upload is there, only the old file.
-    before: (r) => {
-      if (r.method === "PUT" && r.offset === 0 && !lost) {
-        lost = true;
-        throw new TypeError("Failed to fetch");
-      }
-    },
-  });
-  const old = path.join(p.configDir, "charts", "bay.mbtiles");
-  fs.writeFileSync(old, "oldoldoldo");
-  fs.utimesSync(old, 1000, 1000);
-  await p.$("pick").onchange({ target: { files: [p.file("bay.mbtiles", "0123456789")] } });
-  assert.deepEqual(p.offsets(), [0, 0, 4, 8]);
-  assert.equal(p.read("charts", "bay.mbtiles"), "0123456789");
+test("another file of the same name and size is not taken for the one being sent", async (t) => {
+  for (const when of ["there before", "come meanwhile"]) {
+    let lost = false;
+    const file = (p) => path.join(p.configDir, "charts", "bay.mbtiles");
+    const p = page(t, {
+      // The first piece never reached the server: nothing of the upload is there, only the other file.
+      before: (r) => {
+        if (r.method === "PUT" && r.offset === 0 && !lost) {
+          lost = true;
+          if (when === "come meanwhile") fs.writeFileSync(file(p), "otherother");
+          throw new TypeError("Failed to fetch");
+        }
+      },
+    });
+    if (when === "there before") fs.writeFileSync(file(p), "otherother");
+    await p.$("pick").onchange({ target: { files: [p.file("bay.mbtiles", "0123456789")] } });
+    assert.deepEqual(p.offsets(), [0, 0, 4, 8], when);
+    assert.equal(p.read("charts", "bay.mbtiles"), "0123456789", when);
+  }
 });
 
 test("the files go into the folder they were dropped on, whichever is shown by then", async (t) => {

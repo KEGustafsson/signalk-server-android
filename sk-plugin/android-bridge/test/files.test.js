@@ -145,53 +145,19 @@ test("a folder that is a disk of its own has its pieces in it, hidden", async ()
   assert.equal(fs.readFileSync(path.join(charts, "bay.mbtiles"), "utf8"), "abcd");
 });
 
-/** Files whose rename out of the staging folder is refused as one from another mount is, `after` run then. */
-function acrossMounts(dir, o = {}) {
-  const renames = [];
-  const files = new Files({
-    configDir: dir,
-    free: plenty,
-    rename: async (from, to) => {
-      renames.push([path.relative(dir, from), path.relative(dir, to)]);
-      if (from.includes(UPLOADS)) throw Object.assign(new Error("EXDEV: cross-device link not permitted"), { code: "EXDEV" });
-      if (o.fails) throw Object.assign(new Error("EIO"), { code: "EIO" });
-      await fs.promises.rename(from, to);
-    },
-    ...o,
-  });
-  return { files, renames };
-}
-
-test("a rename refused between two mounts of one disk copies the file in, whole before it has its name", async () => {
-  const dir = fs.realpathSync.native(config());
-  const { files, renames } = acrossMounts(dir);
-  fs.mkdirSync(path.join(dir, "charts"));
-  fs.writeFileSync(path.join(dir, "charts", "bay.mbtiles"), "old");
-  assert.deepEqual(await files.put("charts", "bay.mbtiles", 0, 4, 4, body("abcd")), { received: 4, done: true });
-  assert.equal(fs.readFileSync(path.join(dir, "charts", "bay.mbtiles"), "utf8"), "abcd");
-  assert.equal(renames.length, 2, "the copy is renamed into place, not written over the old file");
-  assert.deepEqual(fs.readdirSync(path.join(dir, "charts")), ["bay.mbtiles"]);
-  assert.deepEqual(fs.readdirSync(path.join(dir, UPLOADS, "charts")), []);
-});
-
-test("a copy that fails, or would not fit, leaves the old file and the upload to be carried on", async () => {
-  for (const [o, check] of [
-    [{ fails: true }, (e) => e.code === "EIO"],
-    [{ free: async (d) => (d.endsWith("charts") && !d.includes(UPLOADS) ? 1024 : 1024 ** 4) }, (e) => e.status === 507],
-  ]) {
-    const dir = fs.realpathSync.native(config());
-    const { files } = acrossMounts(dir, o);
-    fs.mkdirSync(path.join(dir, "charts"));
-    fs.writeFileSync(path.join(dir, "charts", "bay.mbtiles"), "old");
-    await assert.rejects(files.put("charts", "bay.mbtiles", 0, 4, 4, body("abcd")), check);
-    assert.equal(fs.readFileSync(path.join(dir, "charts", "bay.mbtiles"), "utf8"), "old");
-    assert.deepEqual(fs.readdirSync(path.join(dir, "charts")), ["bay.mbtiles"], "no half copy left");
-    assert.deepEqual((await files.list("charts")).uploads, [{ name: "bay.mbtiles", size: 4, received: 4 }]);
-    // Carried on once it can be: nothing more to send, only to put in place.
-    const later = new Files({ configDir: dir, free: plenty });
-    assert.deepEqual(await later.put("charts", "bay.mbtiles", 4, 4, 0, body("")), { received: 4, done: true });
-    assert.equal(fs.readFileSync(path.join(dir, "charts", "bay.mbtiles"), "utf8"), "abcd");
-  }
+test("a file is listed with the id it was uploaded under, until another takes its place", async () => {
+  const dir = config();
+  const files = new Files({ configDir: dir, free: plenty });
+  const listed = async () => (await files.list("charts")).files.map((f) => f.upload);
+  await files.put("charts", "bay.mbtiles", 0, 4, 2, body("ab"), "mine-1");
+  assert.deepEqual(await listed(), []);
+  await files.put("charts", "bay.mbtiles", 2, 4, 2, body("cd"), "mine-1");
+  assert.deepEqual(await listed(), ["mine-1"]);
+  await files.put("charts", "bay.mbtiles", 0, 4, 4, body("efgh"), "theirs");
+  assert.deepEqual(await listed(), ["theirs"]);
+  await files.put("charts", "bay.mbtiles", 0, 4, 4, body("ijkl"));
+  assert.deepEqual(await listed(), [undefined]);
+  for (const id of ["", "a b", "x".repeat(65), ["a"], { a: "b" }]) await rejects(files.put("charts", "bay.mbtiles", 0, 1, 1, body("x"), id), 400);
 });
 
 test("a name with a line break is not taken, and what is there under one can be seen and deleted", { skip: process.platform === "win32" }, async () => {
