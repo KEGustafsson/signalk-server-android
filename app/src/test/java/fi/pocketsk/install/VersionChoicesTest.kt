@@ -3,11 +3,15 @@ package fi.pocketsk.install
 import fi.pocketsk.install.InstallHistory.Entry
 import fi.pocketsk.install.InstallHistory.Outcome
 import fi.pocketsk.install.VersionChoices.Note
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.util.zip.GZIPOutputStream
 
 /** The versions the Updates card and the wizard list, and what each says. */
 class VersionChoicesTest {
@@ -147,19 +151,62 @@ class VersionChoicesTest {
         for (nameless in listOf(null, "", "..", "___")) assertEquals("signalk-server.tgz", VersionChoices.fileName(nameless))
     }
 
-    @Test
-    fun aPackageBeginsAsGzipDoes() {
-        assertTrue(VersionChoices.isGzip(byteArrayOf(0x1f, 0x8b.toByte())))
-        assertFalse("a zip", VersionChoices.isGzip("PK".toByteArray()))
-        assertFalse(VersionChoices.isGzip(ByteArray(2)))
-        assertFalse(VersionChoices.isGzip(byteArrayOf(0x1f)))
+    private fun copied(picked: ByteArray, limit: Long = 1000): ByteArray? {
+        val out = ByteArrayOutputStream()
+        return if (VersionChoices.copyPackage(ByteArrayInputStream(picked), out, limit)) out.toByteArray() else null
     }
 
     @Test
-    fun onlySignalkServersOwnPackageIsTaken() {
-        assertTrue(VersionChoices.isServer("""{ "name": "signalk-server", "version": "2.38.2", "dependencies": { "a": "1" } }"""))
-        for (other in listOf(null, "", "{", "[]", "{}", """{"name":"signalk-charts"}""", """{"name":["signalk-server"]}""")) {
-            assertFalse("$other", VersionChoices.isServer(other))
+    fun aPickedFileIsCopiedOnlyWhileItCanBeAPackage() {
+        val tgz = byteArrayOf(0x1f, 0x8b.toByte()) + ByteArray(200_000) { it.toByte() }
+        assertArrayEquals(tgz, copied(tgz, limit = tgz.size.toLong()))
+        assertNull("larger than any", copied(tgz, limit = tgz.size - 1L))
+        for (other in listOf("PK and the rest of a zip".toByteArray(), ByteArray(2), byteArrayOf(0x1f), ByteArray(0))) {
+            assertNull(copied(other))
         }
+        val film = ByteArrayInputStream(ByteArray(1000))
+        assertFalse(VersionChoices.copyPackage(film, ByteArrayOutputStream()))
+        assertEquals("the rest of it is not read", 998, film.available())
+    }
+
+    /** A `.tgz` with [files], a name in the archive to its text each. */
+    private fun tgz(vararg files: Pair<String, String>): ByteArray {
+        val out = ByteArrayOutputStream()
+        GZIPOutputStream(out).use { gz ->
+            for ((name, text) in files) {
+                val body = text.toByteArray()
+                val header = ByteArray(512)
+                name.toByteArray().copyInto(header, 0)
+                "%011o".format(body.size).toByteArray().copyInto(header, 124)
+                header[156] = '0'.code.toByte()
+                // The checksum counts its own eight bytes as spaces.
+                "%06o".format(header.sumOf { it.toInt() and 0xff } + 8 * ' '.code).toByteArray().copyInto(header, 148)
+                gz.write(header)
+                gz.write(body.copyOf((body.size + 511) / 512 * 512))
+            }
+            gz.write(ByteArray(1024))
+        }
+        return out.toByteArray()
+    }
+
+    private fun isServer(bytes: ByteArray) = VersionChoices.isServer(ByteArrayInputStream(bytes))
+
+    @Test
+    fun onlyAWholeSignalkServerThatWasBuiltIsTaken() {
+        val json = "package/package.json" to """{ "name": "signalk-server", "version": "2.38.2", "dependencies": { "a": "1" } }"""
+        val start = "package/bin/signalk-server" to "require('../dist')"
+        val built = "package/dist/index.js" to "x"
+        assertTrue(isServer(tgz(json, start, built)))
+        assertTrue("as versions before `dist` have it", isServer(tgz(json, start, "package/lib/index.js" to "x")))
+        assertFalse("its name alone", isServer(tgz(json)))
+        assertFalse("packed before it was built", isServer(tgz(json, start, "package/src/index.ts" to "x")))
+        assertFalse("nothing to start", isServer(tgz(json, built)))
+        assertFalse("no package.json", isServer(tgz(start, built)))
+        for (other in listOf("", "{", "[]", "{}", """{"name":"signalk-charts"}""", """{"name":["signalk-server"]}""")) {
+            assertFalse(other, isServer(tgz("package/package.json" to other, start, built)))
+        }
+        val whole = tgz(json, start, built)
+        assertFalse("cut off", isServer(whole.copyOf(whole.size - 1)))
+        assertFalse("no archive", isServer("a letter".toByteArray()))
     }
 }

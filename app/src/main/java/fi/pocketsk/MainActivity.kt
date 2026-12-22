@@ -52,7 +52,6 @@ import fi.pocketsk.power.PowerProfile
 import fi.pocketsk.satellite.Satellite
 import fi.pocketsk.satellite.SatelliteJob
 import fi.pocketsk.node.NodeRuntime
-import fi.pocketsk.node.Tar
 import fi.pocketsk.server.Backup
 import fi.pocketsk.server.BackupJob
 import fi.pocketsk.server.DataStore
@@ -1210,23 +1209,12 @@ class MainActivity : ComponentActivity() {
             val target = File(dir, name)
             try {
                 val input = contentResolver.openInputStream(uri) ?: throw IOException("it cannot be opened")
-                input.use { i ->
-                    // Before the copy: any file can be picked, a film of some gigabytes too. An end is -1, no gzip either.
-                    val head = ByteArray(2) { i.read().toByte() }
-                    if (!VersionChoices.isGzip(head)) throw IOException(getString(R.string.setup_version_file_bad))
-                    partial.outputStream().use { o ->
-                        o.write(head)
-                        i.copyTo(o)
-                    }
-                }
+                val copied = input.use { i -> partial.outputStream().use { o -> VersionChoices.copyPackage(i, o) } }
                 // An install makes room for it where the version kept for going back is: only for a
                 // whole server.
-                val server = try {
-                    VersionChoices.isServer(partial.inputStream().use(Tar::packageJson))
-                } catch (_: IOException) {
-                    false
+                if (!copied || !partial.inputStream().use(VersionChoices::isServer)) {
+                    throw IOException(getString(R.string.setup_version_file_bad))
                 }
-                if (!server) throw IOException(getString(R.string.setup_version_file_bad))
                 if (!partial.renameTo(target)) throw IOException("cannot rename $PARTIAL to $name")
             } catch (e: IOException) {
                 FileTree.deleteQuietly(dir)

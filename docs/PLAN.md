@@ -181,7 +181,7 @@ Order of preference, all producing the same slot layout:
 
 1. **npm registry** (default): `npm install -g --prefix <slot> signalk-server@<version> --omit=dev`. Global, as on a Pi, not a local install into the slot: a local install hoists signalk-server's dependencies to `<slot>/node_modules`, and the server looks for `@signalk/server-admin-ui` under its own `node_modules`, so the admin UI answers 500 (seen on desktop, 2026-10-17). Global keeps them nested, in `<slot>/lib/node_modules/signalk-server`.
 2. **GitHub release tarball** mirror (if registry unreachable or rate-limited).
-3. **Sideload** via Storage Access Framework: user picks a `.tgz` produced by `npm pack` on any machine: a test build, or a version the registry no longer has. It holds the server without its dependencies, which npm still downloads, so it is no way to install with no internet (issue #59).
+3. **Sideload** via Storage Access Framework: user picks a `.tgz` produced by `npm pack` on any machine: a test build, or a version the registry no longer has. It holds the server without its dependencies, which npm still downloads, so it is no way to install with no internet (issue #59). Any file can be picked, since Android's own type for a `.tgz` varies, so the app looks into it first: it must be a whole signalk-server that was built, because the install takes the room of the slot kept for going back.
 
 ### 5.2 `InstallManager`
 

@@ -1,6 +1,11 @@
 package fi.pocketsk.install
 
 import fi.pocketsk.bridge.Json
+import fi.pocketsk.node.NodeRuntime
+import fi.pocketsk.node.Tar
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.net.URI
 import java.net.URISyntaxException
 
@@ -93,15 +98,46 @@ internal object VersionChoices {
         return if (PACKAGE_NAME.containsMatchIn(name)) name else "$name.tgz"
     }
 
-    /** Whether a file that begins with [head] may be a `.tgz`: gzip's two first bytes. */
-    fun isGzip(head: ByteArray): Boolean = head.size >= 2 && head[0] == 0x1f.toByte() && head[1] == 0x8b.toByte()
+    /**
+     * Copies a picked file, as long as it can be a server's `.tgz`: false, with the rest of it left
+     * unread, once it is seen not to begin like one or to be larger than any. Any file can be
+     * picked, a film of some gigabytes too.
+     */
+    fun copyPackage(from: InputStream, to: OutputStream, limit: Long = MAX_PACKAGE): Boolean {
+        // An end is -1, no gzip either.
+        val head = ByteArray(2) { from.read().toByte() }
+        if (head[0] != 0x1f.toByte() || head[1] != 0x8b.toByte()) return false
+        to.write(head)
+        var size = head.size.toLong()
+        val buffer = ByteArray(1 shl 16)
+        while (true) {
+            val n = from.read(buffer)
+            if (n < 0) return true
+            size += n
+            if (size > limit) return false
+            to.write(buffer, 0, n)
+        }
+    }
 
-    /** Whether [packageJson], the one in a picked `.tgz`, is signalk-server's own: any other package cannot run here. */
-    fun isServer(packageJson: String?): Boolean = try {
-        (packageJson?.let(Json::parse) as? Map<*, *>)?.get("name") == InstallManager.PACKAGE
+    /**
+     * Whether the `.tgz` read from [input] is a whole signalk-server that can start: no other
+     * package can run here, nor one packed from its sources before they were built.
+     */
+    fun isServer(input: InputStream): Boolean = try {
+        val found = Tar.look(input, BUILT + NodeRuntime.SERVER_MAIN)
+        val name = (found.json?.let(Json::parse) as? Map<*, *>)?.get("name")
+        name == InstallManager.PACKAGE && NodeRuntime.SERVER_MAIN in found.files && BUILT.any { it in found.files }
+    } catch (_: IOException) {
+        false
     } catch (_: Json.ParseException) {
         false
     }
+
+    /** What the start script loads, made when the server is built: `lib` in the versions before `dist`. */
+    private val BUILT = setOf("dist/index.js", "lib/index.js")
+
+    /** Signalk-server is 8 MB; one packed with all its dependencies in it is some tens. */
+    private const val MAX_PACKAGE = 256L shl 20
 
     /** What a picked file's name may not carry into a path or an npm argument. */
     private val UNSAFE_NAME = Regex("[^A-Za-z0-9._-]")

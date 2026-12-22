@@ -3,6 +3,7 @@ package fi.pocketsk.node
 import java.io.DataInputStream
 import java.io.EOFException
 import java.io.File
+import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -20,7 +21,7 @@ import java.util.zip.GZIPInputStream
  * the destination, because an entry named `../../shared_prefs/x.xml` would otherwise write over
  * the app's own state.
  *
- * It also looks into a package the owner picked, before anything makes room for it ([packageJson]).
+ * It also looks into a package the owner picked, before anything makes room for it ([look]).
  */
 object Tar {
 
@@ -62,19 +63,26 @@ object Tar {
         return files
     }
 
+    /** What [look] saw: the text of the package's own package.json, null when it has none, and which files it holds of those asked about. */
+    class Package(val json: String?, val files: Set<String>)
+
     /**
-     * The package.json of the package in the gzip-compressed tar read from [input], as text: the
-     * one straight under the archive's own directory, whatever that is called (`package/` in npm's).
-     * Null when there is none. Reads [input] to its end and writes nothing, so an archive that is
-     * cut off or damaged throws an [IOException] here, before anyone counts on it.
+     * Looks into the package in the gzip-compressed tar read from [input], for its package.json and
+     * for [files], paths in the package. As npm does, the first part of every name is dropped,
+     * whatever it is (`package/` in npm's own). Reads [input] to its end and writes nothing, so an
+     * archive that is cut off or damaged throws an [IOException] here, before anyone counts on it,
+     * and so does one that unpacks to more than [limit] bytes, which no package does.
      */
-    fun packageJson(input: InputStream): String? {
-        val unzipped = GZIPInputStream(input, BUFFER)
-        var text: String? = null
+    fun look(input: InputStream, files: Set<String> = emptySet(), limit: Long = MAX_UNPACKED): Package {
+        val unzipped = Limited(GZIPInputStream(input, BUFFER), limit)
+        var json: String? = null
+        val found = mutableSetOf<String>()
         entries(DataInputStream(unzipped)) { data, type, name, size, _ ->
-            val path = name.split('/').filter { it.isNotEmpty() && it != "." }
-            if ((type == FILE || type == FILE_OLD) && path.size == 2 && path[1] == "package.json" && size <= MAX_PACKAGE_JSON) {
-                text = String(ByteArray(size.toInt()).also { data.readFully(it) }, Charsets.UTF_8)
+            val path = name.split('/').drop(1).filter { it.isNotEmpty() && it != "." }.joinToString("/")
+            val file = type == FILE || type == FILE_OLD
+            if (file && path in files) found += path
+            if (file && path == "package.json" && size <= MAX_PACKAGE_JSON) {
+                json = String(ByteArray(size.toInt()).also { data.readFully(it) }, Charsets.UTF_8)
                 skipPadding(data, size)
             } else {
                 skip(data, size)
@@ -82,8 +90,24 @@ object Tar {
         }
         // The checksum of it all comes last.
         val rest = ByteArray(BUFFER)
-        while (unzipped.read(rest) >= 0) Unit
-        return text
+        do {
+            val n = unzipped.read(rest)
+        } while (n >= 0)
+        return Package(json, found)
+    }
+
+    /** [input], which fails once more than [limit] bytes came out of it: a small gzip file can unpack without end. */
+    private class Limited(input: InputStream, private val limit: Long) : FilterInputStream(input) {
+        private var count = 0L
+
+        override fun read(): Int = super.read().also { if (it >= 0) counted(1) }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { if (it > 0) counted(it) }
+
+        private fun counted(n: Int) {
+            count += n
+            if (count > limit) throw TarException("archive unpacks to more than $limit bytes")
+        }
     }
 
     /**
@@ -224,6 +248,8 @@ object Tar {
     private const val MAX_METADATA = 1L shl 16
     /** Far larger than any package.json; signalk-server's is 8 KB. */
     private const val MAX_PACKAGE_JSON = 1L shl 20
+    /** Signalk-server unpacks to 24 MB; one with all its dependencies in it to some hundreds. */
+    private const val MAX_UNPACKED = 1L shl 30
     private const val EXEC_BITS = 0b001_001_001L
     private const val NAME_LENGTH = 100
     private const val MODE_OFFSET = 100
