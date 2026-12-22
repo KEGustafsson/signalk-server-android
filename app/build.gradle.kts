@@ -24,7 +24,8 @@ fun git(vararg args: String): String = try {
 // versionCode is the commit count on the current branch (monotonic on main), versionName is
 // 1.<count> and the short commit hash is shown in the Dock. The Signal K server itself is not
 // versioned here: it is installed from npm at run time (docs/PLAN.md §5).
-val commitCount = git("rev-list", "--count", "HEAD").toIntOrNull() ?: 1
+val counted = git("rev-list", "--count", "HEAD").toIntOrNull()
+val commitCount = counted ?: 1
 val commitSha = git("rev-parse", "--short", "HEAD").ifEmpty { "local" }
 val dirty = git("status", "--porcelain").isNotEmpty()
 val appVersion = "1.$commitCount"
@@ -66,6 +67,8 @@ logger.lifecycle(
 if (hasReleaseKey && git("rev-parse", "--is-shallow-repository") == "true") {
     throw GradleException("Release-signed builds need the full git history: run `git fetch --unshallow` first")
 }
+// Without git there is no count at all, and the fallback of 1 is below every Release there has been.
+if (hasReleaseKey && counted == null) throw GradleException("Release-signed builds take their version from git, which gave no commit count")
 
 android {
     namespace = "fi.pocketsk"

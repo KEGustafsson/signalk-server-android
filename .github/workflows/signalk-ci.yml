@@ -8,6 +8,8 @@ name: SignalK Plugin CI
 # Crew Radio calls it at `@master` because its plugin is on the App Store, whose Indicators tab
 # looks for that reference. This plugin is not published (the app installs it), so the workflow
 # is pinned to a commit like every other action here, and Dependabot moves the pin.
+# The pin holds the workflow alone: the actions it uses inside are named by tag there, which only
+# Signal K can change. So it gets a read-only token and no secrets, and nothing it makes is used.
 #
 # armv7 (Cerbo GX, Node 20) is off: the plugin declares Node >=24 in package.json (engines).
 
@@ -24,7 +26,7 @@ permissions:
 
 jobs:
   plugin:
-    uses: SignalK/signalk-server/.github/workflows/plugin-ci.yml@55466a958cf2958542208fed559d70911888f1bb # master
+    uses: SignalK/signalk-server/.github/workflows/plugin-ci.yml@7d96d5230d40b8fec9b7fd093d134fb22b39fad7 # master
     with:
       working-directory: sk-plugin/android-bridge
       node-versions: '["24"]'
