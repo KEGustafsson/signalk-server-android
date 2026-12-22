@@ -42,6 +42,7 @@ internal class Bridge(context: Context, private val log: ServerLog) {
     private val alarms = PhoneAlarm(context, ::sendToPeer, log::note)
     private val ble = BleScanner(context, ::sendToPeer, log::note)
     private val glance = GlanceWatch(context, ::sendToPeer)
+    private val satellite = CurrentLine({ BridgeProtocol.satellite(SatellitePrefs(app).link()) }, ::sendToPeer)
     private val server = BridgeServer(socketFile(context), ::connected, ::line, ::disconnected, log::note)
 
     @Volatile private var peer: BridgeServer.Peer? = null
@@ -109,7 +110,7 @@ internal class Bridge(context: Context, private val log: ServerLog) {
      * Satellite mode changed in the Dock ([SatelliteJob]): the plugin follows the main server the
      * preferences now name, or none. Sent again whenever the plugin connects.
      */
-    fun satelliteChanged() = sendToPeer(BridgeProtocol.satellite(SatellitePrefs(app).link()))
+    fun satelliteChanged() = satellite.tell()
 
     /** "Level now" from the Dock: the phone's present tilt becomes the boat's level ([PhoneSensors.level]). */
     fun level() = sensors.level()
@@ -143,7 +144,7 @@ internal class Bridge(context: Context, private val log: ServerLog) {
         devices.resend()
         sensors.connected()
         glance.connected()
-        p.send(BridgeProtocol.satellite(SatellitePrefs(app).link()))
+        satellite.tell()
         log.note("bridge: the server's plugin connected")
     }
 

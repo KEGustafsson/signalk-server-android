@@ -90,7 +90,7 @@ internal object BackupJob {
                     savingBegun = true
                     it.write(bytes)
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 // A provider may take the whole file and fail only as it is closed, and not with an
                 // IOException alone: a backup that is there is saved.
                 val holds = if (savingBegun) holds(app, uri, bytes) else false
