@@ -111,3 +111,29 @@ test("the parser is found from the server's own module paths", () => {
     throw new Error("missing");
   }), null);
 });
+
+test("a sentence another plugin or the server throws on costs no other sentence, nor its own reading", () => {
+  const handled = [];
+  const errors = [];
+  class Parser {
+    parse(s) {
+      return { updates: [{ values: [{ path: "x", value: s }] }] };
+    }
+  }
+  const input = new SerialInput({
+    Parser,
+    emit: (s) => {
+      if (s === "$A") throw new Error("a listener");
+    },
+    handle: (delta) => {
+      if (delta.updates[0].values[0].value === "$B") throw new Error("the server");
+      handled.push(delta.updates[0].values[0].value);
+    },
+    onError: (e) => errors.push(e.message),
+  });
+  input.data("usb-1-2", Buffer.from("$A\r\n$B\r\n$C\r\n$D"));
+  assert.deepEqual(handled, ["$A", "$C"], "the server gets a sentence whatever a listener makes of it");
+  assert.deepEqual(errors, ["a listener", "the server"]);
+  input.data("usb-1-2", Buffer.from("\r\n"));
+  assert.deepEqual(handled, ["$A", "$C", "$D"]);
+});

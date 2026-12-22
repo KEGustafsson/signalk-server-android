@@ -7,7 +7,8 @@
  * walks the installed tree for packages with a `binding.gyp` that were left without their
  * addon, finds each one's build in the index the Prebuilds workflow publishes (prebuilds/,
  * docs/PLAN.md §9.1), and unpacks it into the package's `build/Release`, where both `bindings`
- * and `node-gyp-build` look first.
+ * and `node-gyp-build` look first. A node-pre-gyp package (sqlite3 up to 5.1.6) looks in neither
+ * but where its own package.json says, so its addon is put there as well ([preGypFile]).
  *
  * Why after npm, not as npm's node-gyp: Signal K's App Store installs plugins with
  * `npm install --ignore-scripts`, so npm never calls node-gyp for them, and better-sqlite3 13 has
@@ -110,10 +111,10 @@ const loadsUnder = (abi, runtimeAbi) => abi === NAPI || abi === runtimeAbi;
 const runtimeAbi = () => `node-${process.versions.modules}`;
 
 /**
- * [index] if it is one this file can read, else an Error saying why: the checks prebuilds/lib.js
- * makes of a published index, and two of this file's own, that an asset's name is a plain file
- * name and that its files are addons in build/Release, since those name what is written here.
- * A build is never fetched on the word of a malformed entry.
+ * [index] if it is one this file can read, else an Error saying why. An asset's name must be a
+ * plain file name and its files addons in build/Release, since those name what is written here: a
+ * build is never fetched on the word of a malformed entry. One such entry refuses the whole index,
+ * so prebuilds/lib.js makes the same checks before an index is published; change both together.
  */
 function checkIndex(index) {
   if (index === null || typeof index !== "object") return new Error("the index is not an object");
@@ -198,20 +199,66 @@ function findAddons(root) {
 const markerOf = (dir) => readJson(path.join(dir, "build", "Release", MARKER));
 
 /**
- * Whether the package in [dir] has an addon this file did not put there: one in build/Release
- * without a marker (built, or shipped, by the package), or one in its `prebuilds/<platform>-<arch>`
- * for node-gyp-build. Such a package is left as it is.
+ * Where a node-pre-gyp package loads its addon from, by the `binary` of its package.json: the file
+ * in `build/Release` that is the addon and the path under the package it is loaded from, or null
+ * for any other package. sqlite3 5.1.6 asks for
+ * `lib/binding/napi-v{napi_build_version}-{platform}-{libc}-{arch}/node_sqlite3.node`, which this
+ * fills in as @mapbox/node-pre-gyp 1 does on the phone: the highest N-API version the package
+ * names that this Node has, and `unknown` for the C library, which it knows on Linux alone. Throws
+ * for a path it cannot fill in or that leaves the package, since the addon would not be found.
  */
-function hasOwnBuild(dir, platform, arch) {
-  if (markerOf(dir)) return false;
-  const nodeIn = (d) => list(d).some((e) => e.isFile() && e.name.endsWith(".node"));
-  return nodeIn(path.join(dir, "build", "Release")) || nodeIn(path.join(dir, "prebuilds", `${platform}-${arch}`));
+function preGypFile(dir, o) {
+  const pkg = readJson(path.join(dir, "package.json"));
+  const { module_name: name, module_path: template, napi_versions: napis } = pkg?.binary ?? {};
+  if (typeof name !== "string" || typeof template !== "string") return null;
+  const napi = Math.max(0, ...(Array.isArray(napis) ? napis.filter((v) => Number.isInteger(v) && v <= o.napi) : []));
+  const nodeAbi = `node-v${o.abi.replace(/^node-/, "")}`;
+  const values = {
+    module_name: name,
+    name: pkg.name,
+    version: pkg.version,
+    configuration: "Release",
+    toolset: "",
+    platform: o.platform,
+    arch: o.arch,
+    libc: "unknown",
+    node_abi: nodeAbi,
+    napi_build_version: napi || "",
+    node_napi_label: napi ? `napi-v${napi}` : nodeAbi,
+  };
+  const file = path.join(template.replace(/\{(\w+)\}/g, (all, key) => values[key] ?? all), `${name}.node`);
+  if (/[{}]/.test(file) || path.isAbsolute(file) || file.split(path.sep).includes("..") || /[\\/]/.test(name)) {
+    throw new Error(`it loads its addon from ${JSON.stringify(template)}, which is not understood`);
+  }
+  return { from: `build/Release/${name}.node`, to: file };
 }
 
-/** Whether [entry]'s build is the one in place in [dir], all its files there. */
-function placed(dir, entry) {
+/**
+ * Whether the package in [dir] has an addon this file did not put there: one in build/Release
+ * without a marker (built, or shipped, by the package), one in its `prebuilds/<platform>-<arch>`
+ * for node-gyp-build, or one where node-pre-gyp loads it from. Such a package is left as it is.
+ */
+function hasOwnBuild(dir, o) {
+  if (markerOf(dir)) return false;
+  const nodeIn = (d) => list(d).some((e) => e.isFile() && e.name.endsWith(".node"));
+  if (nodeIn(path.join(dir, "build", "Release")) || nodeIn(path.join(dir, "prebuilds", `${o.platform}-${o.arch}`))) return true;
+  try {
+    const preGyp = preGypFile(dir, o);
+    return preGyp !== null && fs.existsSync(path.join(dir, preGyp.to));
+  } catch {
+    // A path not understood holds nothing known; [place] says so.
+    return false;
+  }
+}
+
+/**
+ * Whether [entry]'s build is the one in place in [dir], all its files there, and where [preGyp]
+ * says too: a build an earlier version of this file put in build/Release alone is not in place.
+ */
+function placed(dir, entry, preGyp) {
   const m = markerOf(dir);
-  return m?.file === entry.file && m?.sha256 === entry.sha256 && m?.pending !== true && entry.files.every((f) => fs.existsSync(path.join(dir, f)));
+  const files = preGyp ? [...entry.files, preGyp.to] : entry.files;
+  return m?.file === entry.file && m?.sha256 === entry.sha256 && m?.pending !== true && files.every((f) => fs.existsSync(path.join(dir, f)));
 }
 
 /**
@@ -297,12 +344,13 @@ async function asset(entry, o) {
 }
 
 /**
- * Unpacks [entry]'s files from [tarball] into the package in [dir]. The marker is written twice:
+ * Unpacks [entry]'s files from [tarball] into the package in [dir], the addon a second time where
+ * [preGyp] ([preGypFile]) says the package loads it from. The marker is written twice:
  * pending before the first file, so a run cut short leaves files that are known to be this
  * file's and are put in place again next time (not taken for the package's own build), and
  * whole after the last.
  */
-function unpack(dir, entry, tarball) {
+function unpack(dir, entry, tarball, preGyp) {
   const files = untar(zlib.gunzipSync(tarball));
   const missing = entry.files.find((f) => !files.has(f));
   if (missing) throw new Error(`${entry.file} holds no ${missing}`);
@@ -310,6 +358,7 @@ function unpack(dir, entry, tarball) {
   const stamp = { file: entry.file, sha256: entry.sha256 };
   writeWhole(marker, JSON.stringify({ ...stamp, pending: true }) + "\n");
   for (const f of entry.files) writeWhole(path.join(dir, f), files.get(f));
+  if (preGyp) writeWhole(path.join(dir, preGyp.to), files.get(preGyp.from));
   writeWhole(marker, JSON.stringify(stamp) + "\n");
 }
 
@@ -343,7 +392,7 @@ function remember(cacheDir, root, absent) {
  * Puts in place, under [root], every build the index has for a package installed without its
  * addon, and records the packages it has none for ([remember]). Returns what it did: `placed`
  * and `missing` (no build for this phone) as `name@version`, `failed` with the reason.
- * [options] are for tests: `baseUrl`, `cacheDir`, `fetch`, `platform`, `arch`, `abi`.
+ * [options] are for tests: `baseUrl`, `cacheDir`, `fetch`, `platform`, `arch`, `abi`, `napi`.
  */
 async function place(root, options = {}) {
   const o = {
@@ -353,6 +402,7 @@ async function place(root, options = {}) {
     platform: options.platform ?? process.platform,
     arch: options.arch ?? process.arch,
     abi: options.abi ?? runtimeAbi(),
+    napi: options.napi ?? Number(process.versions.napi),
   };
   const result = { placed: [], missing: [], failed: [] };
   if (!o.cacheDir) {
@@ -367,7 +417,7 @@ async function place(root, options = {}) {
       result.failed.push(`the list of packages without a build could not be written: ${e.message}`);
     }
   };
-  const wanting = findAddons(root).filter((a) => !hasOwnBuild(a.dir, o.platform, o.arch));
+  const wanting = findAddons(root).filter((a) => !hasOwnBuild(a.dir, o));
   if (wanting.length === 0) {
     record();
     return result;
@@ -383,9 +433,19 @@ async function place(root, options = {}) {
       absent.push({ name: a.name, version: a.version, dir: a.dir });
       continue;
     }
-    if (placed(a.dir, entry)) continue;
+    // A second place that cannot be filled is said, and does not cost the package the first: its
+    // own code may still look in build/Release.
+    let preGyp = null;
     try {
-      unpack(a.dir, entry, await asset(entry, o));
+      preGyp = preGypFile(a.dir, o);
+      if (preGyp && !entry.files.includes(preGyp.from)) throw new Error(`${entry.file} holds no ${preGyp.from}, which it loads`);
+    } catch (e) {
+      preGyp = null;
+      result.failed.push(`${what}: ${e.message}`);
+    }
+    try {
+      if (placed(a.dir, entry, preGyp)) continue;
+      unpack(a.dir, entry, await asset(entry, o), preGyp);
       result.placed.push(what);
     } catch (e) {
       result.failed.push(`${what}: ${e.message}`);
@@ -409,4 +469,4 @@ function report(result) {
   };
 }
 
-module.exports = { RELEASE_URL, MARKER, MISSING_DIR, missingFile, INSTALL_COMMANDS, installRoot, loadsUnder, runtimeAbi, checkIndex, pick, findAddons, hasOwnBuild, untar, place, report };
+module.exports = { RELEASE_URL, MARKER, MISSING_DIR, missingFile, INSTALL_COMMANDS, installRoot, loadsUnder, runtimeAbi, checkIndex, pick, findAddons, preGypFile, hasOwnBuild, untar, place, report };

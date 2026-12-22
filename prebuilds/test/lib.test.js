@@ -52,7 +52,7 @@ test("only a 64-bit little-endian AArch64 shared object passes", () => {
   assert.equal(lib.isAarch64SharedObject(Buffer.alloc(4)), false);
 });
 
-const entry = (name, version, sha256 = "0".repeat(64), abi = lib.NAPI) => ({ name, version, platform: "android", arch: "arm64", abi, file: lib.assetName(name, version, "android", "arm64", abi), sha256, size: 1, files: [] });
+const entry = (name, version, sha256 = "0".repeat(64), abi = lib.NAPI) => ({ name, version, platform: "android", arch: "arm64", abi, file: lib.assetName(name, version, "android", "arm64", abi), sha256, size: 1, files: ["build/Release/addon.node"] });
 
 test("a run's builds join the published index, sorted, a rebuild replacing its entry", () => {
   const published = { format: lib.INDEX_FORMAT, nodejsMobile: "24.19.0-0", entries: [entry("sqlite3", "5.1.7"), entry("better-sqlite3", "12.0.10", "1".repeat(64))] };
@@ -79,6 +79,27 @@ test("checkIndex: a well-formed index passes, anything else names what is wrong"
   assert.ok(lib.checkIndex({ format: lib.INDEX_FORMAT, entries: [{ ...entry("sqlite3", "5.1.7", "a".repeat(64)), file: "" }] }) instanceof Error);
   assert.ok(lib.checkIndex({ format: lib.INDEX_FORMAT, entries: [{ ...entry("sqlite3", "5.1.7"), abi: undefined }] }) instanceof Error, "no ABI");
   assert.ok(lib.checkIndex({ format: lib.INDEX_FORMAT, entries: [entry("sqlite3", "5.1.7", undefined, "v8")] }) instanceof Error, "an unknown ABI");
+});
+
+test("an entry the phone would refuse the whole index for is no entry: its asset's and its addons' names", () => {
+  // The same names runtime-tools' own test gives the phone's check, which it also compares with this one.
+  const good = entry("sqlite3", "5.1.7");
+  assert.equal(lib.isEntry(good), true);
+  assert.equal(lib.isEntry({ ...good, files: ["build/Release/a.node", "build/Release/b_1.0+x-y.node"] }), true);
+  for (const file of ["../index.json", "a/b.tar.gz", "a b.tar.gz", ".a.tar.gz", "@a.tar.gz", "a.zip"]) assert.equal(lib.isEntry({ ...good, file }), false, file);
+  for (const files of [undefined, [], "build/Release/a.node", [3], ["../../package.json"], ["build/Release/sub/x.node"], ["build/Release/a b.node"], ["build/Release/a.so"]]) {
+    assert.equal(lib.isEntry({ ...good, files }), false, JSON.stringify(files));
+  }
+  const index = { format: lib.INDEX_FORMAT, entries: [good, { ...good, version: "5.1.6", files: [] }] };
+  assert.match(lib.checkIndex(index).message, /entry 1/);
+  assert.throws(() => lib.mergeIndex(null, [{ ...good, files: ["build/Release/a b.node"] }], "v"), /sqlite3@5\.1\.7 would be an entry the phone refuses/);
+  assert.equal(lib.isEntry(null), false);
+});
+
+test("every package's asset has a name the phone takes", () => {
+  for (const p of require("../packages.json").packages) {
+    for (const abi of [lib.NAPI, "node-137"]) assert.equal(lib.isEntry(entry(p.name, "1.2.3", undefined, abi)), true, p.name);
+  }
 });
 
 test("has: a build already published that loads under this runtime", () => {

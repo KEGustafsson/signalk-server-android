@@ -52,14 +52,17 @@ function loadNmeaParser(main = require.main, own = require) {
  * The serial input of every device: `data(id, bytes)` for what a device sent, `forget(id)` once it
  * is gone. `Parser` is the NMEA 0183 parser class (null: sentences are counted and emitted only),
  * `parserOptions` what it is made with, `handle(delta)` takes a parsed delta, `emit(sentence)`
- * gives a sentence to the server's `nmea0183` event.
+ * gives a sentence to the server's `nmea0183` event. `onError(error)` hears of a sentence one of
+ * the two threw on: another plugin's listener on that event, or the server refusing the delta. It
+ * costs that sentence what threw and no more, not the others the device sent with it.
  */
 class SerialInput {
-  constructor({ Parser, parserOptions = {}, handle, emit }) {
+  constructor({ Parser, parserOptions = {}, handle, emit, onError = () => {} }) {
     this.Parser = Parser;
     this.parserOptions = parserOptions;
     this.handle = handle;
     this.emit = emit;
+    this.onError = onError;
     this.devices = new Map();
   }
 
@@ -112,7 +115,7 @@ class SerialInput {
       return;
     }
     d.sentences++;
-    this.emit(s);
+    this.guarded(() => this.emit(s));
     if (!d.parser) return;
     let delta;
     try {
@@ -125,7 +128,15 @@ class SerialInput {
     if (!delta || !Array.isArray(delta.updates)) return;
     const label = `android.${id}`;
     for (const u of delta.updates) u.source = { ...(u.source ?? {}), label };
-    this.handle(delta);
+    this.guarded(() => this.handle(delta));
+  }
+
+  guarded(fn) {
+    try {
+      fn();
+    } catch (e) {
+      this.onError(e);
+    }
   }
 }
 

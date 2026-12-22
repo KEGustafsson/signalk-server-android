@@ -21,9 +21,10 @@ const { Transform } = require("node:stream");
  * folder: the charts plugin never sees half a chart, and its watcher is not woken by every piece.
  *
  * Only the server's data folders: a name of letters, digits, `.`, `_` and `-`, not hidden, not
- * `node_modules` and not `plugin-config-data` (the plugins and their settings); a file name with
- * no path in it. The routes are the plugin's own, which signalk-server lets admins alone use when
- * security is on.
+ * `node_modules` and not `plugin-config-data` (the plugins and their settings), in capitals or
+ * not, since a card's file system and a Mac's take both for the same folder; a file name with no
+ * path in it and no control characters. The routes are the plugin's own, which signalk-server lets
+ * admins alone use when security is on.
  */
 
 const UPLOADS = ".pocketsk-uploads";
@@ -32,7 +33,16 @@ const MAX_PIECE = 64 * 1024 * 1024;
 /** Room kept free beyond what an upload still needs, for the server's own writes. */
 const MARGIN = 64 * 1024 * 1024;
 const FOLDER = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+/** In lower case, as they are compared. */
 const NOT_DATA = new Set(["node_modules", "plugin-config-data"]);
+/**
+ * An upload under way: the file's name and its whole size. A name may have a line break in it, from
+ * before those were refused.
+ */
+const PART = /^(.*)\.(\d+)\.part$/s;
+
+/** An upload's id, as the page makes one. */
+const UPLOAD_ID = /^[A-Za-z0-9-]{1,64}$/;
 
 /** An error with the HTTP status the route answers with. */
 class FilesError extends Error {
@@ -45,11 +55,18 @@ class FilesError extends Error {
 
 /** Whether `name` is one of the server's data folders. */
 function validFolder(name) {
-  return typeof name === "string" && FOLDER.test(name) && !NOT_DATA.has(name) && !name.endsWith(".partial") && !name.endsWith(".moved");
+  if (typeof name !== "string" || !FOLDER.test(name)) return false;
+  const lower = name.toLowerCase();
+  return !NOT_DATA.has(lower) && !lower.endsWith(".partial") && !lower.endsWith(".moved");
 }
 
-/** Whether `name` is a plain file name: no path, not hidden, not too long. */
+/** Whether `name` may be uploaded: a plain file name that shows as what it is. */
 function validName(name) {
+  return plainName(name) && !/[\u0000-\u001f\u007f-\u009f]/.test(name);
+}
+
+/** Whether `name` is a plain file name: no path, not hidden, not too long. What is there under one can be deleted. */
+function plainName(name) {
   return typeof name === "string" && name.length > 0 && Buffer.byteLength(name) <= 200 && !name.startsWith(".") && !/[/\\\0]/.test(name) && name.trim() === name;
 }
 
@@ -63,13 +80,21 @@ class Files {
   /**
    * @param {object} o
    * @param {string} o.configDir the server's `.signalk`
-   * @param {(dir: string) => Promise<number>} [o.free] bytes free on a directory's volume
+   * @param {(dir: string) => Promise<number>} [o.free] bytes free on a directory's volume, for tests
    */
   constructor({ configDir, free = freeBytes }) {
     this.configDir = configDir;
     this.free = free;
     /** The uploads a request is writing now, by their staging path: one writer each. */
     this.busy = new Set();
+    /**
+     * The uploads this run of the server finished, by the file's path: the `id` it came under
+     * ([put]), and the [stamp] it had in place, by which the file there is still that one, and not
+     * another put there since by hand.
+     */
+    this.finished = new Map();
+    /** The last [place], done or failed: the next begins after it. */
+    this.placing = Promise.resolve();
   }
 
   /** The data folders there are, and `charts` always, sorted. */
@@ -82,7 +107,8 @@ class Files {
   }
 
   /**
-   * A folder's files, the uploads under way into it, and the room left where it is. `charts`,
+   * A folder's files, each with the `upload` id it came under when this run of the server knows
+   * it, the uploads under way into it, and the room left where it is. `charts`,
    * which [folders] offers on a server that has none yet, is made here, or the page could not
    * list it and so never upload into it.
    */
@@ -92,12 +118,13 @@ class Files {
     for (const e of await fsp.readdir(dir, { withFileTypes: true }).catch(() => [])) {
       if (!e.isFile() || e.name.startsWith(".")) continue;
       const st = await fsp.stat(path.join(dir, e.name));
-      files.push({ name: e.name, size: st.size, modified: st.mtime.toISOString() });
+      const id = this.uploadOf(path.join(dir, e.name), st);
+      files.push({ name: e.name, size: st.size, modified: st.mtime.toISOString(), ...(id && { upload: id }) });
     }
     const uploads = [];
     const staging = this.staging(dir, folder);
     for (const e of await fsp.readdir(staging, { withFileTypes: true }).catch(() => [])) {
-      const m = /^(.*)\.(\d+)\.part$/.exec(e.name);
+      const m = PART.exec(e.name);
       if (!e.isFile() || !m) continue;
       const st = await fsp.stat(path.join(staging, e.name));
       uploads.push({ name: m[1], size: Number(m[2]), received: st.size });
@@ -111,10 +138,13 @@ class Files {
    * One piece of the file `name` of `total` bytes, starting at `offset`, read from `body`. A piece
    * must start where the last one ended: otherwise the answer is 409 with what has arrived, so a
    * browser knows where to carry on (offset 0 starts the file again). Returns the bytes received
-   * and whether the file is whole, and in place.
+   * and whether the file is whole, and in place. `id`, the browser's own for this upload, is then
+   * [list]ed with the file: a browser that lost the answer to its last piece knows its file by it
+   * from another browser's of the same name and size.
    */
-  async put(folder, name, offset, total, length, body) {
+  async put(folder, name, offset, total, length, body, id = null) {
     if (!validName(name)) throw new FilesError(400, "not a file name");
+    if (id !== null && (typeof id !== "string" || !UPLOAD_ID.test(id))) throw new FilesError(400, "not an upload's id");
     if (offset === null || total === null || offset > total) throw new FilesError(400, "offset and total are byte counts, offset no more than total");
     if (length === null || length > MAX_PIECE || offset + length > total) {
       throw new FilesError(400, `a piece is at most ${MAX_PIECE} bytes and ends within the file`);
@@ -144,20 +174,48 @@ class Files {
       const received = offset + seen;
       if (received < total) return { received, done: false };
       // Whole: into the folder, over a file of the same name (a newer chart of the same area).
-      await fsp.rename(part, path.join(dir, name));
+      await this.place(part, path.join(dir, name), id);
       return { received, done: true };
     } finally {
       this.busy.delete(part);
     }
   }
 
+  /**
+   * Renames the whole upload `part` to `file` and notes its `id`, one upload at a time: two of one
+   * name and other sizes can end together, and the id is then the last one's, as the file is.
+   */
+  place(part, file, id) {
+    const done = this.placing.then(async () => {
+      const sent = await fsp.stat(part);
+      await fsp.rename(part, file);
+      const there = await fsp.stat(file).catch(() => null);
+      // The app can put a file from the USB inbox in its place this very moment: that one is not
+      // this upload, and has no id.
+      const ours = there !== null && there.ino === sent.ino && there.size === sent.size && there.mtimeMs === sent.mtimeMs;
+      if (id !== null && ours) this.finished.set(file, { id, stamp: stamp(there) });
+      else this.finished.delete(file);
+    });
+    this.placing = done.catch(() => {});
+    return done;
+  }
+
+  /**
+   * The id that `file`, as `st` finds it, was uploaded under; null when that is another file. The
+   * id is kept all the same: `st` may be of the file before, looked at as the upload took its place.
+   */
+  uploadOf(file, st) {
+    const f = this.finished.get(file);
+    return f && f.stamp === stamp(st) ? f.id : null;
+  }
+
   /** Deletes the file `name` in the folder, or the upload of it under way when `upload` is set. */
   async remove(folder, name, upload) {
-    if (!validName(name)) throw new FilesError(400, "not a file name");
+    if (!plainName(name)) throw new FilesError(400, "not a file name");
     const dir = await this.folder(folder, false);
     if (upload) {
       const staging = this.staging(dir, folder);
-      const parts = (await fsp.readdir(staging).catch(() => [])).filter((f) => /^(.*)\.\d+\.part$/.exec(f)?.[1] === name);
+      const parts = (await fsp.readdir(staging).catch(() => [])).filter((f) => PART.exec(f)?.[1] === name);
       if (parts.length === 0) throw new FilesError(404, "no such upload");
       for (const f of parts) await fsp.rm(path.join(staging, f), { force: true });
       return;
@@ -165,6 +223,8 @@ class Files {
     const file = path.join(dir, name);
     const st = await fsp.lstat(file).catch(() => null);
     if (!st || !st.isFile()) throw new FilesError(404, "no such file");
+    // Before the file: after it, the id could be that of an upload just put in its place.
+    this.finished.delete(file);
     await fsp.rm(file);
   }
 
@@ -187,6 +247,14 @@ class Files {
   staging(realDir, folder) {
     return path.join(path.dirname(realDir), UPLOADS, folder);
   }
+}
+
+/**
+ * What tells a file from another of its name: its size, when it was written and when anything of it
+ * was last changed, which a copy cannot carry over from the file it is made of.
+ */
+function stamp(st) {
+  return `${st.size} ${st.mtimeMs} ${st.ctimeMs}`;
 }
 
 async function size(file) {

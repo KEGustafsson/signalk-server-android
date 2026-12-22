@@ -74,6 +74,8 @@ module.exports = function androidBridge(app, deps = {}) {
   let ble = null;
   let satellite = null;
   let linkDetail = "";
+  /** Where the failures said in the server's log came from ([failed]). */
+  const failures = new Set();
 
   const plugin = {
     id: "pocketsk-android-bridge",
@@ -253,6 +255,7 @@ module.exports = function androidBridge(app, deps = {}) {
           app.handleMessage(plugin.id, delta);
         },
         emit: emitSentence,
+        onError: failed,
       });
       alarms = new Alarms({
         send: (msg) => {
@@ -283,7 +286,7 @@ module.exports = function androidBridge(app, deps = {}) {
         },
         debug: (s) => app.debug(s),
       });
-      link = new Link(socketPath, { onLine, onState });
+      link = new Link(socketPath, { onLine, onState, onError: failed });
       link.start();
       // Read from the server's own last statistics, not a listener of ours: a listener a plugin
       // adds with app.on stays on the server's emitter after the plugin stops.
@@ -316,7 +319,7 @@ module.exports = function androidBridge(app, deps = {}) {
      * The file routes (lib/files.js), under /plugins/pocketsk-android-bridge/files, which
      * signalk-server lets admins alone use while security is on:
      * GET /files the data folders; GET /files/:folder its files and uploads under way;
-     * PUT /files/:folder/:name?offset=&total= one piece of a file, the raw bytes as the body;
+     * PUT /files/:folder/:name?offset=&total=&id= one piece of a file, the raw bytes as the body;
      * DELETE /files/:folder/:name a file (?upload=1: the upload of it under way).
      */
     registerWithRouter(router) {
@@ -330,6 +333,7 @@ module.exports = function androidBridge(app, deps = {}) {
           bytes(req.query.total),
           bytes(req.headers["content-length"]),
           req,
+          req.query.id ?? null,
         ),
       ));
       router.delete("/files/:folder/:name", answer(async (req) => {
@@ -485,8 +489,34 @@ module.exports = function androidBridge(app, deps = {}) {
     const parser = devices.length > 0 && !Parser ? "; the server's NMEA 0183 parser was not found, so sentences are not parsed" : "";
     const s = satellite?.status();
     const access = s?.write === true ? ", read/write" : s?.write === false ? ", read only" : "";
-    const following = s?.url ? `; following ${s.url.replace(/^http:\/\//, "")} (${s.state}${s.detail ? `: ${s.detail}` : ""}${access})` : "";
+    // A server that was refused is let go of, so it has no address here any more.
+    const refused = s?.state === "refused" ? `; the boat's main server cannot be followed: ${s.detail}` : "";
+    const following = s?.url ? `; following ${s.url.replace(/^http:\/\//, "")} (${s.state}${s.detail ? `: ${s.detail}` : ""}${access})` : refused;
     app.setPluginStatus(`${parts.length > 0 ? `Connected to the phone; serial: ${parts.join(", ")}${parser}` : "Connected to the phone"}${following}`);
+  }
+
+  /**
+   * Something the phone sent that the server, or another plugin listening to it, threw on: it is
+   * skipped, counted and said in the server's log. One place in the code is said there once, and
+   * after that in the debug log: a listener that throws does so on every sentence of a GPS. Never
+   * the line itself, which may hold the token for the main server.
+   */
+  function failed(e) {
+    stats.dropped++;
+    let what;
+    try {
+      what = String(e?.stack ?? e);
+    } catch {
+      // Anything can be thrown, also what does not turn into text.
+      what = "an error without a text";
+    }
+    const text = `could not take what the phone sent: ${what}`;
+    // By where it was thrown, not by its message, which may have the sentence in it; what tells no
+    // place counts as from one.
+    const where = /^\s+at .*$/m.exec(text)?.[0] ?? "";
+    if (!failures.has(where) && typeof app.error === "function") app.error(text);
+    else app.debug(text);
+    failures.add(where);
   }
 
   function onLine(line) {
@@ -494,6 +524,9 @@ module.exports = function androidBridge(app, deps = {}) {
     if (!parsed.ok) {
       stats.dropped++;
       app.debug(`dropped a line from the phone: ${parsed.reason}`);
+      // The owner chose another main server, or none: whatever the line said, the one followed
+      // until now must not go on getting this phone's data.
+      if (parsed.t === "satellite") satellite?.refuse(parsed.detail);
       return;
     }
     const msg = parsed.msg;

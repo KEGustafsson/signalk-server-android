@@ -51,9 +51,10 @@
  *     (the boat at a glance for the widget, from the server's own data, in SI units: metres,
  *     m/s, radians; null for one the server has no number for)
  *   {"t":"satellite","state":"connected","detail":null,"write":true}
- *     (how the link to the main server stands: off, connecting, connected, unauthorized or
- *     unreachable, with a short detail, and whether the main server lets this phone write, null
- *     until it has said)
+ *     (how the link to the main server stands: off, connecting, connected, unauthorized,
+ *     unreachable, which is tried again, or refused, a server this plugin cannot follow as it was
+ *     named and does not try, with a short detail, and whether the main server lets this phone
+ *     write, null until it has said)
  *
  * The app is this phone's own process (the socket lives in its private directory), yet every
  * line is still checked before it becomes a delta: a path or a source the server would store
@@ -104,7 +105,12 @@ const MAX_WATCH = 32;
  * reason}` for anything else, so the caller can count and log what it drops.
  */
 function parseLine(line) {
-  if (line.length > MAX_LINE) return { ok: false, reason: "line too long" };
+  if (line.length > MAX_LINE) {
+    // Not read, but one that names a main server, as the app writes it, still says that the last
+    // one is no longer chosen. Only its token can be this long.
+    const satellite = line.startsWith('{"t":"satellite"') ? { t: "satellite", detail: "this phone's token is not valid" } : {};
+    return { ok: false, reason: "line too long", ...satellite };
+  }
   let msg;
   try {
     msg = JSON.parse(line);
@@ -193,21 +199,23 @@ function parseAdv(msg) {
   return { ok: true, msg: out };
 }
 
-/** A string for the status line: no control characters, at most `max` long. */
 /**
  * The main server to follow, or none; a token only with a server, and only one shaped as a token.
  * What is sent there: a label shaped as the app makes them, and push's groups, each on only when
  * it is true; without a label nothing is.
+ *
+ * One that is refused says it was a satellite line and, in the owner's words, what is wrong
+ * (`t`, `detail`): it still means the server followed until now is no longer the one chosen.
  */
 function parseSatellite(msg) {
   const off = { t: "satellite", url: null, token: null, label: null, push: { sensors: false, serial: false } };
   if (msg.url === undefined || msg.url === null) return { ok: true, msg: off };
   if (typeof msg.url !== "string" || !SATELLITE_URL.test(msg.url) || Number(msg.url.slice(msg.url.lastIndexOf(":") + 1)) > 65535) {
-    return { ok: false, reason: "satellite with a bad url" };
+    return { ok: false, t: "satellite", reason: "satellite with a bad url", detail: "the address is not valid" };
   }
   const token = msg.token ?? null;
   if (token !== null && (typeof token !== "string" || token.length > MAX_TOKEN || !TOKEN.test(token))) {
-    return { ok: false, reason: "satellite with a bad token" };
+    return { ok: false, t: "satellite", reason: "satellite with a bad token", detail: "this phone's token is not valid" };
   }
   const label = typeof msg.label === "string" && SATELLITE_LABEL.test(msg.label) ? msg.label : null;
   const push = msg.push && typeof msg.push === "object" ? msg.push : {};
@@ -228,6 +236,7 @@ function satelliteMessage(state, detail, write = null) {
   return { t: "satellite", state, detail: detail ? text(String(detail), 200) : null, write: typeof write === "boolean" ? write : null };
 }
 
+/** A string for the status line: no control characters, at most `max` long. */
 function text(value, max) {
   if (typeof value !== "string") return "";
   return value.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, max);

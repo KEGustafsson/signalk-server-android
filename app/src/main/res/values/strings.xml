@@ -79,6 +79,7 @@
     <string name="dock_satellite_connecting">Connecting…</string>
     <string name="dock_satellite_unauthorized">It no longer takes this phone\'s token. Stop following, then follow it again to ask anew.</string>
     <string name="dock_satellite_unreachable">Not reached (%1$s); trying again.</string>
+    <string name="dock_satellite_refused">It cannot be followed (%1$s). Stop following, then follow it again.</string>
     <string name="dock_satellite_waiting">The link opens when this phone\'s server runs.</string>
     <string name="dock_satellite_open">It runs without security, so no access was needed.</string>
     <string name="dock_satellite_stop">Stop following</string>
@@ -448,6 +449,7 @@
     </plurals>
     <string name="main_summary_off">Not following one</string>
     <string name="main_summary_following">Following %1$s</string>
+    <string name="main_summary_trouble">Cannot follow %1$s</string>
     <string name="main_summary_asking">Waiting for %1$s to approve this phone</string>
     <string name="main_summary_ended">Could not follow %1$s</string>
     <plurals name="main_summary_found">

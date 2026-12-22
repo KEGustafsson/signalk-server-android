@@ -47,6 +47,7 @@
     /** Each request carries this much of a file: well under the server's limit and its five minutes. */
     const PIECE = 16 * 1024 * 1024;
     const $ = (id) => document.getElementById(id);
+    /** The folder shown. An upload keeps the one it was started into, whatever is shown meanwhile. */
     let folder = "charts";
 
     function size(n) {
@@ -73,18 +74,20 @@
       sel.replaceChildren(...body.folders.map((f) => new Option(f, f, f === folder, f === folder)));
     }
 
-    async function refresh() {
-      const { res, body } = await call(`${API}/${encodeURIComponent(folder)}`);
+    /** What is in the folder `of`, on the page too when it is the one shown. */
+    async function refresh(of = folder) {
+      const { res, body } = await call(`${API}/${encodeURIComponent(of)}`);
       if (!res.ok) throw new Error(body.message ?? `HTTP ${res.status}`);
+      if (of !== folder) return body;
       $("free").textContent = `${size(body.free)} free`;
       const rows = [];
-      for (const f of body.files) rows.push(row(f.name, size(f.size), new Date(f.modified).toLocaleString(), false));
-      for (const u of body.uploads) rows.push(row(u.name, `${size(u.received)} of ${size(u.size)}`, "unfinished: choose the file again to carry on", true));
+      for (const f of body.files) rows.push(row(of, f.name, size(f.size), new Date(f.modified).toLocaleString(), false));
+      for (const u of body.uploads) rows.push(row(of, u.name, `${size(u.received)} of ${size(u.size)}`, "unfinished: choose the file again to carry on", true));
       $("files").replaceChildren(...rows);
       return body;
     }
 
-    function row(name, sizeText, when, upload) {
+    function row(of, name, sizeText, when, upload) {
       const tr = document.createElement("tr");
       for (const [text, cls] of [[name, ""], [sizeText, "n"], [when, "n"]]) {
         const td = document.createElement("td");
@@ -99,7 +102,7 @@
         if (!confirm(`Delete ${name}${upload ? " (the unfinished upload)" : ""}?`)) return;
         await guard(async () => {
           const q = upload ? "?upload=1" : "";
-          const { res, body } = await call(`${API}/${encodeURIComponent(folder)}/${encodeURIComponent(name)}${q}`, { method: "DELETE" });
+          const { res, body } = await call(`${API}/${encodeURIComponent(of)}/${encodeURIComponent(name)}${q}`, { method: "DELETE" });
           if (!res.ok) throw new Error(body.message ?? `HTTP ${res.status}`);
           await refresh();
         });
@@ -109,28 +112,30 @@
       return tr;
     }
 
-    /** One file, piece by piece, from where an earlier upload of it stopped; retried through drops. */
-    async function upload(file, listed) {
+    /** One file into the folder `into`, piece by piece, from where an earlier upload of it stopped; retried through drops. */
+    async function upload(file, into) {
+      const before = await refresh(into);
+      // This upload's own, to know its file by. Not randomUUID, which a page over plain http lacks.
+      const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
       const line = document.createElement("div");
       const label = document.createElement("div");
       const bar = document.createElement("progress");
       bar.max = file.size || 1;
       line.append(label, bar);
       $("queue").append(line);
-      const target = `${API}/${encodeURIComponent(folder)}/${encodeURIComponent(file.name)}`;
-      const earlier = listed.uploads.find((u) => u.name === file.name && u.size === file.size);
-      let offset = earlier ? earlier.received : 0;
+      const target = `${API}/${encodeURIComponent(into)}/${encodeURIComponent(file.name)}`;
+      let offset = unfinished(before, file)?.received ?? 0;
       let tries = 0;
       const started = Date.now();
       const startedAt = offset;
-      while (true) {
+      while (offset !== DONE) {
         bar.value = offset;
         const rate = (offset - startedAt) / Math.max(1, (Date.now() - started) / 1000);
         label.textContent = `${file.name}: ${size(offset)} of ${size(file.size)}${rate > 0 ? `, ${size(rate)}/s` : ""}`;
         const end = Math.min(file.size, offset + PIECE);
         let res, body;
         try {
-          ({ res, body } = await call(`${target}?offset=${offset}&total=${file.size}`, {
+          ({ res, body } = await call(`${target}?offset=${offset}&total=${file.size}&id=${id}`, {
             method: "PUT",
             headers: { "Content-Type": "application/octet-stream" },
             body: file.slice(offset, end),
@@ -140,17 +145,18 @@
           if (e.auth || ++tries > 20) throw e;
           label.textContent = `${file.name}: connection lost, trying again…`;
           await pause(tries);
-          offset = await received(file) ?? offset;
+          offset = await received(file, into, id) ?? offset;
           continue;
         }
         if (res.status === 409) {
           if (++tries > 20) throw new Error(`${file.name}: ${body.message ?? "HTTP 409"}`);
-          if (typeof body.received === "number") {
+          if (body.received > 0) {
             offset = body.received;
           } else {
-            // The request a dropped connection left on the server still writes this file: wait for it.
+            // Either the request a dropped connection left on the server still writes this file, to
+            // be waited for, or nothing of it is there: never begun, or whole already.
             await pause(tries);
-            offset = await received(file) ?? offset;
+            offset = await received(file, into, id) ?? offset;
           }
           continue;
         }
@@ -168,23 +174,34 @@
       return new Promise((r) => setTimeout(r, Math.min(30000, 1000 * 2 ** Math.min(tries, 5))));
     }
 
-    /** What the server has of an upload of `file`, from its list; null when it cannot be asked. */
-    async function received(file) {
+    /** What [received] says of a file that is whole, and in the folder. */
+    const DONE = Infinity;
+
+    /**
+     * How much of `file` the server has in the folder `into`, from its list; DONE when it finished
+     * and only its answer was lost, null when it cannot be asked. A file of that name is this one
+     * only with this upload's `id` on it: it may be an older chart to replace, or another
+     * browser's. A server started again since knows no id, and is sent the file again.
+     */
+    async function received(file, into, id) {
       try {
-        const listed = await refresh();
-        const u = listed.uploads.find((x) => x.name === file.name && x.size === file.size);
-        return u ? u.received : 0;
+        const now = await refresh(into);
+        const upload = unfinished(now, file);
+        if (upload) return upload.received;
+        return now.files.some((f) => f.name === file.name && f.upload === id) ? DONE : 0;
       } catch {
         return null;
       }
     }
 
+    function unfinished(listed, file) {
+      return listed.uploads.find((u) => u.name === file.name && u.size === file.size);
+    }
+
     async function uploadAll(list) {
+      const into = folder;
       await guard(async () => {
-        for (const file of list) {
-          const listed = await refresh();
-          await upload(file, listed);
-        }
+        for (const file of list) await upload(file, into);
         await refresh();
       });
     }

@@ -127,6 +127,28 @@ function gypArgs(entry) {
   return list;
 }
 
+/**
+ * What an entry may name, as the phone checks it (runtime-tools/npm/prebuilds.js's ASSET_FILE and
+ * ADDON_FILE): an asset by one plain file name, which it keeps the build under, and addons straight
+ * under build/Release, which it unpacks.
+ */
+const ASSET_FILE = /^[A-Za-z0-9_+-][A-Za-z0-9@_.+-]*\.tar\.gz$/;
+const ADDON_FILE = /^build\/Release\/[A-Za-z0-9_.+-]+\.node$/;
+
+/** Whether [e] is an index entry the phone takes: every field it needs, each in the form it reads. */
+function isEntry(e) {
+  return (
+    Boolean(e) &&
+    ["name", "version", "platform", "arch", "file"].every((k) => typeof e[k] === "string" && e[k] !== "") &&
+    ASSET_FILE.test(e.file) &&
+    /^[0-9a-f]{64}$/.test(e.sha256) &&
+    (e.abi === NAPI || /^node-\d+$/.test(e.abi)) &&
+    Array.isArray(e.files) &&
+    e.files.length > 0 &&
+    e.files.every((f) => typeof f === "string" && ADDON_FILE.test(f))
+  );
+}
+
 const key = (e) => `${e.name}@${e.version}/${e.platform}-${e.arch}/${e.abi}`;
 
 /**
@@ -140,21 +162,16 @@ function has(index, name, version, platform, arch, runtimeAbi) {
 
 /**
  * [index] as an index this script can extend, or an Error saying why not: another format, or
- * entries that do not each name a package, version, platform, arch, ABI, asset and SHA-256. Such an
- * index is refused rather than replaced, since a run that started afresh from it would publish
- * an index that has lost every earlier build.
+ * entries that are not each a build ([isEntry]). Such an index is refused rather than replaced,
+ * since a run that started afresh from it would publish an index that has lost every earlier
+ * build. The checks are the phone's own (runtime-tools/npm/prebuilds.js; change both together): it
+ * refuses a whole index for one entry it cannot read, and so must whoever publishes it.
  */
 function checkIndex(index) {
   if (index === null || typeof index !== "object") return new Error("the published index is not an object");
   if (index.format !== INDEX_FORMAT) return new Error(`the published index is format ${JSON.stringify(index.format)}, this script writes ${INDEX_FORMAT}`);
   if (!Array.isArray(index.entries)) return new Error("the published index has no entries list");
-  const bad = index.entries.findIndex(
-    (e) =>
-      !e ||
-      ["name", "version", "platform", "arch", "file"].some((k) => typeof e[k] !== "string" || e[k] === "") ||
-      !/^[0-9a-f]{64}$/.test(e.sha256) ||
-      !(e.abi === NAPI || /^node-\d+$/.test(e.abi)),
-  );
+  const bad = index.entries.findIndex((e) => !isEntry(e));
   if (bad >= 0) return new Error(`entry ${bad} of the published index is not a build`);
   return index;
 }
@@ -173,7 +190,8 @@ function parseIndex(text) {
  * The published index with this run's [built] entries joined in: a new build of a package,
  * version, platform and ABI already listed replaces the old entry; everything else is kept,
  * builds for an older runtime's C++ API among them, sorted so the file changes only where a
- * build did. An index [checkIndex] refuses throws. [nodejsMobile] is the runtime the run built
+ * build did. An index [checkIndex] refuses throws, and so does a new build that is no entry
+ * ([isEntry]), which would make the whole index one the phones refuse. [nodejsMobile] is the runtime the run built
  * against, recorded for whoever reads the index.
  */
 function mergeIndex(published, built, nodejsMobile) {
@@ -183,11 +201,14 @@ function mergeIndex(published, built, nodejsMobile) {
     if (checked instanceof Error) throw checked;
     for (const e of checked.entries) byKey.set(key(e), e);
   }
-  for (const e of built) byKey.set(key(e), e);
+  for (const e of built) {
+    if (!isEntry(e)) throw new Error(`${e?.name}@${e?.version} would be an entry the phone refuses`);
+    byKey.set(key(e), e);
+  }
   const entries = [...byKey.values()].sort((a, b) =>
     a.name !== b.name ? (a.name < b.name ? -1 : 1) : a.version !== b.version ? compareVersions(a.version, b.version) : key(a) < key(b) ? -1 : 1,
   );
   return { format: INDEX_FORMAT, nodejsMobile, entries };
 }
 
-module.exports = { INDEX_FORMAT, NAPI, nodeAbi, parseVersion, compareVersions, pickVersions, assetName, isAarch64SharedObject, abiOf, loadsUnder, preGypArgs, gypArgs, has, checkIndex, parseIndex, mergeIndex };
+module.exports = { INDEX_FORMAT, NAPI, nodeAbi, parseVersion, compareVersions, pickVersions, assetName, isAarch64SharedObject, abiOf, loadsUnder, preGypArgs, gypArgs, has, isEntry, checkIndex, parseIndex, mergeIndex };

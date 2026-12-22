@@ -15,13 +15,17 @@ const MAX_DELAY_MS = 15000;
  * keeping its bytes would only grow the buffer.
  *
  * Callbacks: onLine(line) for every complete line, onState(connected, detail) when the
- * connection comes or goes, so the plugin can say so in its status.
+ * connection comes or goes, so the plugin can say so in its status, and onError(error) for a line
+ * that onLine threw on. That line is lost and the next one is read: thrown on inside the socket's
+ * listener, an error is the process's uncaught exception, which ends a server that does not catch
+ * those, and which no line from the phone is worth.
  */
 class Link {
-  constructor(socketPath, { onLine, onState = () => {}, firstDelayMs = FIRST_DELAY_MS, maxDelayMs = MAX_DELAY_MS } = {}) {
+  constructor(socketPath, { onLine, onState = () => {}, onError = () => {}, firstDelayMs = FIRST_DELAY_MS, maxDelayMs = MAX_DELAY_MS } = {}) {
     this.socketPath = socketPath;
     this.onLine = onLine;
     this.onState = onState;
+    this.onError = onError;
     this.firstDelayMs = firstDelayMs;
     this.maxDelayMs = maxDelayMs;
     this.delayMs = firstDelayMs;
@@ -69,10 +73,14 @@ class Link {
       while ((nl = buffer.indexOf("\n")) >= 0) {
         const line = buffer.slice(0, nl);
         buffer = buffer.slice(nl + 1);
-        if (line.length > 0) this.onLine(line);
+        if (line.length > 0) this.take(line);
         if (this.socket !== socket) return;      // onLine stopped or replaced the link
       }
-      if (buffer.length > MAX_LINE) socket.destroy(new Error("line too long"));
+      if (buffer.length > MAX_LINE) {
+        // As far as it came, to be dropped like one that came whole: its beginning says what it was.
+        this.take(buffer);
+        socket.destroy(new Error("line too long"));
+      }
     });
     socket.on("error", (err) => {
       socket.lastError = err;
@@ -88,6 +96,15 @@ class Link {
       else this.onState(false, `cannot connect: ${detail}`);
       this.schedule();
     });
+  }
+
+  /** One line to onLine, and what that throws to onError. */
+  take(line) {
+    try {
+      this.onLine(line);
+    } catch (e) {
+      this.onError(e);
+    }
   }
 
   schedule() {

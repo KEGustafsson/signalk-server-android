@@ -1,18 +1,27 @@
 // SPDX-License-Identifier: EUPL-1.2
 "use strict";
 
+const { performance } = require("node:perf_hooks");
+
 const FIRST_DELAY_MS = 1000;
 const MAX_DELAY_MS = 30000;
 /**
- * A stream that says nothing this long is taken as dead and opened again: a boat's server sends
- * its GNSS at least once a second, and a Wi-Fi gone under a TCP connection is otherwise noticed
- * only after minutes of retransmission.
+ * A stream that says nothing this long is taken as dead and opened again: a Wi-Fi gone under a TCP
+ * connection is otherwise noticed only after minutes of retransmission, and by a side that only
+ * listens, never. Halfway there the main server is asked something ([ALIVE]), so one that has
+ * nothing to say (the instruments off, at the dock) is not taken for one that is gone.
  */
 const SILENT_MS = 60000;
+/**
+ * A question every signalk-server answers on the stream, whoever asks and whatever they may read:
+ * how a request stands, by its id. This one was never made, so the answer is a 404 and nothing
+ * changes there. Node's WebSocket gives a client no ping to send, nor a sign of the server's own.
+ */
+const ALIVE = JSON.stringify({ requestId: "pocketsk-alive", query: true });
 /** Where a delta whose source has no name of its own is said to come from (lib/satellite.js). */
 const LABEL = "pocketsk-satellite";
 
-const STATES = ["off", "connecting", "connected", "unauthorized", "unreachable"];
+const STATES = ["off", "connecting", "connected", "unauthorized", "unreachable", "refused"];
 /** What the link says when the main server does not let this phone read. */
 const REFUSED = "the main server does not accept this phone's token";
 
@@ -55,6 +64,15 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * same answer says whether the phone may write (its `userLevel`, read/write or admin, or a server
  * without security), which the push and the silence need.
  *
+ * The token travels in clear text. Everything here is plain http and ws (the app refuses an https
+ * address: a boat's server has no certificate a phone would trust), so whoever can listen on the
+ * boat's network can read the token from the upgrade, the login status or the silence, and use it
+ * to do what the main server's admin approved it for: read the boat's data, or with read/write
+ * write it. It is a choice for a network whose Wi-Fi password is the lock on the door, like the
+ * admin's own login on the same server; on a network shared with strangers (a marina's, a guest
+ * one) it is not enough. The token is this phone's alone: deleting the device under Security in
+ * the main server's admin UI ends it. It is never logged and never in a status line.
+ *
  * The push (§16 13.2): the bridge's own deltas, the phone's sensors and its serial devices, as
  * the app's Dock chose them, go to the main server on the same stream, each source under this
  * phone's label (`pocketsk.<8 hex of its client id>.android.gnss`), so two phones on one main
@@ -88,6 +106,8 @@ class Satellite {
     this.maxDelayMs = maxDelayMs;
     this.silentMs = silentMs;
     this.delayMs = firstDelayMs;
+    /** When this connection said hello, on a clock that is never set; null while there is none. */
+    this.openedAt = null;
     this.target = null;
     this.socket = null;
     this.timer = null;
@@ -126,6 +146,19 @@ class Satellite {
       return;
     }
     this.connect();
+  }
+
+  /**
+   * The app named a server that cannot be followed: the last one is let go and `detail` says why,
+   * until the app names another.
+   */
+  refuse(detail) {
+    this.close();
+    this.target = null;
+    this.label = null;
+    this.write = null;
+    this.notices.clear();
+    this.report("refused", detail);
   }
 
   stop() {
@@ -233,6 +266,7 @@ class Satellite {
     const socket = this.socket;
     this.socket = null;
     this.remoteSelf = null;
+    this.openedAt = null;
     if (socket) {
       try {
         socket.close();
@@ -246,7 +280,7 @@ class Satellite {
     const target = this.target;
     if (!target) return;
     if (typeof this.WebSocket !== "function") {
-      this.report("unreachable", "this server's Node.js has no WebSocket");
+      this.report("refused", "this server's Node.js has no WebSocket");
       return;
     }
     this.report("connecting", null);
@@ -295,9 +329,26 @@ class Satellite {
     };
   }
 
-  /** Arms the silence watchdog again: a message has just come. */
+  /** Arms the silence watchdog again: a message has just come. [ALIVE] is asked halfway. */
   listen() {
     clearTimeout(this.watchdog);
+    this.watchdog = setTimeout(() => {
+      this.watchdog = null;
+      const socket = this.socket;
+      if (!socket) return;
+      // Armed before asking, so an answer, or an error, finds it to clear.
+      this.silent();
+      try {
+        socket.send(ALIVE);
+      } catch {
+        // Not open yet, or no longer: the second half of the wait ends it.
+      }
+    }, this.silentMs / 2);
+    this.watchdog.unref?.();
+  }
+
+  /** The second half of the silence: nothing by its end, not even an answer, and the stream is dead. */
+  silent() {
     this.watchdog = setTimeout(() => {
       this.watchdog = null;
       const socket = this.socket;
@@ -309,7 +360,7 @@ class Satellite {
         // Gone already.
       }
       this.lost(`no data for ${Math.round(this.silentMs / 1000)} s`);
-    }, this.silentMs);
+    }, this.silentMs / 2);
     this.watchdog.unref?.();
   }
 
@@ -324,8 +375,12 @@ class Satellite {
     if (typeof msg.self === "string" && msg.updates === undefined) {
       // The hello. A main server with security on says it to a client without a token too, and
       // then nothing; a token it refuses fails the connection itself.
+      const again = this.openedAt !== null;
       this.remoteSelf = msg.self;
-      this.delayMs = this.firstDelayMs;
+      // Said once a connection; a second is no new connection, and asking for access again would
+      // leave the first asking beside it.
+      if (again) return;
+      this.openedAt = performance.now();
       // The last connection's word on writing is not this one's: the admin may have changed it
       // meanwhile, so nothing is sent until the server says again.
       this.write = null;
@@ -391,7 +446,14 @@ class Satellite {
   lost(detail) {
     clearTimeout(this.watchdog);
     this.watchdog = null;
+    clearTimeout(this.accessTimer);
+    this.accessTimer = null;
     this.remoteSelf = null;
+    // Only a connection that lasted starts the waits over. The hello alone does not: a main server
+    // says it to a phone it lets read nothing, and one that ends each stream right after it would
+    // be called on every second for as long as the phone follows it.
+    if (this.openedAt !== null && performance.now() - this.openedAt >= this.maxDelayMs) this.delayMs = this.firstDelayMs;
+    this.openedAt = null;
     const target = this.target;
     if (!target) return;
     // Whether this phone may write is a connection's answer: none is open now, so none holds. The
@@ -419,6 +481,9 @@ class Satellite {
    * What the main server lets this phone do, `{read, write}` as its login status says, null when
    * it cannot be asked (unreachable, not a Signal K server, no fetch). Reading needs a login, read
    * access for anyone, or no security; writing a login at read/write or admin, or no security.
+   * Read access for anyone is for who brings no token: signalk-server turns away one it does not
+   * know, or no longer (the admin deleted this phone), whatever it lets the others do, and the
+   * owner is to hear that rather than of a server that is not reached.
    */
   async access() {
     const target = this.target;
@@ -434,7 +499,7 @@ class Satellite {
       const open = !s.authenticationRequired;
       const loggedIn = s.status === "loggedIn";
       return {
-        read: open || loggedIn || s.readOnlyAccess === true,
+        read: open || loggedIn || (!target.token && s.readOnlyAccess === true),
         write: open || (loggedIn && (s.userLevel === "readwrite" || s.userLevel === "admin")),
       };
     } catch {
