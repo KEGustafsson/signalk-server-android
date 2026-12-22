@@ -93,7 +93,9 @@ internal object ServerStatus {
     /** From the supervisor, on its threads. */
     @Synchronized
     fun publish(state: ServerState) {
-        if (!state.isActive && this.state.isActive) stops++
+        // A start that failed before it began goes from one rest to another: it counts too.
+        val failed = state is ServerState.Failed && this.state !is ServerState.Failed
+        if (failed || (!state.isActive && this.state.isActive)) stops++
         this.state = state
         main.post(::tell)
     }

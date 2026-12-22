@@ -92,7 +92,13 @@ internal object BackupJob {
                 }
             } catch (e: IOException) {
                 // A provider may take the whole file and fail only as it is closed: a backup that is there is saved.
-                if (!savingBegun || !holds(app, uri, bytes)) throw e
+                val holds = if (savingBegun) holds(app, uri, bytes) else false
+                if (holds == null) {
+                    // It may be whole, so it is not for this app to remove.
+                    saving = null
+                    ServerStatus.log(app).note("the backup's file cannot be read back; it is left where it is and may not be whole")
+                }
+                if (holds != true) throw e
                 ServerStatus.log(app).note("the backup's file failed to close ($e), but holds the whole backup")
             }
             ServerStatus.log(app).note("backup of ${entries.size} settings files saved")
@@ -209,13 +215,13 @@ internal object BackupJob {
         }
     }
 
-    /** Whether the file at [uri] is [bytes], whole; false when it cannot be read. */
-    private fun holds(app: Context, uri: Uri, bytes: ByteArray): Boolean = try {
+    /** Whether the file at [uri] is [bytes], whole; null when it cannot be read. */
+    private fun holds(app: Context, uri: Uri, bytes: ByteArray): Boolean? = try {
         read(app, uri).contentEquals(bytes)
     } catch (_: IOException) {
-        false
+        null
     } catch (_: RuntimeException) {
-        false
+        null
     }
 
     /** The file at [uri], refused past [AesZip.MAX_BYTES] before it is all read. */

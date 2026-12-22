@@ -92,13 +92,16 @@ internal class PhoneAlarm(
         }
     }
 
-    /** The plugin's list of the boat's alarms. */
-    fun update(list: List<Alarm>) = handler.post {
+    /**
+     * The plugin's list of the boat's alarms, from the connection that [reply] answers. A silence
+     * said again goes there alone: a newer connection may know the alarm as worse by now.
+     */
+    fun update(list: List<Alarm>, reply: (String) -> Unit) = handler.post {
         handler.removeCallbacks(forget)
         show(book.update(list))
         if (!reconnected) return@post
         reconnected = false
-        for (a in book.untaken()) if (a.action != null) send(BridgeProtocol.silence(a.id))
+        for (a in book.untaken()) if (a.action != null) reply(BridgeProtocol.silence(a.id))
     }
 
     /** The owner's Silence for the alarm [id]: quiet on the phone now, and on the server as it allows. */

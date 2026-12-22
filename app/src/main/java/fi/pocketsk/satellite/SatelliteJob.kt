@@ -328,7 +328,10 @@ internal object SatelliteJob {
      * already kept, or a newer run's was taken or approved since, which this one is older than.
      */
     private fun keep(gen: Int, prefs: SatellitePrefs, url: String, href: String) = synchronized(this) {
-        if (prefs.href == null && answered < gen) prefs.keep(url, href)
+        if (prefs.href == null && answered < gen) {
+            answered = gen
+            prefs.keep(url, href)
+        }
     }
 
     /**

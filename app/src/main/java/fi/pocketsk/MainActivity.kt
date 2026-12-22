@@ -136,11 +136,11 @@ class MainActivity : ComponentActivity() {
         val wasActive = before.isActive
         model.server = state
         refreshLog()
-        val gaveUp = state is ServerState.Failed && before !is ServerState.Failed
-        val stopped = state is ServerState.Stopped && before !is ServerState.Stopped && !startWhenStopped
-        // The one stop a webapp may be waiting for is no reason to drop it.
-        val missed = ServerStatus.stops - stopsWhenAsked !in 0..(if (startWhenStopped) 1 else 0)
-        if (gaveUp || stopped || missed) {
+        // Counted rather than told from [state] and [before], which miss a stop with a start right
+        // after it. The one stop a webapp may be waiting for is no reason to drop it.
+        val stops = ServerStatus.stops
+        val stopped = stops - stopsWhenAsked !in 0..(if (startWhenStopped) 1 else 0)
+        if (stopped || (startWhenStopped && state is ServerState.Failed)) {
             // The server gave up (the Dock and the notification say why), a restart or rollback
             // that was stopping it included, or was stopped before it answered (from the Dock, the
             // tile or the notification): the webapp asked for is dropped, or it would open by
@@ -151,7 +151,7 @@ class MainActivity : ComponentActivity() {
             startWhenStopped = false
         } else if (startWhenStopped && state !is ServerState.Stopping) {
             startWhenStopped = false
-            stopsWhenAsked = ServerStatus.stops
+            stopsWhenAsked = stops
             serveWebapp()
         } else {
             openPendingWebapp()
@@ -461,8 +461,11 @@ class MainActivity : ComponentActivity() {
     /** A webapp asked for by a shortcut, a deep link or the Webapps card: opened once the server answers. */
     private fun requestWebapp(name: String) {
         pendingWebapp = name
-        startWhenStopped = model.server is ServerState.Stopping
-        stopsWhenAsked = ServerStatus.stops
+        // Together, and from the server itself: the screen may not have been told of the last change.
+        synchronized(ServerStatus) {
+            startWhenStopped = ServerStatus.state is ServerState.Stopping
+            stopsWhenAsked = ServerStatus.stops
+        }
         serveWebapp()
     }
 
@@ -478,7 +481,7 @@ class MainActivity : ComponentActivity() {
             null -> return
             false -> pendingWebapp = null
             true -> {
-                if (!model.server.isActive) startServer()
+                if (!ServerStatus.state.isActive) startServer()
                 openPendingWebapp()
             }
         }
@@ -580,7 +583,14 @@ class MainActivity : ComponentActivity() {
         transportThread("dock-pin", onError = { e -> ServerStatus.log(applicationContext).note("pinning $name failed: $e") }) {
             val icon = WebappShortcuts.icon(this, found.icon)
             runOnUiThread {
-                if (!WebappShortcuts.pin(this, found, icon)) Toast.makeText(this, R.string.dock_webapps_pin_none, Toast.LENGTH_LONG).show()
+                // Android takes the request only from an app in view, and throws otherwise: one the
+                // owner has left meanwhile is dropped.
+                if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@runOnUiThread
+                try {
+                    if (!WebappShortcuts.pin(this, found, icon)) Toast.makeText(this, R.string.dock_webapps_pin_none, Toast.LENGTH_LONG).show()
+                } catch (e: IllegalStateException) {
+                    ServerStatus.log(applicationContext).note("pinning $name failed: $e")
+                }
             }
         }
     }
@@ -588,7 +598,7 @@ class MainActivity : ComponentActivity() {
     /** Opens [pendingWebapp] in the browser if the server answers now; otherwise a later state will. */
     private fun openPendingWebapp() {
         val name = pendingWebapp ?: return
-        val running = model.server as? ServerState.Running ?: return
+        val running = ServerStatus.state as? ServerState.Running ?: return
         if (!running.answering) return
         pendingWebapp = null
         ServerActions.openWebapp(this, name)

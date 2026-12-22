@@ -156,7 +156,7 @@ internal class Bridge(context: Context, private val log: ServerLog) {
             }
             // Under [serving], so a list from a plugin that has just gone cannot land after
             // [disconnected] started the alarms' wait for the next one and so cancel it.
-            is BridgeProtocol.Incoming.Alarms -> synchronized(serving) { if (p === peer) alarms.update(msg.list) }
+            is BridgeProtocol.Incoming.Alarms -> synchronized(serving) { if (p === peer) alarms.update(msg.list, p::send) }
             is BridgeProtocol.Incoming.Stats -> if (p === peer) ServerStatus.publishDeltaRate(msg.deltaRate)
             is BridgeProtocol.Incoming.Glance -> if (p === peer) showGlance(msg.glance)
             is BridgeProtocol.Incoming.Satellite -> if (p === peer) SatelliteJob.linked(msg.state, msg.detail, msg.write)
