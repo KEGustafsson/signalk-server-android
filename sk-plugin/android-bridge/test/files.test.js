@@ -146,18 +146,31 @@ test("a file put there by hand since has not the id of the upload it replaced", 
   const files = new Files({ configDir: dir, free: plenty });
   const file = path.join(dir, "charts", "bay.mbtiles");
   const listed = async () => (await files.list("charts")).files.map((f) => f.upload);
-  for (const [text, when] of [["another size", null], ["efgh", 1000]]) {
+  const upload = async () => {
     await files.put("charts", "bay.mbtiles", 0, 4, 4, body("abcd"), "mine");
     assert.deepEqual(await listed(), ["mine"]);
-    fs.writeFileSync(file, text);
-    if (when !== null) fs.utimesSync(file, when, when);
-    assert.deepEqual(await listed(), [undefined], text);
-  }
-  await files.put("charts", "bay.mbtiles", 0, 4, 4, body("abcd"), "mine");
+    const { atime, mtime } = fs.statSync(file);
+    // Longer than a file system's clock may stand still.
+    await new Promise((r) => setTimeout(r, 30));
+    return { atime, mtime };
+  };
+  await upload();
+  fs.writeFileSync(file, "another size");
+  assert.deepEqual(await listed(), [undefined]);
+  // The same size, and the time of the one before put on it, as a copy that keeps times does.
+  let was = await upload();
+  fs.writeFileSync(`${file}.new`, "efgh");
+  fs.utimesSync(`${file}.new`, was.atime, was.mtime);
+  fs.renameSync(`${file}.new`, file);
+  assert.deepEqual(await listed(), [undefined]);
+  assert.deepEqual(await listed(), [undefined], "and it stays forgotten");
+  // Deleted here, and such a one come after it.
+  was = await upload();
   await files.remove("charts", "bay.mbtiles", false);
+  assert.equal(files.finished.size, 0);
   fs.writeFileSync(file, "efgh");
-  fs.utimesSync(file, 1000, 1000);
-  assert.deepEqual(await listed(), [undefined], "deleted, and another come");
+  fs.utimesSync(file, was.atime, was.mtime);
+  assert.deepEqual(await listed(), [undefined]);
 });
 
 test("two uploads of one name finished together: the file has the id it came under", async () => {

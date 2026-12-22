@@ -89,8 +89,8 @@ class Files {
     this.busy = new Set();
     /**
      * The uploads this run of the server finished, by the file's path: the `id` it came under
-     * ([put]), and the `size` and `modified` time it had, by which the file there is still that
-     * one, and not another put in its place since, by an upload or by hand.
+     * ([put]), and the [stamp] it had in place, by which the file there is still that one, and not
+     * another put there since by hand.
      */
     this.finished = new Map();
     /** The last [place], done or failed: the next begins after it. */
@@ -118,9 +118,8 @@ class Files {
     for (const e of await fsp.readdir(dir, { withFileTypes: true }).catch(() => [])) {
       if (!e.isFile() || e.name.startsWith(".")) continue;
       const st = await fsp.stat(path.join(dir, e.name));
-      const f = this.finished.get(path.join(dir, e.name));
-      const id = f && f.size === st.size && f.modified === st.mtimeMs ? { upload: f.id } : {};
-      files.push({ name: e.name, size: st.size, modified: st.mtime.toISOString(), ...id });
+      const id = this.uploadOf(path.join(dir, e.name), st);
+      files.push({ name: e.name, size: st.size, modified: st.mtime.toISOString(), ...(id && { upload: id }) });
     }
     const uploads = [];
     const staging = this.staging(dir, folder);
@@ -188,13 +187,21 @@ class Files {
    */
   place(part, file, id) {
     const done = this.placing.then(async () => {
-      const st = await fsp.stat(part);
       await fsp.rename(part, file);
       if (id === null) this.finished.delete(file);
-      else this.finished.set(file, { id, size: st.size, modified: st.mtimeMs });
+      else this.finished.set(file, { id, stamp: stamp(await fsp.stat(file)) });
     });
     this.placing = done.catch(() => {});
     return done;
+  }
+
+  /** The id that `file`, as `st` finds it, was uploaded under; null, and forgotten, when another is there now. */
+  uploadOf(file, st) {
+    const f = this.finished.get(file);
+    if (!f) return null;
+    if (f.stamp === stamp(st)) return f.id;
+    this.finished.delete(file);
+    return null;
   }
 
   /** Deletes the file `name` in the folder, or the upload of it under way when `upload` is set. */
@@ -212,6 +219,7 @@ class Files {
     const st = await fsp.lstat(file).catch(() => null);
     if (!st || !st.isFile()) throw new FilesError(404, "no such file");
     await fsp.rm(file);
+    this.finished.delete(file);
   }
 
   /**
@@ -233,6 +241,14 @@ class Files {
   staging(realDir, folder) {
     return path.join(path.dirname(realDir), UPLOADS, folder);
   }
+}
+
+/**
+ * What tells a file from another of its name: its size, when it was written and when anything of it
+ * was last changed, which a copy cannot carry over from the file it is made of.
+ */
+function stamp(st) {
+  return `${st.size} ${st.mtimeMs} ${st.ctimeMs}`;
 }
 
 async function size(file) {
