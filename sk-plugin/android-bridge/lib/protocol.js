@@ -20,8 +20,9 @@
  *     error, with a detail for an error or a redial)
  *   {"t":"serial","id":"usb-1a86-7523","data":"JEdQUk1DLC4uLg0K"}
  *     (bytes a device sent, as they came, base64; lib/serial.js makes sentences of them)
- *   {"t":"silence","id":"0c1f3f5e-6f43-4d8e-9a8b-6a3b1c2d4e5f"}
- *     (the owner silenced that alarm on the phone; lib/alarms.js does it through the server)
+ *   {"t":"silence","id":"0c1f3f5e-6f43-4d8e-9a8b-6a3b1c2d4e5f","action":"silence"}
+ *     (the owner silenced that alarm on the phone; lib/alarms.js does it through the server, if
+ *     action, silence or acknowledge, is still what the alarm offers)
  *   {"t":"adv","mac":"CB:B8:33:4C:88:4F","rssi":-67,"data":"AgEGG/+ZBAUS/FOUw3wABP/8BAysNkIAzcu4M0yITw==","conn":true,"at":"random","ts":1760000000000}
  *     (a Bluetooth LE advertisement as the phone heard it: the raw advertising data and scan
  *     response, base64; conn and at where Android tells; lib/ble.js parses it)
@@ -123,7 +124,8 @@ function parseLine(line) {
       return parseSerial(msg);
     case "silence":
       if (typeof msg.id !== "string" || !ALARM_ID.test(msg.id)) return { ok: false, reason: "silence with a bad id" };
-      return { ok: true, msg: { t: "silence", id: msg.id } };
+      if (msg.action !== "silence" && msg.action !== "acknowledge") return { ok: false, reason: "silence with a bad action" };
+      return { ok: true, msg: { t: "silence", id: msg.id, action: msg.action } };
     case "adv":
       return parseAdv(msg);
     case "glance":

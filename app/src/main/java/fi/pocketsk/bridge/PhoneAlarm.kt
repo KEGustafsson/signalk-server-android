@@ -70,7 +70,7 @@ internal class PhoneAlarm(
     /** What the notification shows now, so an unchanged list does not post it again. */
     private var posted: List<Any?>? = null
     private var ringing = false
-    /** The plugin went since its last list: what it may not have heard is said again with the next. */
+    /** The plugin connected anew since its last list: what it may not have heard is said again with the next. */
     private var reconnected = false
     private var player: MediaPlayer? = null
     private var focus: AudioFocusRequest? = null
@@ -101,14 +101,14 @@ internal class PhoneAlarm(
         show(book.update(list))
         if (!reconnected) return@post
         reconnected = false
-        for (a in book.untaken()) if (a.action != null) reply(BridgeProtocol.silence(a.id))
+        for (a in book.untaken()) a.action?.let { reply(BridgeProtocol.silence(a.id, it)) }
     }
 
     /** The owner's Silence for the alarm [id]: quiet on the phone now, and on the server as it allows. */
     fun silence(id: String) = handler.post {
         val alarm = book.silence(id) ?: return@post
         note("alarm: ${alarm.path} silenced on the phone")
-        if (alarm.action != null) send(BridgeProtocol.silence(id))
+        alarm.action?.let { send(BridgeProtocol.silence(id, it)) }
         show(book.view())
     }
 
@@ -118,9 +118,11 @@ internal class PhoneAlarm(
      */
     fun refresh() = handler.post { if (posted == null) notify(shown, alert = shown.ring) }
 
+    /** The plugin connected, perhaps before its last connection was seen to end. */
+    fun connected() = handler.post { reconnected = true }
+
     /** The plugin went: the alarms stand a while for it to come back. */
     fun lost() = handler.post {
-        reconnected = true
         handler.removeCallbacks(forget)
         if (shown.alarms.isNotEmpty()) handler.postDelayed(forget, LOST_MS)
     }

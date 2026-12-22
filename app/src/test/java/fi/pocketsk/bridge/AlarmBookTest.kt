@@ -63,6 +63,15 @@ class AlarmBookTest {
     }
 
     @Test
+    fun aSilenceIsNotSaidAgainForAnAlarmThatOffersSomethingElseByNow() {
+        book.update(listOf(anchor, engine.copy(action = null)))
+        book.silence("a")
+        book.silence("e")
+        book.update(listOf(anchor.copy(action = "acknowledge"), engine))
+        assertTrue(book.untaken().isEmpty())
+    }
+
+    @Test
     fun anAlarmThatGoesAndComesBackRingsAgain() {
         book.update(listOf(anchor))
         book.silence("a")

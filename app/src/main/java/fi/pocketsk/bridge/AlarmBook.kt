@@ -32,8 +32,11 @@ internal class AlarmBook {
     /** The alarms silenced on the phone, by id, with the state each was silenced in. */
     private val quiet = HashMap<String, Int>()
 
-    /** Those of [quiet] the server still wants heard: it has not taken the Silence, or not yet. */
-    private val untaken = HashSet<String>()
+    /**
+     * Those of [quiet] the server still wants heard, with what the owner asked for ([Alarm.action]):
+     * it has not taken the Silence, or not yet.
+     */
+    private val untaken = HashMap<String, String>()
 
     /** The plugin's list, now. */
     fun update(list: List<Alarm>): View {
@@ -42,7 +45,7 @@ internal class AlarmBook {
         val now = list.associateBy { it.id }
         // Gone, or worse than when it was silenced: it rings again.
         quiet.entries.removeAll { (id, rank) -> now[id]?.let { it.rank > rank } ?: true }
-        untaken.removeAll { it !in quiet || now[it]?.sound != true }
+        untaken.entries.removeAll { (id, _) -> id !in quiet || now[id]?.sound != true }
         return view()
     }
 
@@ -50,7 +53,7 @@ internal class AlarmBook {
     fun silence(id: String): Alarm? {
         val alarm = alarms.firstOrNull { it.id == id } ?: return null
         quiet[id] = alarm.rank
-        untaken += id
+        if (alarm.action != null) untaken[id] = alarm.action else untaken -= id
         return alarm
     }
 
@@ -58,9 +61,10 @@ internal class AlarmBook {
      * The alarms silenced here that the server has never shown as silenced: to be said again to a
      * plugin that connects anew, since the Silence may have gone with the last connection. One the
      * server did take is not among them, so an alarm a restarted server raises again keeps
-     * sounding on the boat's other screens.
+     * sounding on the boat's other screens; nor is one that offers something else by now than what
+     * the owner asked for.
      */
-    fun untaken(): List<Alarm> = alarms.filter { it.id in untaken }
+    fun untaken(): List<Alarm> = alarms.filter { it.action != null && untaken[it.id] == it.action }
 
     /** Every alarm forgotten: the server stopped. */
     fun clear(): View {

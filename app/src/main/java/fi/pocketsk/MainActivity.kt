@@ -131,6 +131,10 @@ class MainActivity : ComponentActivity() {
      */
     private var stopsWhenAsked = 0
 
+    /** Whether the server, now in [state] after [stops], came to rest since the webapp was asked for, but for the stop it waits for. */
+    private fun stoppedSinceAsked(state: ServerState, stops: Int): Boolean =
+        stops - stopsWhenAsked !in 0..(if (startWhenStopped) 1 else 0) || (startWhenStopped && state is ServerState.Failed)
+
     private val serverObserver = ServerStatus.Observer { state ->
         val before = model.server
         val wasActive = before.isActive
@@ -139,8 +143,7 @@ class MainActivity : ComponentActivity() {
         // Counted rather than told from [state] and [before], which miss a stop with a start right
         // after it. The one stop a webapp may be waiting for is no reason to drop it.
         val stops = ServerStatus.stops
-        val stopped = stops - stopsWhenAsked !in 0..(if (startWhenStopped) 1 else 0)
-        if (stopped || (startWhenStopped && state is ServerState.Failed)) {
+        if (stoppedSinceAsked(state, stops)) {
             // The server gave up (the Dock and the notification say why), a restart or rollback
             // that was stopping it included, or was stopped before it answered (from the Dock, the
             // tile or the notification): the webapp asked for is dropped, or it would open by
@@ -481,7 +484,14 @@ class MainActivity : ComponentActivity() {
             null -> return
             false -> pendingWebapp = null
             true -> {
-                if (!ServerStatus.state.isActive) startServer()
+                val (state, stops) = synchronized(ServerStatus) { ServerStatus.state to ServerStatus.stops }
+                if (stoppedSinceAsked(state, stops)) {
+                    // Stopped since, and this screen is about to hear of it: not started again.
+                    pendingWebapp = null
+                    startWhenStopped = false
+                    return
+                }
+                if (!state.isActive) startServer()
                 openPendingWebapp()
             }
         }

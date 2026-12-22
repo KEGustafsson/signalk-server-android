@@ -230,11 +230,11 @@ test("the boat's alarms reach the phone, and its Silence is done through the ser
     { id, path: "notifications.navigation.anchor", state: "alarm", message: "Anchor dragging", sound: true, action: "silence" },
   ]);
   assert.equal(p.statusNow().alarms.length, 1);
-  conn.write(`${JSON.stringify({ t: "silence", id })}\n`);
+  conn.write(`${JSON.stringify({ t: "silence", id, action: "silence" })}\n`);
   await until(() => calls.length === 1);
   assert.deepEqual(calls, [["silence", id]]);
   assert.ok(app.debugs.includes(`the phone asked to silence ${id}`));
-  conn.write(`${JSON.stringify({ t: "silence", id: "notifications.unknown" })}\n`);
+  conn.write(`${JSON.stringify({ t: "silence", id: "notifications.unknown", action: "silence" })}\n`);
   await until(() => app.debugs.includes("the phone silenced notifications.unknown on the phone alone"));
   onDelta({ updates: [{ values: [{ path: "notifications.navigation.anchor", value: null }] }] });
   onDelta({});
@@ -569,12 +569,12 @@ test("satellite mode sends the phone's sensors and serial sentences to the main 
   const localId = "84eb1f2a-3c4d-4e5f-8a6b-7c8d9e0f1a2b";
   made[0].onmessage({ data: JSON.stringify({ context: "vessels.urn:mrn:signalk:uuid:main", updates: [{ $source: "x.y", values: [{ path: "notifications.bilge", value: { state: "alarm", id: mainId } }] }] }) });
   onNotice({ updates: [{ values: [{ path: "notifications.bilge", value: { id: localId, state: "alarm", message: "Bilge", status: {} } }] }] });
-  conn.write(`${JSON.stringify({ t: "silence", id: localId })}\n`);
+  conn.write(`${JSON.stringify({ t: "silence", id: localId, action: "silence" })}\n`);
   await until(() => posts.length === 1);
   assert.equal(posts[0], `http://192.168.1.9:3000/signalk/v2/api/notifications/${mainId}/silence`);
   // Acknowledged meanwhile: the phone's Silence, sent before it heard, does nothing on either server.
   onNotice({ updates: [{ values: [{ path: "notifications.bilge", value: { id: localId, state: "alarm", message: "Bilge", status: { acknowledged: true } } }] }] });
-  conn.write(`${JSON.stringify({ t: "silence", id: localId })}\n`);
+  conn.write(`${JSON.stringify({ t: "silence", id: localId, action: "silence" })}\n`);
   await until(() => app.debugs.includes(`the phone silenced ${localId} on the phone alone`));
   assert.equal(posts.length, 1);
 });

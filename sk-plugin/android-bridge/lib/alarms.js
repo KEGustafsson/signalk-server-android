@@ -91,16 +91,16 @@ class Alarms {
   }
 
   /**
-   * The phone's Silence for the alarm `id`: silenced or acknowledged through the server, as it
-   * allows. Returns the alarm's action (`silence`, `acknowledge`) whether or not this server could
-   * do it, since the boat's main server may still (index.js); null when it has none, which the
-   * phone already knew from the action it was sent.
+   * The phone's Silence for the alarm `id`: silenced or acknowledged through the server, `asked`
+   * being the one the owner was shown. An alarm that offers the other by now has changed since
+   * (an emergency is acknowledged, not silenced), and is left for the owner to see. Returns the alarm's action (`silence`, `acknowledge`) whether or not this server could
+   * do it, since the boat's main server may still (index.js); null when it does not offer it.
    */
-  silence(id) {
+  silence(id, asked) {
     for (const [path, value] of this.byPath) {
       if (idOf(path, value) !== id) continue;
       const action = this.actionOf(value);
-      if (action === null) return null;
+      if (action === null || action !== asked) return null;
       // Nothing to do it with here: the boat's main server may still do it (index.js).
       if (!this.api) return action;
       try {

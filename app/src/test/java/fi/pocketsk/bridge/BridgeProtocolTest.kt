@@ -40,7 +40,7 @@ class BridgeProtocolTest {
         for (control in listOf(
             BridgeProtocol.hello("1.1"),
             BridgeProtocol.glance(true),
-            BridgeProtocol.silence("x"),
+            BridgeProtocol.silence("x", "silence"),
             BridgeProtocol.satellite(null),
             BridgeProtocol.devices(emptyList()),
         )) assertFalse(control, BridgeProtocol.isReading(control))
@@ -305,8 +305,8 @@ class BridgeProtocolTest {
     }
 
     @Test
-    fun aSilenceNamesTheAlarm() {
-        assertEquals("""{"t":"silence","id":"notifications.mob"}""", BridgeProtocol.silence("notifications.mob"))
+    fun aSilenceNamesTheAlarmAndWhatWasAsked() {
+        assertEquals("""{"t":"silence","id":"notifications.mob","action":"acknowledge"}""", BridgeProtocol.silence("notifications.mob", "acknowledge"))
     }
 
     @Test

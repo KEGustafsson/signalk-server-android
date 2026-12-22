@@ -347,8 +347,11 @@ internal object BridgeProtocol {
 
     private val READINGS = listOf("""{"t":"sensor",""", """{"t":"serial",""", """{"t":"adv",""")
 
-    /** The owner silenced the alarm [id] on the phone: the plugin silences it on the server as it may. */
-    fun silence(id: String): String = """{"t":"silence","id":${Json.quote(id)}}"""
+    /**
+     * The owner silenced the alarm [id] on the phone: the plugin does [action] on the server, what
+     * the alarm offered then, and nothing when it offers another by now (it became an emergency).
+     */
+    fun silence(id: String, action: String): String = """{"t":"silence","id":${Json.quote(id)},"action":${Json.quote(action)}}"""
 
     /** Largest read put into one `serial` line: 16 KiB is 22 KiB of base64. */
     const val MAX_SERIAL_BYTES = 16 * 1024

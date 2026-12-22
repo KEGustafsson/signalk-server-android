@@ -136,6 +136,7 @@ internal class Bridge(context: Context, private val log: ServerLog) {
         synchronized(serving) {
             if (!p.isOpen) return
             peer = p
+            alarms.connected()
         }
         p.send(BridgeProtocol.hello(BuildConfig.VERSION_NAME))
         // The device list is sent on change only; a new plugin has not heard it.

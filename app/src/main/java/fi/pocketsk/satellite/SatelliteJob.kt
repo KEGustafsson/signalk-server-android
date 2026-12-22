@@ -288,6 +288,15 @@ internal object SatelliteJob {
                     return
                 }
                 is Satellite.Outcome.Refused -> {
+                    if (outcome.why == Satellite.Why.ALREADY_ASKED && href == null) {
+                        // The request in the way may be this phone's own, whose late answer an
+                        // earlier run kept while this one was asking ([keep]): it is polled.
+                        href = synchronized(this) { prefs.href?.takeIf { gen == generation && prefs.askedOf == url } }
+                        if (href != null) {
+                            resumed = true
+                            continue
+                        }
+                    }
                     if (outcome.why == Satellite.Why.EXPIRED && resumed) {
                         resumed = false
                         href = null
