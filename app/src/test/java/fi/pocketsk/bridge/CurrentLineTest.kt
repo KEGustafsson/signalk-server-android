@@ -22,21 +22,26 @@ class CurrentLineTest {
                 value.also {
                     if (first.getAndSet(false)) {
                         hasRead.countDown()
-                        goOn.await(5, TimeUnit.SECONDS)
+                        goOn.await()
                     }
                 }
             },
             send = { sent += it },
         )
         val connecting = thread { line.tell() }
-        assertTrue(hasRead.await(5, TimeUnit.SECONDS))
-        value = "off"
-        val stopping = thread { line.tell() }
-        // Until the second waits for the first, or has overtaken it, which it must not.
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-        while (stopping.state != Thread.State.BLOCKED && stopping.isAlive && System.nanoTime() < deadline) Thread.sleep(1)
-        assertTrue(stopping.state == Thread.State.BLOCKED || !stopping.isAlive)
-        goOn.countDown()
+        val stopping: Thread
+        try {
+            assertTrue(hasRead.await(5, TimeUnit.SECONDS))
+            value = "off"
+            stopping = thread { line.tell() }
+            // Until the second waits for the first, or has overtaken it, which it must not.
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (stopping.state != Thread.State.BLOCKED && stopping.isAlive && System.nanoTime() < deadline) Thread.sleep(1)
+            assertTrue(stopping.state == Thread.State.BLOCKED || !stopping.isAlive)
+        } finally {
+            // Only now, so the first has not sent before the second was seen to wait.
+            goOn.countDown()
+        }
         connecting.join(5_000)
         stopping.join(5_000)
         assertEquals(listOf("followed", "off"), sent)
