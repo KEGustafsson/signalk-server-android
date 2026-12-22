@@ -56,14 +56,11 @@
 const childProcess = require("node:child_process");
 const Module = require("node:module");
 const net = require("node:net");
-const path = require("node:path");
 const workerThreads = require("node:worker_threads");
 
 const ENV = "POCKETSK_LOOPBACK";
 const LOOPBACK = "127.0.0.1";
 const INSTALLED = Symbol.for("pocketsk.loopback");
-/** This file as a NODE_OPTIONS names it: its directory too, but not where that is, which has two names on Android. */
-const PRELOAD_NAME = `${path.basename(__dirname)}/${path.basename(__filename)}`;
 /**
  * signalk-server's modules that announce it: the request, the file that makes it (`dist` was `lib`
  * in the server's early 2.x releases) and what is given instead.
@@ -133,13 +130,17 @@ function argumentsOf(options) {
   return found;
 }
 
-/** Whether a NODE_OPTIONS loads this file: names it in a `--require`, not only somewhere. */
+/**
+ * Whether a NODE_OPTIONS loads this file: names it, whole, in a `--require`. Where it is has two
+ * names on Android; one that names it by the other is given this name too, once, and a file loaded
+ * twice does its work once.
+ */
 function loadsThis(options) {
   if (typeof options !== "string") return false;
   const args = argumentsOf(options);
   return args.some((arg, i) => {
     const file = /^--require=(.*)$/s.exec(arg)?.[1] ?? (["--require", "-r"].includes(args[i - 1]) ? arg : "");
-    return file.replace(/\\/g, "/").endsWith(`/${PRELOAD_NAME}`);
+    return file === __filename;
   });
 }
 

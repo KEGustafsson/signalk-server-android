@@ -282,8 +282,7 @@ test("a child process stays on the loopback whatever environment it is given", a
 
 test("kept: an environment that keeps its process here is not touched, any other gets what it lacks", () => {
   const load = `--require="${PRELOAD}"`;
-  // The phone names the file by another path than the one it was loaded from.
-  const usual = { [m.ENV]: "1", NODE_OPTIONS: '--max-old-space-size=512 --require="/data/user/0/fi.pocketsk/preload/loopback.js"' };
+  const usual = { [m.ENV]: "1", NODE_OPTIONS: `--max-old-space-size=512 ${load}` };
   assert.equal(m.kept(usual), usual);
   const pairs = Object.entries(usual).map(([k, v]) => `${k}=${v}`);
   assert.equal(m.keptPairs(pairs), pairs);
@@ -292,11 +291,14 @@ test("kept: an environment that keeps its process here is not touched, any other
   assert.deepEqual(m.kept(Object.create({ A: "1" })).A, "1", "inherited names go with it, as Node takes them");
   const inherited = Object.create(usual);
   assert.deepEqual(m.kept(inherited), usual, "what is only inherited is made its own");
-  // This file named elsewhere than in a --require does not load it.
-  for (const other of ["--redirect-warnings=/tmp/preload/loopback.js", '--title="--require /x/preload/loopback.js"', "--require=/x/preload/loopback.js.bak", "--require=/x/mypreload/loopback.js"]) {
-    assert.equal(m.kept({ [m.ENV]: "1", NODE_OPTIONS: other }).NODE_OPTIONS, `${load} ${other}`);
+  // This file named elsewhere than in a --require does not load it, and one of the same name is another.
+  const others = [`--redirect-warnings=${PRELOAD}`, `--title="--require ${PRELOAD}"`, `--require="${PRELOAD}.bak"`, "--require=/tmp/preload/loopback.js", "--require=loopback.js"];
+  for (const other of others) {
+    const once = m.kept({ [m.ENV]: "1", NODE_OPTIONS: other });
+    assert.equal(once.NODE_OPTIONS, `${load} ${other}`);
+    assert.equal(m.kept(once), once, "and nothing more the next time");
   }
-  for (const same of ["-r /x/preload/loopback.js", "--no-warnings --require /x/preload/loopback.js", '--require "/a b/preload/loopback.js"', '"--require=C:\\\\x\\\\preload\\\\loopback.js"']) {
+  for (const same of [`-r "${PRELOAD}"`, `--no-warnings --require "${PRELOAD}"`, `"--require=${PRELOAD}"`]) {
     const env = { [m.ENV]: "1", NODE_OPTIONS: same };
     assert.equal(m.kept(env), env, same);
   }
