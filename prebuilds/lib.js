@@ -245,4 +245,4 @@ function admitted(published, built, files, packages, view) {
   return built;
 }
 
-module.exports = { INDEX_FORMAT, NAPI, nodeAbi, parseVersion, compareVersions, pickVersions, assetName, isAarch64SharedObject, abiOf, loadsUnder, preGypArgs, gypArgs, has, isEntry, checkIndex, parseIndex, mergeIndex, admitted };
+module.exports = { INDEX_FORMAT, NAPI, nodeAbi, parseVersion, pickVersions, assetName, isAarch64SharedObject, abiOf, loadsUnder, preGypArgs, gypArgs, has, isEntry, checkIndex, parseIndex, mergeIndex, admitted };

@@ -230,4 +230,4 @@ class Ble {
   }
 }
 
-module.exports = { Ble, parseAd, record, forServer, shortUuid, longUuid, MAC, MAX_DATA, NO_GATT };
+module.exports = { Ble, parseAd, record, forServer, shortUuid, longUuid, MAC, NO_GATT };

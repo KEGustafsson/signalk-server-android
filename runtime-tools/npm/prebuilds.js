@@ -478,4 +478,4 @@ function report(result) {
   };
 }
 
-module.exports = { RELEASE_URL, MARKER, MISSING_DIR, missingFile, INSTALL_COMMANDS, installRoot, loadsUnder, runtimeAbi, checkIndex, pick, findAddons, preGypFile, hasOwnBuild, untar, place, report };
+module.exports = { MARKER, MISSING_DIR, missingFile, installRoot, loadsUnder, runtimeAbi, checkIndex, pick, findAddons, preGypFile, untar, place, report };
