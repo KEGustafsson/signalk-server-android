@@ -68,7 +68,7 @@
     <string name="perm_full_screen_why">Lets a boat\'s alarm, such as an anchor alarm, wake the phone and fill its locked screen. Without it the alarm still rings, as a notification.</string>
     <string name="perm_full_screen_open">Open the setting</string>
     <string name="perm_autostart">Start the server when the phone starts</string>
-    <string name="perm_autostart_why">While this is off, the server stays stopped after a restart or a flat battery until you start it.</string>
+    <string name="perm_autostart_why">While this is off, the server does not start by itself after the phone restarts or its battery runs flat.</string>
 
     <!-- The Dock (docs/PLAN.md §8.1) -->
     <!-- Debug builds only: opens the runtime checks screen (src/debug). -->
