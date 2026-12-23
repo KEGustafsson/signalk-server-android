@@ -69,26 +69,14 @@ internal class ServerPrefs(context: Context) {
      */
     var lanAccess by flag(LAN_ACCESS, default = true)
 
-    /** Start the server when the phone has booted, as its owner set it; null while they have not. */
-    var autostart: Boolean?
-        get() = if (prefs.contains(AUTOSTART)) prefs.getBoolean(AUTOSTART, false) else null
-        set(value) = prefs.edit { if (value == null) remove(AUTOSTART) else putBoolean(AUTOSTART, value) }
+    /** Start the server when the phone has booted. */
+    var autostart by flag(AUTOSTART)
 
     /**
      * The setup wizard has been opened on a phone set up from new: with a server installed too, it
      * goes on until it is finished ([setupDone]).
      */
     var settingUp by flag(SETTING_UP)
-
-    /**
-     * Whether the phone's start starts the server too ([AdminUser.startsWithPhone]): as the owner
-     * set it ([autostart]). While they have not, a phone set up from new ([settingUp]) does so once
-     * the setup is finished and the server [hasAdmin], since a boat's server is expected back after
-     * a flat battery, and not before: with [lanAccess] on, anyone on the boat's network could make
-     * that user, on a server nobody is looking after. A phone set up before this keeps what it has.
-     */
-    fun startsWithPhone(hasAdmin: () -> Boolean): Boolean =
-        AdminUser.startsWithPhone(autostart, fresh = settingUp && setupDone, lanAccess, hasAdmin)
 
     /** The version promoted last whose health gate (docs/PLAN.md §5.2 step 6) has not closed yet. */
     val gateVersion: String?

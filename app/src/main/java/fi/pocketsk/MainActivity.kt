@@ -51,7 +51,6 @@ import fi.pocketsk.power.PowerPrefs
 import fi.pocketsk.power.PowerProfile
 import fi.pocketsk.satellite.Satellite
 import fi.pocketsk.satellite.SatelliteJob
-import fi.pocketsk.server.AdminUser
 import fi.pocketsk.server.Backup
 import fi.pocketsk.server.BackupJob
 import fi.pocketsk.server.DataStore
@@ -113,9 +112,6 @@ class MainActivity : ComponentActivity() {
 
     /** A server is installed already as the wizard opens, which goes on from there. Set before [setupDone]. */
     private var setupInstalled = false
-
-    /** The server has its admin user ([refreshAdmin]). */
-    private var hasAdmin = false
 
     /** The webapp asked for and not opened yet. Main thread only; kept across a rotation. */
     private var pendingWebapp: WebappRequest? = null
@@ -196,10 +192,8 @@ class MainActivity : ComponentActivity() {
     private val backupObserver = BackupJob.Observer { state ->
         runOnUiThread {
             model.backup = state
-            // The plugins npm put back may be webapps, or need an addon that has no Android build;
-            // the server's users came back with it.
+            // The plugins npm put back may be webapps, or need an addon that has no Android build.
             if (state is BackupJob.State.Restored) {
-                refreshAdmin()
                 refreshWebapps()
                 refreshMissingBuilds()
             }
@@ -209,9 +203,7 @@ class MainActivity : ComponentActivity() {
     private val resetObserver = ResetJob.Observer { state ->
         runOnUiThread {
             model.reset = state
-            // The server's users went with the settings, also where a reset failed on the way.
-            if (state is ResetJob.State.Done || state is ResetJob.State.Failed) refreshAdmin()
-            // So did the plugins and the webapps.
+            // The plugins and webapps went with the settings.
             if (state is ResetJob.State.Done) {
                 refreshWebapps()
                 refreshMissingBuilds()
@@ -280,7 +272,6 @@ class MainActivity : ComponentActivity() {
             if (done) prefs.setupDone = true else prefs.settingUp = true
             runOnUiThread {
                 setupInstalled = live
-                refreshPermissions()
                 setupDone = done
                 serveWebapp(start = true)
             }
@@ -371,8 +362,6 @@ class MainActivity : ComponentActivity() {
         model.installerStuck = AppUpdater.staleSession
         // Settings opened from here (battery, an app permission) may have changed something.
         refreshPermissions()
-        // The admin user made in the browser meanwhile.
-        refreshAdmin()
         refreshAddress()
         // A card put in or taken out while the app was in the background.
         refreshStorage()
@@ -982,16 +971,12 @@ class MainActivity : ComponentActivity() {
         prefs.lanAccess = on
         model.lanAccess = on
         SignalKService.restart(this)
-        // Who reaches the server decides on its start with the phone too.
-        refreshPermissions()
         if (on) askPermissions()
     }
 
     private fun finishSetup(startServer: Boolean) {
         prefs.setupDone = true
         setupDone = true
-        // The server starts with the phone only from here on.
-        refreshPermissions()
         if (startServer) startServer()
     }
 
@@ -1102,22 +1087,6 @@ class MainActivity : ComponentActivity() {
         if (!open(Intent.createChooser(send, getString(R.string.dock_log_share)))) Toast.makeText(this, R.string.dock_log_share_none, Toast.LENGTH_LONG).show()
     }
 
-    /** The number of the latest [refreshAdmin], main thread: like [webappScan], a resume and a reset can overlap. */
-    private var adminScan = 0
-
-    /** Whether the server has its admin user by now, which its start with the phone waits for ([ServerPrefs.startsWithPhone]). */
-    private fun refreshAdmin() {
-        val scan = ++adminScan
-        transportThread("dock-admin", onError = {}) {
-            val has = AdminUser.exists(runtime.configDir)
-            runOnUiThread {
-                if (scan != adminScan) return@runOnUiThread
-                hasAdmin = has
-                refreshPermissions()
-            }
-        }
-    }
-
     /** The cards and their room: Android makes its folders on them as it lists them, so off the main thread. */
     private fun refreshStorage() {
         transportThread("dock-storage", onError = {}) {
@@ -1172,8 +1141,7 @@ class MainActivity : ComponentActivity() {
                 null
             },
             batteryUnrestricted = getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(packageName) == true,
-            autostart = prefs.startsWithPhone { hasAdmin },
-            autostartWaits = prefs.autostart == null && prefs.settingUp && prefs.lanAccess && !hasAdmin,
+            autostart = prefs.autostart,
         )
         // Allowed to draw over other apps, or not, in the settings opened from here: the overlay follows.
         val night = NightFilter.of(this)

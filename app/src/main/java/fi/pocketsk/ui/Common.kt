@@ -340,7 +340,7 @@ internal fun PermissionRows(permissions: PermissionsView, actions: AppActions) {
     SwitchRow(
         stringResource(R.string.perm_autostart),
         permissions.autostart,
-        detail = if (permissions.autostartWaits) stringResource(R.string.perm_autostart_waits) else null,
+        detail = if (permissions.autostart) null else stringResource(R.string.perm_autostart_why),
         onChange = actions::setAutostart,
     )
 }

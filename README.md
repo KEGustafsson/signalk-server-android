@@ -51,7 +51,7 @@ A short setup walks you through five steps:
    - **Unrestricted battery**, so Android does not stop the server overnight. The app opens the right page and says what to tap.
    - **Precise location**, if you want the phone's GPS in Signal K.
 
-   Once the server has its admin user (the next step), it also starts when the phone starts. Here you can switch that on sooner, or off.
+   Turn on **Start the server when the phone starts** here too, so the server comes back by itself after a flat battery.
 5. **Start the server.** Once it runs, tap **Open the admin UI**. Create the admin user there first, as on any Signal K server. Then add plugins and webapps (Freeboard-SK, KIP and many more) from its **App Store**.
 
 You can change everything from step 4 later under **Phone → Permissions**.
