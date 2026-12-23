@@ -63,28 +63,25 @@ object Tar {
         return files
     }
 
-    /** What [look] saw: the text of the package's own package.json, null when it has none, and which files it holds of those asked about. */
-    class Package(val json: String?, val files: Set<String>)
-
     /**
-     * Looks into the package in the gzip-compressed tar read from [input], for its package.json and
-     * for [files], paths in the package. As npm does, the first part of every name is dropped,
-     * whatever it is (`package/` in npm's own). Reads [input] to its end and writes nothing, so an
-     * archive that is cut off or damaged throws an [IOException] here, before anyone counts on it,
-     * and so does one that unpacks to more than [limit] bytes, which no package does.
+     * Looks into the package in the gzip-compressed tar read from [input] for the files at [paths]
+     * in it: those it holds, with their text, which is left empty for one over a megabyte. As npm
+     * does, the first part of every name is dropped, whatever it is (`package/` in npm's own). Reads
+     * [input] to its end and writes nothing, so an archive that is cut off or damaged throws an
+     * [IOException] here, before anyone counts on it, and so does one that unpacks to more than
+     * [limit] bytes, which no package does.
      */
-    fun look(input: InputStream, files: Set<String> = emptySet(), limit: Long = MAX_UNPACKED): Package {
+    fun look(input: InputStream, paths: Set<String>, limit: Long = MAX_UNPACKED): Map<String, String> {
         val unzipped = Limited(GZIPInputStream(input, BUFFER), limit)
-        var json: String? = null
-        val found = mutableSetOf<String>()
+        val found = mutableMapOf<String, String>()
         entries(DataInputStream(unzipped)) { data, type, name, size, _ ->
             val path = name.split('/').drop(1).filter { it.isNotEmpty() && it != "." }.joinToString("/")
-            val file = type == FILE || type == FILE_OLD
-            if (file && path in files) found += path
-            if (file && path == "package.json" && size <= MAX_PACKAGE_JSON) {
-                json = String(ByteArray(size.toInt()).also { data.readFully(it) }, Charsets.UTF_8)
+            val asked = (type == FILE || type == FILE_OLD) && path in paths
+            if (asked && size <= MAX_TEXT) {
+                found[path] = String(ByteArray(size.toInt()).also { data.readFully(it) }, Charsets.UTF_8)
                 skipPadding(data, size)
             } else {
+                if (asked) found[path] = ""
                 skip(data, size)
             }
         }
@@ -93,7 +90,7 @@ object Tar {
         do {
             val n = unzipped.read(rest)
         } while (n >= 0)
-        return Package(json, found)
+        return found
     }
 
     /** [input], which fails once more than [limit] bytes came out of it: a small gzip file can unpack without end. */
@@ -251,8 +248,8 @@ object Tar {
     private const val BUFFER = 1 shl 16
     /** Larger than any path a pax or GNU name record would hold; anything bigger is not one. */
     private const val MAX_METADATA = 1L shl 16
-    /** Far larger than any package.json; signalk-server's is 8 KB. */
-    private const val MAX_PACKAGE_JSON = 1L shl 20
+    /** Far larger than any file whose text is asked for: signalk-server's package.json is 8 KB. */
+    private const val MAX_TEXT = 1L shl 20
     /** Signalk-server unpacks to 24 MB; one with all its dependencies in it to some hundreds. */
     private const val MAX_UNPACKED = 1L shl 30
     private const val EXEC_BITS = 0b001_001_001L

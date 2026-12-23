@@ -37,14 +37,16 @@ internal data class ServerVersion(
     override fun toString(): String = text
 
     companion object {
-        private val PATTERN = Regex("""^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$""")
+        /** What follows the numbers: parts with a dot between them, none of them empty. */
+        private const val IDS = """[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*"""
+
+        private val PATTERN = Regex("""^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-($IDS))?(?:\+$IDS)?$""")
 
         /** Null for anything npm would not call a version. */
         fun parse(text: String): ServerVersion? {
             val m = PATTERN.matchEntire(text.trim()) ?: return null
             val (major, minor, patch, pre) = m.destructured
             val ids = if (pre.isEmpty()) emptyList() else pre.split('.')
-            if (ids.any { it.isEmpty() }) return null
             return ServerVersion(
                 major.toIntOrNull() ?: return null,
                 minor.toIntOrNull() ?: return null,

@@ -197,7 +197,7 @@ class TarTest {
         }
     }
 
-    private fun packageJson(bytes: ByteArray) = Tar.look(ByteArrayInputStream(bytes)).json
+    private fun packageJson(bytes: ByteArray) = Tar.look(ByteArrayInputStream(bytes), setOf("package.json"))["package.json"]
 
     @Test
     fun findsThePackagesOwnPackageJsonWhateverItsDirectoryIsCalled() {
@@ -220,24 +220,24 @@ class TarTest {
     @Test
     fun tellsWhichOfTheFilesAskedAboutThePackageHolds() {
         val tgz = TarBuilder()
-            .file("package/bin/run", "x").file("package/other", "x").entry("package/lib", type = '5')
+            .file("package/bin/run", "go").file("package/other", "x").entry("package/lib", type = '5')
+            .file("package/large.js", "x".repeat((1 shl 20) + 1))
             .entry("package/link", type = '2').file("package/deep/dist/index.js", "x").file("package/package.json", "own")
             .tgz()
-        val found = Tar.look(ByteArrayInputStream(tgz), setOf("bin/run", "lib", "link", "dist/index.js", "package.json"))
-        assertEquals(setOf("bin/run", "package.json"), found.files)
-        assertEquals("own", found.json)
+        val found = Tar.look(ByteArrayInputStream(tgz), setOf("bin/run", "large.js", "lib", "link", "dist/index.js", "package.json"))
+        assertEquals(mapOf("bin/run" to "go", "large.js" to "", "package.json" to "own"), found)
     }
 
     @Test
     fun aPackageThatUnpacksToMoreThanAnyDoesIsRefusedBeforeItsEnd() {
         val tar = TarBuilder().file("package/package.json", "own").file("package/zeros", "0".repeat(100_000))
         val size = tar.tar().size.toLong()
-        assertEquals("own", Tar.look(ByteArrayInputStream(tar.tgz()), limit = size).json)
-        assertThrows(Tar.TarException::class.java) { Tar.look(ByteArrayInputStream(tar.tgz()), limit = size - 1) }
+        assertEquals(emptyMap<String, String>(), Tar.look(ByteArrayInputStream(tar.tgz()), emptySet(), limit = size))
+        assertThrows(Tar.TarException::class.java) { Tar.look(ByteArrayInputStream(tar.tgz()), emptySet(), limit = size - 1) }
         // One that never ends, too: what follows the archive counts.
         val endless = tar.tar() + ByteArray(1 shl 20)
         val tgz = ByteArrayOutputStream().also { b -> GZIPOutputStream(b).use { it.write(endless) } }.toByteArray()
-        assertThrows(Tar.TarException::class.java) { Tar.look(ByteArrayInputStream(tgz), limit = size + 1000) }
+        assertThrows(Tar.TarException::class.java) { Tar.look(ByteArrayInputStream(tgz), emptySet(), limit = size + 1000) }
     }
 
     @Test

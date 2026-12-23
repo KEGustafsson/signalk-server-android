@@ -11,6 +11,14 @@ class ServerVersionTest {
     private fun v(text: String) = requireNotNull(ServerVersion.parse(text)) { text }
 
     @Test
+    fun noPartOfAVersionIsEmpty() {
+        for (good in listOf("2.38.2+a.b", "2.38.2-beta.1+a-b.0", "2.38.2-a-b", "2.38.2--")) assertEquals(good, ServerVersion.parse(good)?.toString())
+        for (bad in listOf("2.38.2+a..b", "2.38.2+", "2.38.2+.a", "2.38.2+a.", "2.38.2-a..b", "2.38.2-", "2.38.2-.a", "2.38.2-a.", "2.38.2-+a")) {
+            assertNull(bad, ServerVersion.parse(bad))
+        }
+    }
+
+    @Test
     fun parsesReleasesAndPrereleases() {
         val release = v("2.33.0")
         assertEquals(listOf(2, 33, 0), listOf(release.major, release.minor, release.patch))

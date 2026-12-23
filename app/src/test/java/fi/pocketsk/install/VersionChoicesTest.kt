@@ -199,10 +199,14 @@ class VersionChoicesTest {
     @Test
     fun onlyAWholeSignalkServerThatWasBuiltIsTaken() {
         val json = "package/package.json" to """{ "name": "signalk-server", "version": "2.38.2", "dependencies": { "a": "1" } }"""
-        val start = "package/bin/signalk-server" to "require('../dist')"
+        val start = "package/bin/signalk-server" to "#!/usr/bin/env node\nconst Server = require('../dist')\nnew Server().start()\n"
         val built = "package/dist/index.js" to "x"
         assertTrue(isServer(tgz(json, start, built)))
-        assertTrue("as versions before `dist` have it", isServer(tgz(json, start, "package/lib/index.js" to "x")))
+        val older = "package/bin/signalk-server" to "const Server = require('../lib')"
+        assertTrue("built as versions before `dist` are", isServer(tgz(json, older, "package/lib/index.js" to "x")))
+        assertFalse("another version's build", isServer(tgz(json, start, "package/lib/index.js" to "x")))
+        assertTrue("a test build's own place", isServer(tgz(json, "package/bin/signalk-server" to "require(\"./../out/main\")", "package/out/main.js" to "x")))
+        assertTrue("all in the script itself", isServer(tgz(json, "package/bin/signalk-server" to "require('http')")))
         assertFalse("its name alone", isServer(tgz(json)))
         assertFalse("packed before it was built", isServer(tgz(json, start, "package/src/index.ts" to "x")))
         assertFalse("nothing to start", isServer(tgz(json, built)))
@@ -219,5 +223,15 @@ class VersionChoicesTest {
         assertFalse("cut off", isServer(whole.copyOf(whole.size - 1)))
         assertFalse("no archive", isServer("a letter".toByteArray()))
         assertFalse("gone since it was picked", VersionChoices.isServer(File(tmp.root, "gone.tgz")))
+    }
+
+    @Test
+    fun aStartScriptSaysWhatItLoads() {
+        fun first(script: String) = VersionChoices.loadedBy(script).map { it.first() }
+        assertEquals(listOf("dist"), first("const Server = require('../dist')"))
+        assertEquals(listOf("dist/index.js", "bin/env"), first("import Server from \"../dist/index.js\"\nawait import( './env' )"))
+        assertEquals(listOf("a", "b"), first("require('../a'); require('../b/')"))
+        assertEquals(emptyList<String>(), first("require('http')\n  // require('../lib')\nconst from = '../x'"))
+        assertEquals(listOf("dist", "dist.js", "dist.json", "dist/package.json", "dist/index.js"), VersionChoices.loadedBy("require('../dist')").single())
     }
 }

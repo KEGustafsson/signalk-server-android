@@ -126,19 +126,34 @@ internal object VersionChoices {
      * version.
      */
     fun isServer(tgz: File): Boolean = try {
-        val found = tgz.inputStream().use { Tar.look(it, BUILT + NodeRuntime.SERVER_MAIN) }
-        val json = found.json?.let(Json::parse) as? Map<*, *>
+        fun look(paths: Set<String>) = tgz.inputStream().use { Tar.look(it, paths) }
+        val own = look(setOf(PACKAGE_JSON, NodeRuntime.SERVER_MAIN))
+        val json = own[PACKAGE_JSON]?.let(Json::parse) as? Map<*, *>
+        val loaded = own[NodeRuntime.SERVER_MAIN]?.let(::loadedBy)
         json?.get("name") == InstallManager.PACKAGE &&
             (json["version"] as? String)?.let(ServerVersion::parse) != null &&
-            NodeRuntime.SERVER_MAIN in found.files && BUILT.any { it in found.files }
+            loaded != null && look(loaded.flatten().toSet()).keys.let { there -> loaded.all { places -> places.any(there::contains) } }
     } catch (_: IOException) {
         false
     } catch (_: Json.ParseException) {
         false
     }
 
-    /** What the start script loads, made when the server is built: `lib` in the versions before `dist`. */
-    private val BUILT = setOf("dist/index.js", "lib/index.js")
+    /**
+     * What signalk-server's start script, [script], loads of its own package, which is what building
+     * it makes: `../dist`, `../lib` in older versions. For each, the places Node looks for it. The
+     * script is asked, not the version, since a test build may keep it elsewhere.
+     */
+    internal fun loadedBy(script: String): List<List<String>> =
+        script.lines().filterNot { it.trimStart().startsWith("//") }.flatMap { LOADS.findAll(it) }.map { load ->
+            val path = File(NodeRuntime.SERVER_MAIN).resolveSibling(load.groupValues[1]).normalize().invariantSeparatorsPath
+            listOf(path, "$path.js", "$path.json", "$path/$PACKAGE_JSON", "$path/index.js")
+        }
+
+    private const val PACKAGE_JSON = "package.json"
+
+    /** A file of the package's own that a script loads: `require('../dist')`, or `from '../dist/index.js'`. */
+    private val LOADS = Regex("""\b(?:require|import|from)\s*\(?\s*['"](\.\.?/[^'"]+)['"]""")
 
     /** Signalk-server is 8 MB; one packed with all its dependencies in it is some tens. */
     private const val MAX_PACKAGE = 256L shl 20
