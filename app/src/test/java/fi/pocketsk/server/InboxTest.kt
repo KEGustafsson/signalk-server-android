@@ -8,6 +8,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 
 /** Files copied over USB into the inbox, taken into the server's data folders. */
@@ -57,6 +58,23 @@ class InboxTest {
         assertEquals(emptyList<String>(), box().take())
         assertEquals(Inbox.Waiting(1, 3), box().waiting())
         clock += Inbox.SETTLE_MS
+        assertEquals(listOf("charts/bay.mbtiles"), box().take())
+    }
+
+    @Test
+    fun aFileDatedAheadOfThePhonesClockIsTaken() {
+        // Copied from a computer three time zones to the east.
+        drop("charts/bay.mbtiles", "tiles", age = -3 * 3_600_000L)
+        assertEquals(listOf("charts/bay.mbtiles"), box().take())
+    }
+
+    @Test
+    fun aFileStaysUntilItsCopyIsWrittenOut() {
+        val f = drop("charts/bay.mbtiles", "tiles")
+        val gone = Inbox(inbox, config, { notes += it }, { Long.MAX_VALUE / 2 }, { clock }) { throw IOException("the card is gone") }
+        assertEquals(emptyList<String>(), gone.take())
+        assertEquals("charts/bay.mbtiles stays in the inbox: the card is gone", notes.last())
+        assertEquals("tiles", f.readText())
         assertEquals(listOf("charts/bay.mbtiles"), box().take())
     }
 

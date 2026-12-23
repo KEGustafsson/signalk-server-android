@@ -555,7 +555,7 @@ internal class Supervisor(
      * when it is put in ([storageMounted]), rather than given up on: the server without its
      * data would start as a new one, and so is one taken out in the middle of a move. A folder
      * that cannot be moved with the card in (a full card) gives up, with the data left whole
-     * where it was.
+     * where it was, unless it is only one the server has made since the others went there.
      */
     private fun placeData(): ServerState? {
         while (true) {

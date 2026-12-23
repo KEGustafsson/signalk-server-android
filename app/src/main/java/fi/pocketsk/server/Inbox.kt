@@ -5,6 +5,7 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
+import kotlin.math.abs
 
 /**
  * Files a laptop copied over USB, for the server's data folders (docs/PLAN.md §16 9.5.10). A
@@ -32,6 +33,8 @@ internal class Inbox(
     private val now: () -> Long = System::currentTimeMillis,
     /** The data's folder on the chosen card ([DataVolumes.Volume.root]); null: the phone. */
     private val card: File? = null,
+    /** Has a file on its disk or card itself, or throws ([FileTree.flush]): the inbox's own goes only then. */
+    private val flush: (File) -> Unit = FileTree::flush,
 ) {
     /** What waits in the inbox: [files] of [bytes] in all, those still being written among them. */
     data class Waiting(val files: Int, val bytes: Long)
@@ -86,6 +89,7 @@ internal class Inbox(
             Files.copy(f.toPath(), part, StandardCopyOption.REPLACE_EXISTING)
             part.toFile().setLastModified(f.lastModified())
             Files.move(part, real.resolve(f.name), StandardCopyOption.REPLACE_EXISTING)
+            flush(real.resolve(f.name).toFile())
         } catch (e: IOException) {
             // Half a copy would only take room from the next try; the inbox still has the file.
             Files.deleteIfExists(part)
@@ -101,7 +105,9 @@ internal class Inbox(
             if (!Files.isDirectory(d.toPath(), LinkOption.NOFOLLOW_LINKS) || !isDataFolder(d.name)) continue
             for (f in d.listFiles().orEmpty().sortedBy { it.name }) {
                 if (f.name.startsWith(".") || !Files.isRegularFile(f.toPath(), LinkOption.NOFOLLOW_LINKS)) continue
-                if (settledOnly && now() - f.lastModified() < SETTLE_MS) continue
+                // One dated ahead is done too: a copy under way has the phone's own time, and only
+                // one that has ended the computer's, which may be in another time zone.
+                if (settledOnly && abs(now() - f.lastModified()) < SETTLE_MS) continue
                 out += d.name to f
             }
         }

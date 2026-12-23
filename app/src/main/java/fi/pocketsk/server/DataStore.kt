@@ -28,7 +28,8 @@ import java.nio.file.attribute.BasicFileAttributes
  *
  * Every move is a copy into a staging folder (`.partial`) and a rename, and the source is renamed
  * aside (`.moved`) before it is deleted, so a process killed at any point leaves the data whole in
- * one place, and the next [place] carries on from what it finds. A card that already holds a
+ * one place, and the next [place] carries on from what it finds. It is deleted only once the copy
+ * is on the disk or card itself ([flush]). A card that already holds a
  * folder (charts copied onto it with a PC) is merged with, the phone's copy of a name taken there
  * kept as `<name>.from-phone`.
  *
@@ -42,14 +43,18 @@ internal class DataStore(
     private val note: (String) -> Unit,
     /** The bytes free on the volume of a folder ([DataVolumes.free] on the phone). */
     private val free: (File) -> Long,
+    /** Has a copy on its disk or card itself, or throws ([FileTree.flush]). */
+    private val flush: (File) -> Unit = FileTree::flush,
 ) {
     /**
      * Brings `.signalk` in line with [root], the folder on a card (null: the phone): folders on the
      * phone go there, links to another card's or a vanished card's folder come back first, and a
      * folder only the card has is linked. [moving] is told the folder's path under `.signalk` before
      * each copy. Throws [IOException] when a folder cannot be moved, with the data left whole where
-     * it was; a folder whose card is gone comes back to the phone empty, said in [note], since its
-     * data cannot be fetched and the server must still start.
+     * it was; but once the server has data at [root], a folder it has made since then that cannot be
+     * moved there (a full card) stays on the phone, said in [note]. So is a folder whose card is
+     * gone, which comes back to the phone empty, since its data cannot be fetched. The server must
+     * still start.
      */
     @Throws(IOException::class)
     fun place(root: File?, moving: (String) -> Unit = {}): Unit = synchronized(LOCK) {
@@ -64,6 +69,7 @@ internal class DataStore(
         }
         recover(configDir)
         recover(File(configDir, PLUGIN_DATA))
+        val inUse = root != null && folders(null).any { linkTarget(File(configDir, it), it)?.absolutePath == File(root, it).absolutePath }
         for (rel in folders(root)) {
             val here = File(configDir, rel)
             val there = root?.let { File(it, rel) }
@@ -81,7 +87,13 @@ internal class DataStore(
                 there == null -> Unit
                 isDir(here) -> {
                     moving(rel)
-                    toCard(here, there, rel)
+                    try {
+                        toCard(here, there, rel)
+                    } catch (e: IOException) {
+                        if (!inUse || !isDir(here)) throw e
+                        FileTree.deleteQuietly(File(there.path + PARTIAL))
+                        note("$rel stays on the phone for now: ${e.message ?: e}")
+                    }
                 }
                 !exists(here) && isDir(there) -> {
                     here.parentFile?.let { Files.createDirectories(it.toPath()) }
@@ -151,6 +163,7 @@ internal class DataStore(
         val from = if (isDir(src)) src else File(src.path + MOVED).takeIf { isDir(it) }
         if (from != null) {
             copyTree(from, partial, rel, "the phone")
+            flush(partial)
         } else {
             note("$rel was on a card that is not there; it starts again empty")
             Files.createDirectories(partial.toPath())
@@ -158,6 +171,8 @@ internal class DataStore(
         Files.delete(link.toPath())
         Files.move(partial.toPath(), link.toPath())
         if (from != null) {
+            // Its name too, now.
+            flush(link)
             val moved = if (from == src) File(src.path + MOVED).also { Files.move(src.toPath(), it.toPath()) } else from
             FileTree.delete(moved)
         }
@@ -169,7 +184,10 @@ internal class DataStore(
         val staging = File(there.path + PARTIAL)
         FileTree.delete(staging)
         copyTree(here, staging, rel, "the card")
+        flush(staging)
         if (!exists(there)) Files.move(staging.toPath(), there.toPath()) else merge(staging, there)
+        // Its name too, now.
+        flush(there)
         val moved = File(here.path + MOVED)
         Files.move(here.toPath(), moved.toPath())
         Files.createSymbolicLink(here.toPath(), there.toPath())
