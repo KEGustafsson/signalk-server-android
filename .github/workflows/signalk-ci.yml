@@ -27,7 +27,7 @@ permissions:
 
 jobs:
   plugin:
-    uses: SignalK/signalk-server/.github/workflows/plugin-ci.yml@55466a958cf2958542208fed559d70911888f1bb # v2.34.0
+    uses: SignalK/signalk-server/.github/workflows/plugin-ci.yml@2942cfaf74b9ba31818fd7437ba291c4008356b7 # v2.38.2
     with:
       working-directory: sk-plugin/android-bridge
       node-versions: '["24"]'
