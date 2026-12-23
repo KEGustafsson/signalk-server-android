@@ -593,6 +593,9 @@ test("whether an alarm still sounds on the main server is what its own stream sa
   assert.equal(s.says("notifications.bilge", undefined), null);
   notice("notifications.bilge", { state: "emergency", method: ["visual", "sound"], id });
   assert.equal(says("notifications.bilge"), true);
+  // Back to normal there, with no word on how it alerts, which an alarm would sound without.
+  notice("notifications.bilge", { state: "normal", message: "", id });
+  assert.equal(says("notifications.bilge"), null);
   // A main server that manages no notifications gives no id: nothing can be asked of it, but it is heard.
   notice("notifications.old", { state: "alarm" });
   assert.equal(says("notifications.old"), true);

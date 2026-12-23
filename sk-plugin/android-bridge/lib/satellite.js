@@ -2,7 +2,7 @@
 "use strict";
 
 const { performance } = require("node:perf_hooks");
-const { wantsSound } = require("./alarms");
+const { rank, wantsSound } = require("./alarms");
 
 const FIRST_DELAY_MS = 1000;
 const MAX_DELAY_MS = 30000;
@@ -126,7 +126,7 @@ class Satellite {
     this.push = { sensors: false, serial: false };
     this.pushed = 0;
     /**
-     * Each notification of the main server's own vessel, by path: the main server's id for it, null
+     * Each alarm of the main server's own vessel, by path: the main server's id for it, null
      * where it gives none or the link is down, its state and message ([silence]), whether it sounds
      * there, null where that is not known now, and whether it is acknowledged there ([says]).
      */
@@ -477,11 +477,11 @@ class Satellite {
     return delta;
   }
 
-  /** What the main server says of its own vessel's notifications in `values`, kept by path. */
+  /** What the main server says of its own vessel's alarms in `values`, kept by path; one that is back to normal is gone. */
   remember(values) {
     for (const v of values) {
       if (!v || typeof v.path !== "string" || !v.path.startsWith("notifications.")) continue;
-      if (v.value && typeof v.value === "object") {
+      if (v.value && typeof v.value === "object" && rank(v.value.state) > 0) {
         const { id, state, message, status } = v.value;
         this.notices.set(v.path, {
           id: UUID.test(String(id)) ? id : null,
