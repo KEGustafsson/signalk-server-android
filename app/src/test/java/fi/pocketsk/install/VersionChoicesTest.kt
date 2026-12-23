@@ -210,6 +210,9 @@ class VersionChoicesTest {
         assertFalse("its name alone", isServer(tgz(json)))
         assertFalse("packed before it was built", isServer(tgz(json, start, "package/src/index.ts" to "x")))
         assertFalse("nothing to start", isServer(tgz(json, built)))
+        assertFalse("an empty start script", isServer(tgz(json, "package/bin/signalk-server" to " \n", built)))
+        assertFalse("one too large to be one", isServer(tgz(json, "package/bin/signalk-server" to "//" + "x".repeat(1 shl 20), built)))
+        assertFalse("a package.json alone", isServer(tgz(json, start, "package/dist/package.json" to """{"main":"server.js"}""")))
         assertFalse("no package.json", isServer(tgz(start, built)))
         for (
             other in listOf(
@@ -231,7 +234,8 @@ class VersionChoicesTest {
         assertEquals(listOf("dist"), first("const Server = require('../dist')"))
         assertEquals(listOf("dist/index.js", "bin/env"), first("import Server from \"../dist/index.js\"\nawait import( './env' )"))
         assertEquals(listOf("a", "b"), first("require('../a'); require('../b/')"))
+        assertEquals("over more than a line", listOf("dist"), first("require(\n  // built\n  '../dist'\n)"))
         assertEquals(emptyList<String>(), first("require('http')\n  // require('../lib')\nconst from = '../x'"))
-        assertEquals(listOf("dist", "dist.js", "dist.json", "dist/package.json", "dist/index.js"), VersionChoices.loadedBy("require('../dist')").single())
+        assertEquals(listOf("dist", "dist.js", "dist.json", "dist/index.js"), VersionChoices.loadedBy("require('../dist')").single())
     }
 }

@@ -65,19 +65,19 @@ object Tar {
 
     /**
      * Looks into the package in the gzip-compressed tar read from [input] for the files at [paths]
-     * in it: those it holds, with their text, which is left empty for one over a megabyte. As npm
-     * does, the first part of every name is dropped, whatever it is (`package/` in npm's own). Reads
+     * in it: those it holds, with their text, which is left empty for one over a megabyte, and for
+     * all without [text], when it only matters that they are there. As npm does, the first part of every name is dropped, whatever it is (`package/` in npm's own). Reads
      * [input] to its end and writes nothing, so an archive that is cut off or damaged throws an
      * [IOException] here, before anyone counts on it, and so does one that unpacks to more than
      * [limit] bytes, which no package does.
      */
-    fun look(input: InputStream, paths: Set<String>, limit: Long = MAX_UNPACKED): Map<String, String> {
+    fun look(input: InputStream, paths: Set<String>, text: Boolean = true, limit: Long = MAX_UNPACKED): Map<String, String> {
         val unzipped = Limited(GZIPInputStream(input, BUFFER), limit)
         val found = mutableMapOf<String, String>()
         entries(DataInputStream(unzipped)) { data, type, name, size, _ ->
             val path = name.split('/').drop(1).filter { it.isNotEmpty() && it != "." }.joinToString("/")
             val asked = (type == FILE || type == FILE_OLD) && path in paths
-            if (asked && size <= MAX_TEXT) {
+            if (asked && text && size <= MAX_TEXT) {
                 found[path] = String(ByteArray(size.toInt()).also { data.readFully(it) }, Charsets.UTF_8)
                 skipPadding(data, size)
             } else {
@@ -167,6 +167,7 @@ object Tar {
      */
     internal fun paxPath(body: ByteArray): String? {
         var i = 0
+        var path: String? = null
         while (i < body.size) {
             val space = (i until body.size).firstOrNull { body[it] == ' '.code.toByte() } ?: body.size
             val len = String(body, i, space - i, Charsets.US_ASCII).toIntOrNull()
@@ -174,10 +175,10 @@ object Tar {
             if (len == null || len <= space - i || len > body.size - i) throw TarException("a name record is damaged")
             val record = String(body, space + 1, i + len - space - 1, Charsets.UTF_8).removeSuffix("\n")
             val eq = record.indexOf('=')
-            if (eq > 0 && record.substring(0, eq) == "path") return record.substring(eq + 1)
+            if (eq > 0 && record.substring(0, eq) == "path") path = record.substring(eq + 1)
             i += len
         }
-        return null
+        return path
     }
 
     /** The header checksum: the byte sum with the checksum field counted as spaces. */

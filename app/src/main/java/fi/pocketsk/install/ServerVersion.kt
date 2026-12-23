@@ -68,26 +68,28 @@ internal data class ServerVersion(
             } catch (_: Json.ParseException) {
                 null
             }
-            val versions = if (whole is List<*>) whole.filterIsInstance<String>() else listed(output.lines().map { it.trim() })
+            val versions = if (whole is List<*>) whole.map { it as? String ?: return null } else listed(output.lines().map { it.trim() })
             return versions?.takeIf { list -> list.any { parse(it) != null } }
         }
 
         /**
          * npm's array out of the [lines] of its output, or null unless every line of it is there:
          * npm writes it with a version on each line, a comma after all but the last. A line among
-         * them that is not one is passed over only when nothing of the array can be in it. A list
-         * short of a version would be kept as the newest news, and say that an old server is up to
-         * date.
+         * them that is not one is passed over only when nothing of the array can be in it: a
+         * warning is a sentence, while one word alone may be what is left of a version. A list short
+         * of a version would be kept as the newest news, and say that an old server is up to date.
          */
         private fun listed(lines: List<String>): List<String>? {
             val first = lines.indexOf("[")
             val last = lines.lastIndexOf("]")
             if (first < 0 || last < first) return null
             val (own, others) = lines.subList(first + 1, last).partition { LISTED.matches(it) }
-            if (others.any { '"' in it || it == "[" || it == "]" }) return null
+            if (others.any { '"' in it || ONE_WORD.matches(it) }) return null
             val inOrder = own.indices.all { own[it].endsWith(',') == (it < own.lastIndex) }
             return if (inOrder) own.map { it.removeSuffix(",").trim('"') } else null
         }
+
+        private val ONE_WORD = Regex("\\S+")
 
         /** A version on a line of its own in npm's array. */
         private val LISTED = Regex("\"[^\"\\\\]+\",?")

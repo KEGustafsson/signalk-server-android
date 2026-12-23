@@ -183,6 +183,7 @@ class TarTest {
                 assertThrows("$before$length", Tar.TarException::class.java) { Tar.paxPath("$before$length path=a\n".toByteArray()) }
             }
         }
+        assertThrows("after the path", Tar.TarException::class.java) { Tar.paxPath("10 path=a\nbad\n".toByteArray().copyOfRange(0, 14)) }
         assertThrows("no space at all", Tar.TarException::class.java) { Tar.paxPath("9".toByteArray()) }
         // Not by the name in the entry's own header, which would do.
         val tgz = TarBuilder().entry("PaxHeader", "1 path=bad\n".toByteArray(), type = 'x').file("package/package.json", "own").tgz()
@@ -226,6 +227,7 @@ class TarTest {
             .tgz()
         val found = Tar.look(ByteArrayInputStream(tgz), setOf("bin/run", "large.js", "lib", "link", "dist/index.js", "package.json"))
         assertEquals(mapOf("bin/run" to "go", "large.js" to "", "package.json" to "own"), found)
+        assertEquals(mapOf("bin/run" to "", "large.js" to ""), Tar.look(ByteArrayInputStream(tgz), setOf("bin/run", "large.js", "gone"), text = false))
     }
 
     @Test

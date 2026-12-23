@@ -126,13 +126,14 @@ internal object VersionChoices {
      * version.
      */
     fun isServer(tgz: File): Boolean = try {
-        fun look(paths: Set<String>) = tgz.inputStream().use { Tar.look(it, paths) }
-        val own = look(setOf(PACKAGE_JSON, NodeRuntime.SERVER_MAIN))
+        fun look(paths: Set<String>, text: Boolean) = tgz.inputStream().use { Tar.look(it, paths, text) }
+        val own = look(setOf(PACKAGE_JSON, NodeRuntime.SERVER_MAIN), text = true)
         val json = own[PACKAGE_JSON]?.let(Json::parse) as? Map<*, *>
-        val loaded = own[NodeRuntime.SERVER_MAIN]?.let(::loadedBy)
+        // An empty one starts nothing, and one too large to be read is no start script.
+        val loaded = own[NodeRuntime.SERVER_MAIN]?.ifBlank { null }?.let(::loadedBy)
         json?.get("name") == InstallManager.PACKAGE &&
             (json["version"] as? String)?.let(ServerVersion::parse) != null &&
-            loaded != null && look(loaded.flatten().toSet()).keys.let { there -> loaded.all { places -> places.any(there::contains) } }
+            loaded != null && look(loaded.flatten().toSet(), text = false).keys.let { there -> loaded.all { places -> places.any(there::contains) } }
     } catch (_: IOException) {
         false
     } catch (_: Json.ParseException) {
@@ -144,11 +145,13 @@ internal object VersionChoices {
      * it makes: `../dist`, `../lib` in older versions. For each, the places Node looks for it. The
      * script is asked, not the version, since a test build may keep it elsewhere.
      */
-    internal fun loadedBy(script: String): List<List<String>> =
-        script.lines().filterNot { it.trimStart().startsWith("//") }.flatMap { LOADS.findAll(it) }.map { load ->
+    internal fun loadedBy(script: String): List<List<String>> {
+        val code = script.lines().filterNot { it.trimStart().startsWith("//") }.joinToString("\n")
+        return LOADS.findAll(code).toList().map { load ->
             val path = File(NodeRuntime.SERVER_MAIN).resolveSibling(load.groupValues[1]).normalize().invariantSeparatorsPath
-            listOf(path, "$path.js", "$path.json", "$path/$PACKAGE_JSON", "$path/index.js")
+            listOf(path, "$path.js", "$path.json", "$path/index.js")
         }
+    }
 
     private const val PACKAGE_JSON = "package.json"
 
