@@ -28,7 +28,7 @@ class DataStoreTest {
         cardB = File(tmp.newFolder("cardB", "Android", "data", "fi.pocketsk", "files"), DataStore.CARD_DIR)
     }
 
-    private fun store(free: Long = Long.MAX_VALUE / 2, flush: (File) -> Unit = FileTree::flush) = DataStore(config, { notes += it }, { free }, flush)
+    private fun store(free: Long = Long.MAX_VALUE / 2, flush: (File) -> Unit = {}) = DataStore(config, { notes += it }, { free }, flush)
 
     private fun write(f: File, text: String) {
         f.parentFile.mkdirs()
@@ -280,23 +280,32 @@ class DataStoreTest {
     @Test
     fun aCopyThatCannotBeWrittenOutLeavesTheDataWhereItWas() {
         server()
-        fun gone(place: File?) = try {
-            store(flush = { throw IOException("the card is gone") }).place(place)
-            fail("moved to a card that did not take it")
-        } catch (e: IOException) {
-            assertEquals("the card is gone", e.message)
+        // The copy itself, or the name it has just got.
+        for (at in listOf("charts.partial", "charts")) {
+            fun gone(place: File?) = try {
+                store(flush = { if (it.name == at) throw IOException("the card is gone") }).place(place)
+                fail("moved to a card that did not take it")
+            } catch (e: IOException) {
+                assertEquals("the card is gone", e.message)
+            }
+            gone(cardA)
+            assertFalse(isLink(File(config, "charts")))
+            assertEquals("tiles", File(config, "charts/bay.mbtiles").readText())
+            assertFalse(File(cardA, "charts").exists())
+            store().place(cardA)
+            gone(null)
+            assertEquals(File(cardA, "charts"), linkOf(File(config, "charts")))
+            assertEquals("tiles", File(cardA, "charts/bay.mbtiles").readText())
+            // Done again, and nothing is there twice.
+            store().place(null)
+            assertEquals(listOf("bay.mbtiles"), File(config, "charts").list()!!.toList())
         }
-        gone(cardA)
-        assertFalse(isLink(File(config, "charts")))
-        assertEquals("tiles", File(config, "charts/bay.mbtiles").readText())
-        store().place(cardA)
-        gone(null)
-        assertEquals(File(cardA, "charts"), linkOf(File(config, "charts")))
-        assertEquals("tiles", File(cardA, "charts/bay.mbtiles").readText())
     }
 
     @Test
     fun aCopyThatIsNotThereAnyMoreIsNotWrittenOut() {
+        server()
+        FileTree.flush(File(config, "charts"))
         try {
             FileTree.flush(File(cardA, "charts/bay.mbtiles"))
             fail("a file that is not there")

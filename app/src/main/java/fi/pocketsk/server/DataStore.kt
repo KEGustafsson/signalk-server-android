@@ -171,8 +171,10 @@ internal class DataStore(
         Files.delete(link.toPath())
         Files.move(partial.toPath(), link.toPath())
         if (from != null) {
-            // Its name too, now.
-            flush(link)
+            flushName(link) {
+                FileTree.delete(link)
+                Files.createSymbolicLink(link.toPath(), src.toPath())
+            }
             val moved = if (from == src) File(src.path + MOVED).also { Files.move(src.toPath(), it.toPath()) } else from
             FileTree.delete(moved)
         }
@@ -185,13 +187,21 @@ internal class DataStore(
         FileTree.delete(staging)
         copyTree(here, staging, rel, "the card")
         flush(staging)
-        if (!exists(there)) Files.move(staging.toPath(), there.toPath()) else merge(staging, there)
-        // Its name too, now.
-        flush(there)
+        val fresh = !exists(there)
+        if (fresh) Files.move(staging.toPath(), there.toPath()) else merge(staging, there)
+        flushName(there) { if (fresh) FileTree.deleteQuietly(there) }
         val moved = File(here.path + MOVED)
         Files.move(here.toPath(), moved.toPath())
         Files.createSymbolicLink(here.toPath(), there.toPath())
         FileTree.delete(moved)
+    }
+
+    /** [flush]es [dir] once more, now that it has its name, or has [undo] take that back: the next start then finds it all as it was. */
+    private fun flushName(dir: File, undo: () -> Unit) = try {
+        flush(dir)
+    } catch (e: IOException) {
+        undo()
+        throw e
     }
 
     /** [staging]'s entries into [dest], which has some already: a name taken there gets `.from-phone`. */

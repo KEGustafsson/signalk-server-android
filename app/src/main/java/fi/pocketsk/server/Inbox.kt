@@ -85,14 +85,18 @@ internal class Inbox(
         val room = free(staging.toFile())
         if (room < size + MARGIN) throw IOException("it needs ${size / MB} MB, and there are ${room / MB} MB free")
         val part = staging.resolve(f.name + PART)
+        val there = real.resolve(f.name)
+        var copy = part
         try {
             Files.copy(f.toPath(), part, StandardCopyOption.REPLACE_EXISTING)
             part.toFile().setLastModified(f.lastModified())
-            Files.move(part, real.resolve(f.name), StandardCopyOption.REPLACE_EXISTING)
-            flush(real.resolve(f.name).toFile())
+            Files.move(part, there, StandardCopyOption.REPLACE_EXISTING)
+            copy = there
+            flush(there.toFile())
         } catch (e: IOException) {
-            // Half a copy would only take room from the next try; the inbox still has the file.
-            Files.deleteIfExists(part)
+            // Half a copy, or one not written out, would only take room from the next try; the
+            // inbox still has the file.
+            Files.deleteIfExists(copy)
             throw e
         }
         Files.delete(f.toPath())

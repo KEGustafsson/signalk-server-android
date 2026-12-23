@@ -74,6 +74,7 @@ class InboxTest {
         val gone = Inbox(inbox, config, { notes += it }, { Long.MAX_VALUE / 2 }, { clock }) { throw IOException("the card is gone") }
         assertEquals(emptyList<String>(), gone.take())
         assertEquals("charts/bay.mbtiles stays in the inbox: the card is gone", notes.last())
+        assertFalse(File(config, "charts/bay.mbtiles").exists())
         assertEquals("tiles", f.readText())
         assertEquals(listOf("charts/bay.mbtiles"), box().take())
     }

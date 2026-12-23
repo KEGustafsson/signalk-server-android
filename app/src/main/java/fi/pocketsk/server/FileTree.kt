@@ -73,15 +73,11 @@ internal object FileTree {
      */
     @Throws(IOException::class)
     fun flush(root: File) {
-        val sync = try {
-            ProcessBuilder("/system/bin/sync").redirectErrorStream(true).start()
-        } catch (_: IOException) {
-            // Not on this phone: file by file alone, then.
-            null
-        }
-        if (sync != null && !sync.waitFor(SYNC_MINUTES, TimeUnit.MINUTES)) {
+        // By its name, so that the tests find the one of the computer they run on.
+        val sync = ProcessBuilder("sync").redirectErrorStream(true).start()
+        if (!sync.waitFor(SYNC_MINUTES, TimeUnit.MINUTES) || sync.exitValue() != 0) {
             sync.destroy()
-            throw IOException("${root.name} could not be written out in $SYNC_MINUTES minutes")
+            throw IOException("${root.name} could not be written out")
         }
         Files.walkFileTree(
             root.toPath(),
