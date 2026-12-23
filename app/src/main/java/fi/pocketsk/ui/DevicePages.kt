@@ -129,9 +129,9 @@ internal fun BluetoothPage(model: AppModel, actions: AppActions, onBack: () -> U
                 // One control, so a screen reader says which device the switch is for.
                 SwitchRow(if (d.chosen) deviceText(d) else "${d.name} (${d.id})", d.chosen) { actions.chooseBluetooth(d.address, it) }
             }
-            // A new device is paired there, not here.
-            OutlinedButton(onClick = actions::openBluetoothSettings) { Text(stringResource(R.string.bluetooth_settings)) }
         }
+        // A new device is paired there, not here, whether or not the server runs.
+        OutlinedButton(onClick = actions::openBluetoothSettings) { Text(stringResource(R.string.bluetooth_settings)) }
     }
     Explain(stringResource(R.string.dock_devices_body))
 }

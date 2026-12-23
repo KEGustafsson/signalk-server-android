@@ -14,8 +14,7 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val prefs = ServerPrefs(context)
         val start = when (intent.action) {
-            // Not in the middle of the setup, with nothing installed to start.
-            Intent.ACTION_BOOT_COMPLETED -> prefs.autostart && prefs.setupDone
+            Intent.ACTION_BOOT_COMPLETED -> prefs.startsWithPhone
             Intent.ACTION_MY_PACKAGE_REPLACED -> prefs.running
             else -> false
         }

@@ -87,6 +87,13 @@ internal class ServerPrefs(context: Context) {
         }
     }
 
+    /**
+     * Whether the phone's start starts the server too: as the owner set it ([autostart]), but not
+     * from the middle of a setup, with nothing to start yet. Only a setup this version began says
+     * so ([settingUp]): one that ended under an earlier version did not always leave [setupDone].
+     */
+    val startsWithPhone: Boolean get() = autostart && (setupDone || !settingUp)
+
     /** The version promoted last whose health gate (docs/PLAN.md §5.2 step 6) has not closed yet. */
     val gateVersion: String?
         get() = prefs.getString(GATE_VERSION, null)

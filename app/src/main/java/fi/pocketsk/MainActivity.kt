@@ -950,7 +950,13 @@ class MainActivity : ComponentActivity() {
      */
     private fun openBatterySettings() {
         if (ServerActions.batteryOnAppPage && openAppSettings()) return
-        if (!open(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))) Toast.makeText(this, R.string.perm_battery_none, Toast.LENGTH_LONG).show()
+        val says = when {
+            !open(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) -> R.string.perm_battery_none
+            // The words beside the button are for the page this phone has not got.
+            ServerActions.batteryOnAppPage -> R.string.perm_battery_why_list
+            else -> return
+        }
+        Toast.makeText(this, says, Toast.LENGTH_LONG).show()
     }
 
     private fun setAutostart(on: Boolean) {

@@ -67,7 +67,8 @@ internal object NightRules {
     /**
      * What the tile makes of [settings]: the filter on, or, while the screen is filtered or dimmed,
      * both off. A screen dimmed for the night is black in the morning's sun, and the tile is what
-     * can still be found then.
+     * can still be found then. The power profile's own dimming (Passage) is not among them: it is
+     * what the owner chose for the whole passage, and ends with it.
      */
     fun toggled(settings: NightSettings): NightSettings =
         if (lit(settings)) settings.copy(filter = false, dim = false) else settings.copy(filter = true)

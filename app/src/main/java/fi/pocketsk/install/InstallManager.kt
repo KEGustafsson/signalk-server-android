@@ -324,7 +324,10 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
                 verifying = true
                 listener.onState(State.Verifying(slot, tailText()))
                 smokeTest(dir, log)?.let { return@use fail(it, log, version) }
-                if (!marker.delete() && marker.exists()) return@use fail(app.getString(R.string.install_no_folder), log, version, detail = "could not delete $marker")
+                if (!marker.delete() && marker.exists()) {
+                    logOnly(log, "could not delete $marker")
+                    return@use fail(app.getString(R.string.install_no_folder), log, version)
+                }
                 onPromoting(version)
                 promote(slot)
                 // Live from here on: nothing that fails afterwards may empty the slot.
