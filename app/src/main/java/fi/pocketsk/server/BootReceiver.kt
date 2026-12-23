@@ -20,7 +20,7 @@ class BootReceiver : BroadcastReceiver() {
         }
         if (!start) return
         try {
-            SignalKService.start(context)
+            SignalKService.resume(context)
         } catch (e: IllegalStateException) {
             // Refused after all (a vendor's own background rules): said in the log, for the screen.
             ServerStatus.log(context).note("could not start after ${intent.action}: $e")

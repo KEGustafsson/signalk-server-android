@@ -82,9 +82,6 @@ class SignalKService : Service() {
     /** False from [onDestroy] on, for whatever the supervisor still posts. */
     private var alive = true
 
-    /** Whether the server was last started, or restarted, with the setup finished ([noteServed], on the supervisor's threads too). */
-    @Volatile private var sinceSetup = false
-
     /**
      * Wi-Fi and Ethernet coming and going: the multicast lock is taken again for the new network
      * (mDNS), and the address in the notification follows. Without the internet capability in
@@ -153,14 +150,18 @@ class SignalKService : Service() {
         when (intent?.action) {
             // Restarted by the system after it killed the process.
             null -> if (prefs.running) begin() else stopIfIdle()
-            ACTION_START -> begin()
+            ACTION_START -> {
+                prefs.ownStart = prefs.setupDone
+                begin()
+            }
+            ACTION_RESUME -> begin()
             ACTION_ROLLBACK -> begin(rollbackFirst = true)
             ACTION_STOP -> {
                 prefs.running = false
                 if (supervisor.isActive) supervisor.stop() else stopIfIdle()
             }
             ACTION_RESTART -> if (supervisor.isActive) {
-                sinceSetup = prefs.setupDone
+                prefs.ownStart = prefs.setupDone
                 supervisor.restart()
             } else {
                 stopIfIdle()
@@ -214,7 +215,6 @@ class SignalKService : Service() {
         foreground = true
         lastNotifyMs = SystemClock.uptimeMillis()
         prefs.running = true
-        sinceSetup = prefs.setupDone
         getSystemService(NotificationManager::class.java)?.cancel(ALERT_ID)
         acquireLocks()
         address = LanAddress.ofThisPhone()
@@ -224,9 +224,9 @@ class SignalKService : Service() {
         noteServed(supervisor.state)
     }
 
-    /** The first answer of a start made since the setup was finished ([ServerPrefs.startsWithPhone]). */
+    /** The first answer to a start of the owner's own ([ServerPrefs.startsWithPhone]). From the supervisor's threads too. */
     private fun noteServed(state: ServerState) {
-        if (sinceSetup && state is ServerState.Running && state.answering && !prefs.served) prefs.served = true
+        if (state is ServerState.Running && state.answering && prefs.ownStart && !prefs.served) prefs.served = true
     }
 
     /**
@@ -469,6 +469,7 @@ class SignalKService : Service() {
 
     companion object {
         private const val ACTION_START = "fi.pocketsk.action.START"
+        private const val ACTION_RESUME = "fi.pocketsk.action.RESUME"
         private const val ACTION_STOP = "fi.pocketsk.action.STOP"
         private const val ACTION_RESTART = "fi.pocketsk.action.RESTART"
         private const val ACTION_ROLLBACK = "fi.pocketsk.action.ROLLBACK"
@@ -494,11 +495,21 @@ class SignalKService : Service() {
         private fun intent(context: Context, action: String) = Intent(context, SignalKService::class.java).setAction(action)
 
         /**
-         * Starts the server. From the screen in front, a notification action or [BootReceiver]:
-         * a start from the background without one of those is refused by Android 12 and later.
+         * Starts the server, as its owner asked. From the screen in front or a notification action:
+         * a start from the background without one of those, or without [BootReceiver]'s reasons
+         * ([resume]), is refused by Android 12 and later.
          */
         fun start(context: Context) {
             ContextCompat.startForegroundService(context, intent(context, ACTION_START))
+        }
+
+        /**
+         * Starts the server again as it ran before, with nobody asking for it now: with the phone,
+         * after an update of the app or after a reset. No start of the owner's own
+         * ([ServerPrefs.ownStart]).
+         */
+        fun resume(context: Context) {
+            ContextCompat.startForegroundService(context, intent(context, ACTION_RESUME))
         }
 
         /**

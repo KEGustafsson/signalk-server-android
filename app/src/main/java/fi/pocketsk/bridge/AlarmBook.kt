@@ -41,7 +41,7 @@ internal class AlarmBook {
             alarm.id in untaken -> Hush.UNSEEN
             alarm.id !in quiet -> Hush.SERVER
             alarm.main == Alarm.Main.UNSEEN -> Hush.MAIN_UNSEEN
-            alarm.main == Alarm.Main.UNHEARD -> Hush.OWN
+            alarm.main == Alarm.Main.UNHEARD || alarm.main == Alarm.Main.UNTOLD -> Hush.OWN
             else -> Hush.EVERYWHERE
         }
 
@@ -70,6 +70,9 @@ internal class AlarmBook {
      * sound; an Acknowledge of an alarm that was silent already is not.
      */
     private val untaken = HashMap<String, String>()
+
+    /** The plugin connected anew since [again] last had anything to say to it. */
+    private var reconnected = false
 
     /** The plugin's list, now. */
     fun update(list: List<Alarm>): View {
@@ -104,6 +107,33 @@ internal class AlarmBook {
      * the owner asked for.
      */
     fun untaken(): List<Alarm> = alarms.filter { it.id in untaken }
+
+    /** The plugin connected, perhaps before its last connection was seen to end: what it may not have heard is said again ([again]). */
+    fun connected() {
+        reconnected = true
+    }
+
+    /**
+     * What to say again to the plugin, given its first list since it [connected]: the [untaken].
+     * Not while it does not say how they stand on the main server the phone follows
+     * ([Alarm.Main.UNTOLD]): it will, once it has been told of that one, or it is an older one,
+     * which would pass them on to a main server that may have other alarms by now
+     * ([BridgeProtocol.silence]).
+     */
+    fun again(): List<Alarm> {
+        if (!reconnected || alarms.any { it.main == Alarm.Main.UNTOLD }) return emptyList()
+        reconnected = false
+        return untaken()
+    }
+
+    /**
+     * The plugin went, and the word of the boat's main server with it: that an alarm was quiet
+     * there says nothing of now, while one that sounded may sound still. The alarms stand.
+     */
+    fun lost(): View {
+        alarms = alarms.map { if (it.main == Alarm.Main.QUIET || it.main == Alarm.Main.UNSEEN) it.copy(main = Alarm.Main.UNHEARD) else it }
+        return view()
+    }
 
     /** Every alarm forgotten: the server stopped. */
     fun clear(): View {

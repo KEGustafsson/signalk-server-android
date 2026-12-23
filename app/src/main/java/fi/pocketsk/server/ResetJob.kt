@@ -164,7 +164,7 @@ internal object ResetJob {
 
     /** Starts the reset server again; false when Android refuses a start now (the app is not in front). */
     private fun start(app: Context): Boolean = try {
-        SignalKService.start(app)
+        SignalKService.resume(app)
         true
     } catch (e: IllegalStateException) {
         ServerStatus.log(app).note("the reset server could not be started from here: $e")

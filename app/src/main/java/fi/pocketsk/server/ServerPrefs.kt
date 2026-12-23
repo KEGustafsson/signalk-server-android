@@ -87,7 +87,14 @@ internal class ServerPrefs(context: Context) {
         }
     }
 
-    /** The server has answered a start made since the setup was finished; one from the Quick Settings tile during it does not count. */
+    /**
+     * The server was last started, or restarted, by its owner with the setup finished, and not from
+     * the Quick Settings tile during it. Kept, since Android and the app start it again by
+     * themselves ([SignalKService.resume]), which makes it neither more nor less the owner's.
+     */
+    var ownStart by flag(OWN_START)
+
+    /** The server has answered a start of the owner's own ([ownStart]). */
     var served by flag(SERVED)
 
     /**
@@ -136,6 +143,7 @@ internal class ServerPrefs(context: Context) {
         const val APP_UPDATE_CHECKS = "app_update_checks"
         const val SETUP_DONE = "setup_done"
         const val SETTING_UP = "setting_up"
+        const val OWN_START = "own_start"
         const val SERVED = "served"
         const val LOCATION_ASKED = "location_asked"
         const val BLUETOOTH_ASKED = "bluetooth_asked"

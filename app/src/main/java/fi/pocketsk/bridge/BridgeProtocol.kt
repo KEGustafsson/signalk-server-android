@@ -214,13 +214,8 @@ internal object BridgeProtocol {
         /** How urgent: the higher, the more. */
         val rank: Int get() = ALARM_STATES.indexOf(state)
 
-        /**
-         * As a phone that follows a main server takes it: a plugin that does not say how the alarm
-         * stands there leaves that unknown. It has not been told whom to follow yet, or is the one
-         * of an earlier version of the app, which a full phone keeps from being replaced
-         * ([BridgePlugin]).
-         */
-        fun inSatellite(): Alarm = if (main == Main.NONE) copy(main = Main.UNHEARD) else this
+        /** As a phone that follows a main server takes it: no word of that one is not "there is none". */
+        fun inSatellite(): Alarm = if (main == Main.NONE) copy(main = Main.UNTOLD) else this
 
         companion object {
             const val SILENCE = "silence"
@@ -231,10 +226,12 @@ internal object BridgeProtocol {
          * What the boat's main server says of an alarm: that it still wants it heard, as it did when
          * last heard; that it does not; nor that, and it is not acknowledged there though it is on
          * this phone's own server; nothing, its link being down or the alarm one of this phone's
-         * own server; or there is no main server followed.
+         * own server; or there is no main server followed. [UNTOLD] when one is and the plugin does
+         * not say ([inSatellite]): it has not been told of it yet, or is the plugin of an earlier
+         * version of the app, which a full phone kept from being replaced ([BridgePlugin]).
          */
         enum class Main {
-            SOUNDS, QUIET, UNSEEN, UNHEARD, NONE;
+            SOUNDS, QUIET, UNSEEN, UNHEARD, UNTOLD, NONE;
 
             companion object {
                 /** From an alarm's `main`: true, false, "unseen" or null, and not there with none followed. */

@@ -54,6 +54,49 @@ class AlarmBookTest {
     }
 
     @Test
+    fun aSilenceIsSaidAgainOnceAfterEachNewConnection() {
+        book.connected()
+        book.update(listOf(anchor))
+        assertTrue(book.again().isEmpty())
+        book.silence("a", "silence")
+        book.update(listOf(anchor))
+        assertTrue("the connection it was said on still stands", book.again().isEmpty())
+        book.connected()
+        book.update(listOf(anchor))
+        assertEquals(listOf(anchor), book.again())
+        assertTrue(book.again().isEmpty())
+    }
+
+    @Test
+    fun aSilenceIsNotSaidAgainToAPluginThatMayPassItOn() {
+        book.update(listOf(anchor))
+        book.silence("a", "silence")
+        book.connected()
+        // The phone follows a main server, and the plugin does not say how the alarm stands there.
+        book.update(listOf(anchor.inSatellite()))
+        assertTrue(book.again().isEmpty())
+        // It has been told of that server, and says so.
+        val told = anchor.copy(main = Alarm.Main.UNHEARD)
+        book.update(listOf(told))
+        assertEquals(listOf(told), book.again())
+    }
+
+    @Test
+    fun theMainServersQuietGoesWithThePlugin() {
+        val quiet = anchor.copy(sound = false, main = Alarm.Main.QUIET)
+        book.update(listOf(quiet, engine.copy(sound = false, main = Alarm.Main.SOUNDS), engine.copy(id = "f", sound = false, action = null, main = Alarm.Main.UNSEEN)))
+        book.silence("a", Alarm.SILENCE)
+        book.update(book.view().alarms)
+        assertEquals(AlarmBook.Hush.EVERYWHERE, book.view().hush(quiet))
+        // The alarms stand while it is away; one that sounded there may sound still.
+        assertEquals(listOf("UNHEARD", "SOUNDS", "UNHEARD"), book.lost().alarms.map { it.main.name })
+        assertEquals(AlarmBook.Hush.OWN, book.view().hush(book.view().head!!))
+        // Followed by no other: that the server took it was its own word.
+        book.update(listOf(quiet.copy(main = Alarm.Main.NONE)))
+        assertEquals(AlarmBook.Hush.EVERYWHERE, book.lost().let { it.hush(it.head!!) })
+    }
+
+    @Test
     fun aSilenceIsNotSaidAgainForAnAlarmThatWentOrGotWorse() {
         book.update(listOf(anchor, engine))
         book.silence("a", "silence")
@@ -149,8 +192,11 @@ class AlarmBookTest {
         book.update(listOf(here.copy(main = Alarm.Main.QUIET)))
         assertEquals(AlarmBook.Hush.EVERYWHERE, hush())
         // Its link is down, or it knows nothing of this alarm: no word on the boat's other screens.
-        book.update(listOf(here.copy(main = Alarm.Main.UNHEARD)))
-        assertEquals(AlarmBook.Hush.OWN, hush())
+        // Nor is there one from a plugin that does not say.
+        for (main in listOf(Alarm.Main.UNHEARD, Alarm.Main.UNTOLD)) {
+            book.update(listOf(here.copy(main = main)))
+            assertEquals(AlarmBook.Hush.OWN, hush())
+        }
         // Silenced on the phone's server by someone else: the main server goes on all the same.
         book.clear()
         book.update(listOf(here.copy(main = Alarm.Main.SOUNDS)))
