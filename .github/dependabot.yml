@@ -40,3 +40,8 @@ updates:
     groups:
       all-actions:
         patterns: ["*"]
+    ignore:
+      # A tag of signalk-server's that is above every version it releases and older than the plugin
+      # workflow signalk-ci.yml takes from it: pinned to that, the plugin's checks never start.
+      - dependency-name: "SignalK/signalk-server*"
+        versions: ["6.6.6"]
