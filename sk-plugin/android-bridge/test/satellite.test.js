@@ -574,43 +574,52 @@ test("whether an alarm still sounds on the main server is what its own stream sa
   t.after(() => s.stop());
   const id = "c52ef7ac-7c16-481d-9dc1-db72f5f2b281";
   const notice = (path, value, context = "vessels.urn:mrn:signalk:uuid:main") => ws.receive({ context, updates: [{ $source: "x.y", values: [{ path, value }] }] });
-  assert.equal(s.says("notifications.bilge"), null, "an alarm the main server never had");
+  // This server's copy, in the state and with the words the main server's has unless said otherwise.
+  const says = (path, value) => s.says(path, { state: "alarm", ...value });
+  assert.equal(says("notifications.bilge"), null, "an alarm the main server never had");
   notice("notifications.bilge", { state: "alarm", method: ["visual", "sound"], id });
-  assert.equal(s.says("notifications.bilge"), true);
+  assert.equal(says("notifications.bilge"), true);
   notice("notifications.bilge", { state: "alarm", method: ["visual"], id });
-  assert.equal(s.says("notifications.bilge"), false);
+  assert.equal(says("notifications.bilge"), false);
   // Acknowledged here, and not there until that server says so.
-  const here = { state: "alarm", method: [], status: { acknowledged: true } };
-  assert.equal(s.says("notifications.bilge", here), "unseen");
+  const here = { method: [], status: { acknowledged: true } };
+  assert.equal(says("notifications.bilge", here), "unseen");
   notice("notifications.bilge", { state: "alarm", method: [], id, status: { silenced: true, acknowledged: true } });
-  assert.equal(s.says("notifications.bilge", here), false);
+  assert.equal(says("notifications.bilge", here), false);
+  // Quiet there, of an alarm that says something else here: this server did not take the change to
+  // it, or has one of its own by that path. One that sounds there is told whatever it says.
+  assert.equal(says("notifications.bilge", { message: "Bilge pump running" }), null);
+  assert.equal(says("notifications.bilge", { ...here, state: "emergency" }), null);
+  assert.equal(s.says("notifications.bilge", undefined), null);
+  notice("notifications.bilge", { state: "emergency", method: ["visual", "sound"], id });
+  assert.equal(says("notifications.bilge"), true);
   // A main server that manages no notifications gives no id: nothing can be asked of it, but it is heard.
   notice("notifications.old", { state: "alarm" });
-  assert.equal(s.says("notifications.old"), true);
+  assert.equal(says("notifications.old"), true);
   assert.equal(await s.silence("notifications.old", "silence", seen), false);
   notice("notifications.other", { state: "alarm", id }, "vessels.urn:mrn:imo:mmsi:230000001");
-  assert.equal(s.says("notifications.other"), null, "another vessel's");
+  assert.equal(says("notifications.other"), null, "another vessel's");
   // The link down: one that sounded may sound still, and there is nothing to ask by until the
   // stream names it again; one that was quiet may have been raised again since.
   notice("notifications.bilge", { state: "alarm", method: ["visual", "sound"], id });
   notice("notifications.old", { state: "alarm", method: ["visual"] });
-  assert.equal(s.says("notifications.old"), false);
+  assert.equal(says("notifications.old"), false);
   s.lost("the connection closed");
-  assert.equal(s.says("notifications.bilge"), true);
+  assert.equal(says("notifications.bilge"), true);
   assert.equal(await s.silence("notifications.bilge", "silence", seen), false);
-  assert.equal(s.says("notifications.old"), null);
+  assert.equal(says("notifications.old"), null);
   // The link up again, which alone says nothing of either, until the stream does.
   s.message(JSON.stringify({ self: "vessels.urn:mrn:signalk:uuid:main" }));
   assert.equal(s.current.state, "connected");
-  assert.equal(s.says("notifications.bilge"), true);
-  assert.equal(s.says("notifications.old"), null);
+  assert.equal(says("notifications.bilge"), true);
+  assert.equal(says("notifications.old"), null);
   notice("notifications.old", { state: "alarm", method: ["visual"] });
-  assert.equal(s.says("notifications.old"), false);
+  assert.equal(says("notifications.old"), false);
   // Another main server, or this one after a restart of the plugin: not heard yet.
   s.follow("http://192.168.1.10:3000", "a.b.c");
-  assert.equal(s.says("notifications.bilge"), null);
+  assert.equal(says("notifications.bilge"), null);
   s.follow(null);
-  assert.equal(s.says("notifications.bilge"), undefined, "nothing followed");
+  assert.equal(says("notifications.bilge"), undefined, "nothing followed");
 });
 
 test("a Silence needs the right to write, and a main server that cannot be reached costs nothing", async () => {

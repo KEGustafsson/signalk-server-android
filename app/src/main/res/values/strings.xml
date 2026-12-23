@@ -46,7 +46,7 @@
     <string name="setup_permissions_title">What the server needs</string>
     <string name="setup_permissions_text">Notifications show that the server runs and warn when it has trouble. Nearby devices lets tablets and plotters on the boat\'s network reach it; without it only this phone can. An unrestricted battery keeps Android from stopping the server overnight.</string>
     <string name="setup_done_title">Ready</string>
-    <string name="setup_done_text">Start the server now. Its admin UI opens in the browser. Create your admin user there first: until then, anyone on the boat\'s network can change the server. Plugins and webapps are installed there too, as on any Signal K server.</string>
+    <string name="setup_done_text">Start the server now. Once it runs, tap Open the admin UI and create your admin user there first: until then, anyone on the boat\'s network can change the server. Plugins and webapps are installed there too, as on any Signal K server.</string>
     <string name="setup_done_start">Start the server</string>
     <string name="setup_done_later">Not now</string>
 

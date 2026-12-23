@@ -703,8 +703,7 @@ test("satellite mode sends the phone's sensors and serial sentences to the main 
   const alarm = () => received.split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((m) => m.t === "alarms").at(-1)?.list[0];
   const quiet = (status) => onNotice({ updates: [{ values: [{ path: "notifications.bilge", value: { id: localId, state: "alarm", message: "Bilge", method: ["visual"], status } }] }] });
   quiet({ silenced: true });
-  await until(() => alarm()?.sound === false);
-  assert.equal(alarm().main, true);
+  await until(() => alarm()?.sound === false && alarm().main === true);
   made[0].onmessage({ data: JSON.stringify({ context: "vessels.urn:mrn:signalk:uuid:main", updates: [{ $source: "x.y", values: [{ path: "notifications.bilge", value: { state: "alarm", message: "Bilge", method: ["visual"], id: mainId } }] }] }) });
   // Told at once, whether or not this server passes the change on to its own clients.
   await until(() => alarm()?.main === false);
@@ -714,9 +713,18 @@ test("satellite mode sends the phone's sensors and serial sentences to the main 
   await until(() => app.debugs.includes(`the phone silenced ${localId} on the phone alone`));
   assert.equal(posts.length, 1);
   // Acknowledged here alone, which the phone hears until the main server says that it is there too.
-  assert.equal(alarm().main, "unseen");
+  await until(() => alarm()?.main === "unseen");
   made[0].onmessage({ data: JSON.stringify({ context: "vessels.urn:mrn:signalk:uuid:main", updates: [{ $source: "x.y", values: [{ path: "notifications.bilge", value: { state: "alarm", message: "Bilge", method: [], id: mainId, status: { acknowledged: true } } }] }] }) });
   await until(() => alarm()?.main === false);
+  // Said again by an app that had been away: done here alone, whatever the main server has by now.
+  const asked = [];
+  app.notifications.silence = (id) => asked.push(id);
+  onNotice({ updates: [{ values: [{ path: "notifications.bilge", value: { id: localId, state: "alarm", message: "Bilge", status: {} } }] }] });
+  conn.write(`${JSON.stringify({ t: "silence", id: localId, action: "silence", again: true })}\n`);
+  await until(() => asked.length === 1);
+  conn.write(`${JSON.stringify({ t: "silence", id: localId, action: "silence" })}\n`);
+  await until(() => posts.length === 2);
+  assert.deepEqual(asked, [localId, localId]);
   // The link lost: quiet there when last heard is no word on now, which the phone hears at once.
   made[0].onclose({ code: 1006 });
   await until(() => alarm()?.main === null);

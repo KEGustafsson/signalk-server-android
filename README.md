@@ -52,7 +52,7 @@ A short setup walks you through five steps:
    - **Precise location**, if you want the phone's GPS in Signal K.
 
    Once you have started the server the first time, it also starts when the phone starts. Turn that off here if you would rather start it yourself.
-5. **Start the server.** Its admin UI opens in the browser. Create the admin user there, as on any Signal K server, and add plugins and webapps (Freeboard-SK, KIP and many more) from its **App Store**.
+5. **Start the server.** Once it runs, tap **Open the admin UI**. Create the admin user there first, as on any Signal K server. Then add plugins and webapps (Freeboard-SK, KIP and many more) from its **App Store**.
 
 You can change everything from step 4 later under **Phone → Permissions**.
 

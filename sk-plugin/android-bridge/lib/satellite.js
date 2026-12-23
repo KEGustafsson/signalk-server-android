@@ -224,7 +224,7 @@ class Satellite {
     const notice = this.notices.get(path);
     const id = notice?.id;
     if (!target || this.write !== true || (action !== "silence" && action !== "acknowledge") || !id) return false;
-    if (notice.state !== seen.state || notice.message !== seen.message) {
+    if (!sameAlarm(notice, seen)) {
       this.debug(`satellite: not asked to ${action} ${path}, which is another alarm there by now`);
       return false;
     }
@@ -243,22 +243,25 @@ class Satellite {
   }
 
   /**
-   * What the main server says of the alarm at `path`, which this server has as `value`: true for
-   * one that sounded there when last heard, "unseen" for one that is quiet there and not
-   * acknowledged, though it is here, false for any other that is quiet there, null when nothing is
-   * heard of it from there now, and undefined with no main server followed. This server silences
-   * and acknowledges its copy whatever the main server makes of what the phone asked for, so only
-   * this tells how it stands on the boat's other screens.
+   * What the main server says of the alarm at `path`, which this server has as `value`: true when
+   * one sounded there when last heard, "unseen" for this one quiet there and not acknowledged,
+   * though it is here, false for this one otherwise quiet there, null when nothing is heard of it
+   * from there now, and undefined with no main server followed. This server silences and
+   * acknowledges its copy whatever the main server makes of what the phone asked for, so only this
+   * tells how it stands on the boat's other screens.
    *
-   * Quiet holds for the connection it was heard on ([lost]): the alarm may have been raised again
-   * since. Null is what this server's own alarms get too, and every alarm until a main server just
-   * named has been heard: which of them are its own is not known then.
+   * Quiet is said only of the same alarm: this server may not have taken the change to the one it
+   * shows, or have an alarm of its own by the same path. And only for the connection it was heard
+   * on ([lost]): the alarm may have been raised again since. Null is what this server's own alarms
+   * get too, and every alarm until a main server just named has been heard: which of them are its
+   * own is not known then.
    */
   says(path, value) {
     if (!this.target) return undefined;
     const notice = this.notices.get(path);
-    if (notice?.sound === false && value?.status?.acknowledged && !notice.acknowledged) return "unseen";
-    return notice?.sound ?? null;
+    if (notice?.sound !== false) return notice?.sound ?? null;
+    if (!sameAlarm(notice, value)) return null;
+    return value.status?.acknowledged && !notice.acknowledged ? "unseen" : false;
   }
 
   /**
@@ -576,6 +579,11 @@ class Satellite {
     this.debug(`satellite: ${state}${detail ? ` (${detail})` : ""}`);
     this.onState(state, detail, this.write);
   }
+}
+
+/** Whether the main server's `notice` is the alarm `value` to whoever looks at the phone: in the same state, with the same words. */
+function sameAlarm(notice, value) {
+  return notice.state === value?.state && notice.message === value?.message;
 }
 
 /** Whether an update says where it comes from, as signalk-server's remote-deltas reads it. */

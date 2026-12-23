@@ -306,12 +306,16 @@ class BridgeProtocolTest {
         val main = """{"t":"alarms","list":[{"id":"a","path":"notifications.a","state":"alarm","sound":false,"main":true},""" +
             """{"id":"b","path":"notifications.b","state":"alarm","main":false},{"id":"c","path":"notifications.c","state":"alarm","main":null},""" +
             """{"id":"d","path":"notifications.d","state":"alarm","main":"yes"},{"id":"e","path":"notifications.e","state":"alarm"},{"id":"f","path":"notifications.f","state":"alarm","main":"unseen"}]}"""
-        assertEquals(listOf("SOUNDS", "QUIET", "UNHEARD", "UNHEARD", "NONE", "UNSEEN"), (BridgeProtocol.parse(main) as Incoming.Alarms).list.map { it.main.name })
+        val alarms = (BridgeProtocol.parse(main) as Incoming.Alarms).list
+        assertEquals(listOf("SOUNDS", "QUIET", "UNHEARD", "UNHEARD", "NONE", "UNSEEN"), alarms.map { it.main.name })
+        // A phone that follows one takes no word at all for what it is.
+        assertEquals(listOf("SOUNDS", "QUIET", "UNHEARD", "UNHEARD", "UNHEARD", "UNSEEN"), alarms.map { it.inSatellite().main.name })
     }
 
     @Test
     fun aSilenceNamesTheAlarmAndWhatWasAsked() {
         assertEquals("""{"t":"silence","id":"notifications.mob","action":"acknowledge"}""", BridgeProtocol.silence("notifications.mob", "acknowledge"))
+        assertEquals("""{"t":"silence","id":"notifications.mob","action":"acknowledge","again":true}""", BridgeProtocol.silence("notifications.mob", "acknowledge", again = true))
     }
 
     @Test

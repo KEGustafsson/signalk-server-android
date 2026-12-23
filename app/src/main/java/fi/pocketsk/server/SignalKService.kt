@@ -82,6 +82,9 @@ class SignalKService : Service() {
     /** False from [onDestroy] on, for whatever the supervisor still posts. */
     private var alive = true
 
+    /** Whether the server was last started, or restarted, with the setup finished ([noteServed], on the supervisor's threads too). */
+    @Volatile private var sinceSetup = false
+
     /**
      * Wi-Fi and Ethernet coming and going: the multicast lock is taken again for the new network
      * (mDNS), and the address in the notification follows. Without the internet capability in
@@ -156,7 +159,12 @@ class SignalKService : Service() {
                 prefs.running = false
                 if (supervisor.isActive) supervisor.stop() else stopIfIdle()
             }
-            ACTION_RESTART -> if (supervisor.isActive) supervisor.restart() else stopIfIdle()
+            ACTION_RESTART -> if (supervisor.isActive) {
+                sinceSetup = prefs.setupDone
+                supervisor.restart()
+            } else {
+                stopIfIdle()
+            }
             ACTION_PROMOTED -> if (supervisor.isActive) supervisor.promoted() else stopIfIdle()
             ACTION_PERMISSIONS -> if (foreground) permissionsChanged() else stopIfIdle()
             ACTION_LEVEL -> if (foreground) bridge.level() else stopIfIdle()
@@ -206,11 +214,19 @@ class SignalKService : Service() {
         foreground = true
         lastNotifyMs = SystemClock.uptimeMillis()
         prefs.running = true
+        sinceSetup = prefs.setupDone
         getSystemService(NotificationManager::class.java)?.cancel(ALERT_ID)
         acquireLocks()
         address = LanAddress.ofThisPhone()
         bridge.start()
         supervisor.start(rollbackFirst)
+        // Running already, from the Quick Settings tile during the setup: no change of state may follow.
+        noteServed(supervisor.state)
+    }
+
+    /** The first answer of a start made since the setup was finished ([ServerPrefs.startsWithPhone]). */
+    private fun noteServed(state: ServerState) {
+        if (sinceSetup && state is ServerState.Running && state.answering && !prefs.served) prefs.served = true
     }
 
     /**
@@ -262,7 +278,7 @@ class SignalKService : Service() {
     /** From the supervisor's threads. */
     private fun onState(state: ServerState) {
         ServerStatus.publish(state)
-        if (state is ServerState.Running && state.answering && !prefs.served) prefs.served = true
+        noteServed(state)
         if (state.isActive) postNotification() else main.post { finish() }
     }
 

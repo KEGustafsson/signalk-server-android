@@ -87,14 +87,14 @@ internal class ServerPrefs(context: Context) {
         }
     }
 
-    /** The server has run, and answered, on this phone. */
+    /** The server has answered a start made since the setup was finished; one from the Quick Settings tile during it does not count. */
     var served by flag(SERVED)
 
     /**
      * Whether the phone's start starts the server too: as the owner set it ([autostart]), but on a
      * phone set up from new ([settingUp]) only once the setup is finished and the server has
-     * answered a start of the owner's own. That start opens its admin UI, where they make its admin
-     * user; until it is made, anyone on the boat's network could make it.
+     * answered a start of the owner's own since ([served]). Home then opens its admin UI, where
+     * they make its admin user; until it is made, anyone on the boat's network could make it.
      */
     val startsWithPhone: Boolean get() = autostart && (!settingUp || (setupDone && served))
 

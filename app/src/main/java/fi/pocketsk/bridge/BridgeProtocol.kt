@@ -214,6 +214,14 @@ internal object BridgeProtocol {
         /** How urgent: the higher, the more. */
         val rank: Int get() = ALARM_STATES.indexOf(state)
 
+        /**
+         * As a phone that follows a main server takes it: a plugin that does not say how the alarm
+         * stands there leaves that unknown. It has not been told whom to follow yet, or is the one
+         * of an earlier version of the app, which a full phone keeps from being replaced
+         * ([BridgePlugin]).
+         */
+        fun inSatellite(): Alarm = if (main == Main.NONE) copy(main = Main.UNHEARD) else this
+
         companion object {
             const val SILENCE = "silence"
             const val ACKNOWLEDGE = "acknowledge"
@@ -382,8 +390,11 @@ internal object BridgeProtocol {
     /**
      * The owner silenced the alarm [id] on the phone: the plugin does [action] on the server, what
      * the alarm offered then, and nothing when it offers another by now (it became an emergency).
+     * Said [again], to a plugin that connected anew, it is done on this phone's own server alone:
+     * the boat's main server may have another alarm of the same words by now, seen by nobody here.
      */
-    fun silence(id: String, action: String): String = """{"t":"silence","id":${Json.quote(id)},"action":${Json.quote(action)}}"""
+    fun silence(id: String, action: String, again: Boolean = false): String =
+        """{"t":"silence","id":${Json.quote(id)},"action":${Json.quote(action)}""" + (if (again) ""","again":true}""" else "}")
 
     /** Largest read put into one `serial` line: 16 KiB is 22 KiB of base64. */
     const val MAX_SERIAL_BYTES = 16 * 1024

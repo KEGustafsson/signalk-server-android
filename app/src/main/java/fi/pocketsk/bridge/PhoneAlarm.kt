@@ -101,7 +101,7 @@ internal class PhoneAlarm(
         show(book.update(list))
         if (!reconnected) return@post
         reconnected = false
-        for (a in book.untaken()) a.action?.let { reply(BridgeProtocol.silence(a.id, it)) }
+        for (a in book.untaken()) a.action?.let { reply(BridgeProtocol.silence(a.id, it, again = true)) }
     }
 
     /** The owner's Silence for the alarm [id], shown offering [action]: quiet on the phone now, and on the server as it allows. */
