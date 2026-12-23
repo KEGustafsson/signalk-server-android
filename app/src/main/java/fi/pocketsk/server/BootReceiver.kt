@@ -3,6 +3,7 @@ package fi.pocketsk.server
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import fi.pocketsk.node.NodeRuntime
 
 /**
  * Brings the server back without anyone opening the app (docs/PLAN.md §6): after a reboot when
@@ -14,13 +15,14 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val prefs = ServerPrefs(context)
         val start = when (intent.action) {
-            Intent.ACTION_BOOT_COMPLETED -> prefs.startsWithPhone
+            // Two small files are read here, on the main thread, with nothing on the screen to hold up.
+            Intent.ACTION_BOOT_COMPLETED -> prefs.startsWithPhone { AdminUser.exists(NodeRuntime(context).configDir) }
             Intent.ACTION_MY_PACKAGE_REPLACED -> prefs.running
             else -> false
         }
         if (!start) return
         try {
-            SignalKService.resume(context)
+            SignalKService.start(context)
         } catch (e: IllegalStateException) {
             // Refused after all (a vendor's own background rules): said in the log, for the screen.
             ServerStatus.log(context).note("could not start after ${intent.action}: $e")

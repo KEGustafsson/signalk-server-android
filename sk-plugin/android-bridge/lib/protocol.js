@@ -22,9 +22,7 @@
  *     (bytes a device sent, as they came, base64; lib/serial.js makes sentences of them)
  *   {"t":"silence","id":"0c1f3f5e-6f43-4d8e-9a8b-6a3b1c2d4e5f","action":"silence"}
  *     (the owner silenced that alarm on the phone; lib/alarms.js does it through the server, if
- *     action, silence or acknowledge, is still what the alarm offers; with "again":true, said
- *     again to a plugin that connected anew, it is done on this server alone, since the boat's
- *     main server may have another such alarm by now)
+ *     action, silence or acknowledge, is still what the alarm offers)
  *   {"t":"adv","mac":"CB:B8:33:4C:88:4F","rssi":-67,"data":"AgEGG/+ZBAUS/FOUw3wABP/8BAysNkIAzcu4M0yITw==","conn":true,"at":"random","ts":1760000000000}
  *     (a Bluetooth LE advertisement as the phone heard it: the raw advertising data and scan
  *     response, base64; conn and at where Android tells; lib/ble.js parses it)
@@ -42,14 +40,13 @@
  *    "ble":{"scan":true,"watch":["CB:B8:33:4C:88:4F"]}}
  *     (ble: whether to scan for Bluetooth LE devices, and the addresses to keep hearing with the
  *     screen off, where Android stops a scan that names none)
- *   {"t":"alarms","again":true,"list":[{"id":"0c1f3f5e-6f43-4d8e-9a8b-6a3b1c2d4e5f","path":"notifications.navigation.anchor",
+ *   {"t":"alarms","list":[{"id":"0c1f3f5e-6f43-4d8e-9a8b-6a3b1c2d4e5f","path":"notifications.navigation.anchor",
  *    "state":"alarm","message":"Anchor dragging","sound":true,"action":"silence","main":true}]}
  *     (the boat's alarms whenever they change, the most urgent first; action is silence,
  *     acknowledge or null, what the server allows done to it; main only while a main server is
  *     followed, in satellite mode: whether it still sounds there, "unseen" when it does not and
  *     is not acknowledged there though it is here, null when nothing is heard of it from there
- *     now, as of an alarm of this server's own; again: this plugin does a silence said again on
- *     this server alone, where one before 0.14.0 would pass it on, so the app says it again)
+ *     now, as of an alarm of this server's own)
  *   {"t":"stats","deltaRate":12.4}
  *     (the deltas a second the server takes in, from its own statistics, for the app's Dock)
  *   {"t":"glance","depth":{"v":3.2,"ts":1760000000000},"sog":{"v":2.57,"ts":1760000000000},
@@ -137,7 +134,7 @@ function parseLine(line) {
     case "silence":
       if (typeof msg.id !== "string" || !ALARM_ID.test(msg.id)) return { ok: false, reason: "silence with a bad id" };
       if (msg.action !== "silence" && msg.action !== "acknowledge") return { ok: false, reason: "silence with a bad action" };
-      return { ok: true, msg: { t: "silence", id: msg.id, action: msg.action, again: msg.again === true } };
+      return { ok: true, msg: { t: "silence", id: msg.id, action: msg.action } };
     case "adv":
       return parseAdv(msg);
     case "glance":

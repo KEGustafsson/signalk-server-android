@@ -10,9 +10,7 @@
   phone asks (no right to write, no connection), and the phone took that for the word of both.
 - Satellite mode: the phone's Silence or Acknowledge is passed on to the main server only while its
   alarm says there what it said on the phone. One that has changed since is another alarm, or a
-  worse one, that nobody at the phone has seen. One the app says again after a reconnect
-  (`"again": true`) is done on this server alone, for the same reason, and the `alarms` line says so
-  (`again`), since the app says nothing again to a plugin that would pass it on.
+  worse one, that nobody at the phone has seen.
 
 ## 0.13.0
 

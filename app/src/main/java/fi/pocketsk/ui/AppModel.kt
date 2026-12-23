@@ -178,6 +178,8 @@ internal data class PermissionsView(
     val fullScreen: Boolean? = null,
     val batteryUnrestricted: Boolean = false,
     val autostart: Boolean = false,
+    /** Nobody has set [autostart], and it comes on by itself once the server has its admin user. */
+    val autostartWaits: Boolean = false,
 )
 
 /** What the screens can ask for; the activity does it. */

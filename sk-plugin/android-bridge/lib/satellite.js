@@ -131,8 +131,8 @@ class Satellite {
      * there, null where that is not known now, and whether it is acknowledged there ([says]).
      */
     this.notices = new Map();
-    /** One of them has changed since [onNotice] was last told. */
-    this.noticed = false;
+    /** The paths of those that have changed since [onNotice] was last told. */
+    this.changed = [];
   }
 
   /**
@@ -250,11 +250,10 @@ class Satellite {
    * acknowledges its copy whatever the main server makes of what the phone asked for, so only this
    * tells how it stands on the boat's other screens.
    *
-   * Quiet is said only of the same alarm: this server may not have taken the change to the one it
-   * shows, or have an alarm of its own by the same path. And only for the connection it was heard
-   * on ([lost]): the alarm may have been raised again since. Null is what this server's own alarms
-   * get too, and every alarm until a main server just named has been heard: which of them are its
-   * own is not known then.
+   * Quiet is said only of the same alarm: this server may have one of its own by the same path. And
+   * only for the connection it was heard on ([lost]): the alarm may have been raised again since.
+   * Null is what this server's own alarms get too, and every alarm until a main server just named
+   * has been heard: which of them are its own is not known then.
    */
   says(path, value) {
     if (!this.target) return undefined;
@@ -436,10 +435,12 @@ class Satellite {
       this.app.handleMessage(this.pluginId, delta);
     } catch (e) {
       this.debug(`satellite: the server refused a delta from ${hostPort(this.target?.url)}: ${e?.message ?? e}`);
+      // It keeps the alarm it had, of which the main server says nothing any more.
+      for (const path of this.changed) this.notices.delete(path);
     }
     // Said on its own: this server need not pass on a change to an alarm it has from elsewhere too.
-    if (this.noticed) {
-      this.noticed = false;
+    if (this.changed.length > 0) {
+      this.changed = [];
       this.onNotice();
     }
   }
@@ -493,7 +494,7 @@ class Satellite {
       } else {
         this.notices.delete(v.path);
       }
-      this.noticed = true;
+      this.changed.push(v.path);
     }
   }
 

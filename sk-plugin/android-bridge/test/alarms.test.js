@@ -38,7 +38,6 @@ test("an alarm at the level is sent, with what the server allows done to it", ()
   assert.deepEqual(sent, [
     {
       t: "alarms",
-      again: true,
       list: [{ id: ID, path: "notifications.navigation.anchor", state: "alarm", message: "Anchor dragging", sound: true, action: "silence" }],
     },
   ]);

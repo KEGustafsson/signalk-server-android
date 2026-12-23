@@ -69,41 +69,25 @@ internal class ServerPrefs(context: Context) {
      */
     var lanAccess by flag(LAN_ACCESS, default = true)
 
-    /** Start the server when the phone has booted. */
-    var autostart by flag(AUTOSTART)
-
-    /** The setup wizard has been opened: with a server installed too, it goes on until it is finished ([setupDone]). */
-    val settingUp by flag(SETTING_UP)
-
-    /**
-     * A phone being set up from new: [autostart] is on unless its owner has said otherwise, since
-     * a boat's server is expected back after a flat battery, and the wizard shows the switch. A
-     * phone set up before this keeps what it has.
-     */
-    fun newPhone() {
-        prefs.edit {
-            putBoolean(SETTING_UP, true)
-            if (!prefs.contains(AUTOSTART)) putBoolean(AUTOSTART, true)
-        }
-    }
+    /** Start the server when the phone has booted, as its owner set it; null while they have not. */
+    var autostart: Boolean?
+        get() = if (prefs.contains(AUTOSTART)) prefs.getBoolean(AUTOSTART, false) else null
+        set(value) = prefs.edit { if (value == null) remove(AUTOSTART) else putBoolean(AUTOSTART, value) }
 
     /**
-     * The server was last started, or restarted, by its owner with the setup finished, and not from
-     * the Quick Settings tile during it. Kept, since Android and the app start it again by
-     * themselves ([SignalKService.resume]), which makes it neither more nor less the owner's.
+     * The setup wizard has been opened on a phone set up from new: with a server installed too, it
+     * goes on until it is finished ([setupDone]).
      */
-    var ownStart by flag(OWN_START)
-
-    /** The server has answered a start of the owner's own ([ownStart]). */
-    var served by flag(SERVED)
+    var settingUp by flag(SETTING_UP)
 
     /**
-     * Whether the phone's start starts the server too: as the owner set it ([autostart]), but on a
-     * phone set up from new ([settingUp]) only once the setup is finished and the server has
-     * answered a start of the owner's own since ([served]). Home then opens its admin UI, where
-     * they make its admin user; until it is made, anyone on the boat's network could make it.
+     * Whether the phone's start starts the server too: as the owner set it ([autostart]). While they
+     * have not, a phone set up from new ([settingUp]) does so once the server [hasAdmin], since a
+     * boat's server is expected back after a flat battery, and not before: anyone on the boat's
+     * network could make that user, on a server nobody is looking after. A phone set up before
+     * this keeps what it has.
      */
-    val startsWithPhone: Boolean get() = autostart && (!settingUp || (setupDone && served))
+    fun startsWithPhone(hasAdmin: () -> Boolean): Boolean = autostart ?: (settingUp && hasAdmin())
 
     /** The version promoted last whose health gate (docs/PLAN.md §5.2 step 6) has not closed yet. */
     val gateVersion: String?
@@ -143,8 +127,6 @@ internal class ServerPrefs(context: Context) {
         const val APP_UPDATE_CHECKS = "app_update_checks"
         const val SETUP_DONE = "setup_done"
         const val SETTING_UP = "setting_up"
-        const val OWN_START = "own_start"
-        const val SERVED = "served"
         const val LOCATION_ASKED = "location_asked"
         const val BLUETOOTH_ASKED = "bluetooth_asked"
         const val BLUETOOTH_SCAN_ASKED = "bluetooth_scan_asked"

@@ -68,6 +68,7 @@
     <string name="perm_full_screen_why">Lets a boat\'s alarm, such as an anchor alarm, wake the phone and fill its locked screen. Without it the alarm still rings, as a notification.</string>
     <string name="perm_full_screen_open">Open the setting</string>
     <string name="perm_autostart">Start the server when the phone starts</string>
+    <string name="perm_autostart_waits">Comes on by itself once the server has its admin user. Before that, anyone on the boat\'s network can change the server, but you can still switch it on.</string>
 
     <!-- The Dock (docs/PLAN.md §8.1) -->
     <!-- Debug builds only: opens the runtime checks screen (src/debug). -->
@@ -372,7 +373,7 @@
     <string name="alarm_hide">Hide (keeps ringing)</string>
     <string name="alarm_quiet_here">Silenced on this phone only: the server still sounds it on the boat\'s other screens.</string>
     <string name="alarm_quiet_asked">Silenced on this phone. The server has not confirmed it, so the boat\'s other screens may still sound.</string>
-    <string name="alarm_quiet_main">Silenced on this phone. The boat\'s main server has not confirmed it, so the boat\'s other screens may still sound. If they do, silence it there.</string>
+    <string name="alarm_quiet_main">Silenced on this phone. The boat\'s main server has not confirmed it, so the boat\'s other screens may still sound. If they do, quiet the alarm there.</string>
     <string name="alarm_quiet_own">Silenced on this phone and its own server. Nothing is heard about it from the boat\'s main server now.</string>
     <string name="alarm_quiet_everywhere">Silenced, on the server too.</string>
     <string name="alarm_quiet_server">The server asks for no sound.</string>

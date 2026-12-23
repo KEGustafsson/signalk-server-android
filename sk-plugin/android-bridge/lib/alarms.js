@@ -144,7 +144,7 @@ class Alarms {
    * goes, and lets it go itself when nobody tells it otherwise.
    */
   publish() {
-    const msg = { t: "alarms", again: true, list: this.list() };
+    const msg = { t: "alarms", list: this.list() };
     if (msg.list.length === 0 && !this.toldAny) return;
     const line = JSON.stringify(msg);
     if (line === this.told) return;

@@ -569,9 +569,7 @@ module.exports = function androidBridge(app, deps = {}) {
       app.debug(done ? `the phone asked to ${done} ${msg.id}` : `the phone silenced ${msg.id} on the phone alone`);
       // An alarm that came from the boat's main server goes quiet there too, whatever this server
       // could do with its copy, with the action the alarm offers; none (it changed meanwhile), none.
-      // Not one said again after the phone was away: the main server may have another alarm of the
-      // same words by now, that nobody at the phone has seen.
-      if (seen && done && !msg.again) satellite?.silence(seen.path, done, seen.value);
+      if (seen && done) satellite?.silence(seen.path, done, seen.value);
       return;
     }
     stats.sensors++;

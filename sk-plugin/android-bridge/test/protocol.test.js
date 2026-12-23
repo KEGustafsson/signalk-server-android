@@ -205,8 +205,7 @@ test("subscribe says which serial devices to read and at what rate", () => {
 test("a silence from the app names the alarm by an id the plugin gave it", () => {
   const id = "0c1f3f5e-6f43-4d8e-9a8b-6a3b1c2d4e5f";
   const action = "silence";
-  assert.deepEqual(parseLine(JSON.stringify({ t: "silence", id, action })), { ok: true, msg: { t: "silence", id, action, again: false } });
-  assert.equal(parseLine(JSON.stringify({ t: "silence", id, action, again: true })).msg.again, true);
+  assert.deepEqual(parseLine(JSON.stringify({ t: "silence", id, action })), { ok: true, msg: { t: "silence", id, action } });
   assert.deepEqual(parseLine('{"t":"silence","id":"notifications.navigation.anchor","action":"acknowledge"}').msg.id, "notifications.navigation.anchor");
   const urn = "notifications.navigation.closestApproach.urn:mrn:imo:mmsi:230099999";
   assert.deepEqual(parseLine(JSON.stringify({ t: "silence", id: urn, action })).msg.id, urn);

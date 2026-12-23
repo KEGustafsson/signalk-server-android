@@ -150,25 +150,13 @@ class SignalKService : Service() {
         when (intent?.action) {
             // Restarted by the system after it killed the process.
             null -> if (prefs.running) begin() else stopIfIdle()
-            ACTION_START -> {
-                prefs.ownStart = prefs.setupDone
-                begin()
-            }
-            ACTION_RESUME -> begin()
-            ACTION_ROLLBACK -> {
-                prefs.ownStart = prefs.setupDone
-                begin(rollbackFirst = true)
-            }
+            ACTION_START -> begin()
+            ACTION_ROLLBACK -> begin(rollbackFirst = true)
             ACTION_STOP -> {
                 prefs.running = false
                 if (supervisor.isActive) supervisor.stop() else stopIfIdle()
             }
-            ACTION_RESTART -> if (supervisor.isActive) {
-                prefs.ownStart = prefs.setupDone
-                supervisor.restart()
-            } else {
-                stopIfIdle()
-            }
+            ACTION_RESTART -> if (supervisor.isActive) supervisor.restart() else stopIfIdle()
             ACTION_PROMOTED -> if (supervisor.isActive) supervisor.promoted() else stopIfIdle()
             ACTION_PERMISSIONS -> if (foreground) permissionsChanged() else stopIfIdle()
             ACTION_LEVEL -> if (foreground) bridge.level() else stopIfIdle()
@@ -223,13 +211,6 @@ class SignalKService : Service() {
         address = LanAddress.ofThisPhone()
         bridge.start()
         supervisor.start(rollbackFirst)
-        // Running already, from the Quick Settings tile during the setup: no change of state may follow.
-        noteServed(supervisor.state)
-    }
-
-    /** The first answer to a start of the owner's own ([ServerPrefs.startsWithPhone]). From the supervisor's threads too. */
-    private fun noteServed(state: ServerState) {
-        if (state is ServerState.Running && state.answering && prefs.ownStart && !prefs.served) prefs.served = true
     }
 
     /**
@@ -281,7 +262,6 @@ class SignalKService : Service() {
     /** From the supervisor's threads. */
     private fun onState(state: ServerState) {
         ServerStatus.publish(state)
-        noteServed(state)
         if (state.isActive) postNotification() else main.post { finish() }
     }
 
@@ -472,7 +452,6 @@ class SignalKService : Service() {
 
     companion object {
         private const val ACTION_START = "fi.pocketsk.action.START"
-        private const val ACTION_RESUME = "fi.pocketsk.action.RESUME"
         private const val ACTION_STOP = "fi.pocketsk.action.STOP"
         private const val ACTION_RESTART = "fi.pocketsk.action.RESTART"
         private const val ACTION_ROLLBACK = "fi.pocketsk.action.ROLLBACK"
@@ -498,21 +477,11 @@ class SignalKService : Service() {
         private fun intent(context: Context, action: String) = Intent(context, SignalKService::class.java).setAction(action)
 
         /**
-         * Starts the server, as its owner asked. From the screen in front or a notification action:
-         * a start from the background without one of those, or without [BootReceiver]'s reasons
-         * ([resume]), is refused by Android 12 and later.
+         * Starts the server. From the screen in front, a notification action or [BootReceiver]:
+         * a start from the background without one of those is refused by Android 12 and later.
          */
         fun start(context: Context) {
             ContextCompat.startForegroundService(context, intent(context, ACTION_START))
-        }
-
-        /**
-         * Starts the server again as it ran before, with nobody asking for it now: with the phone,
-         * after an update of the app or after a reset. No start of the owner's own
-         * ([ServerPrefs.ownStart]).
-         */
-        fun resume(context: Context) {
-            ContextCompat.startForegroundService(context, intent(context, ACTION_RESUME))
         }
 
         /**

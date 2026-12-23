@@ -71,8 +71,8 @@ internal class AlarmBook {
      */
     private val untaken = HashMap<String, String>()
 
-    /** The plugin connected anew since [again] last had anything to say to it. */
-    private var reconnected = false
+    /** The boat's main server the phone follows ([follow]), if any. */
+    private var followed: String? = null
 
     /** The plugin's list, now. */
     fun update(list: List<Alarm>): View {
@@ -100,28 +100,13 @@ internal class AlarmBook {
     }
 
     /**
-     * The alarms silenced here that the server has never shown as silenced: to be said again to a
-     * plugin that connects anew, since the Silence may have gone with the last connection. One the
-     * server did take is not among them, so an alarm a restarted server raises again keeps
-     * sounding on the boat's other screens; nor is one that offers something else by now than what
-     * the owner asked for.
+     * The phone follows the boat's main server at [url], or none (null). What another one said goes,
+     * and while one is followed, a plugin that says nothing of it has not said that there is none.
      */
-    fun untaken(): List<Alarm> = alarms.filter { it.id in untaken }
-
-    /** The plugin connected, perhaps before its last connection was seen to end: what it may not have heard is said again ([again]). */
-    fun connected() {
-        reconnected = true
-    }
-
-    /**
-     * What to say again to the plugin, given its first list since it [connected]: the [untaken].
-     * Only to one that [keeps] it to the phone's own server ([BridgeProtocol.Incoming.Alarms.again]):
-     * an older one would pass it on to the boat's main server, which may have another alarm by now.
-     */
-    fun again(keeps: Boolean): List<Alarm> {
-        if (!reconnected || !keeps) return emptyList()
-        reconnected = false
-        return untaken()
+    fun follow(url: String?): View {
+        if (url != followed) alarms = alarms.map { it.copy(main = Alarm.Main.NONE) }
+        followed = url
+        return view()
     }
 
     /**
@@ -141,7 +126,12 @@ internal class AlarmBook {
         return view()
     }
 
-    fun view(): View = View(alarms, alarms.any { it.sound && it.id !in quiet }, quiet.keys.toSet(), untaken.keys.toSet())
+    fun view(): View = View(
+        if (followed != null) alarms.map { if (it.main == Alarm.Main.NONE) it.copy(main = Alarm.Main.UNHEARD) else it } else alarms,
+        ring = alarms.any { it.sound && it.id !in quiet },
+        quiet = quiet.keys.toSet(),
+        untaken = untaken.keys.toSet(),
+    )
 
     companion object {
         private val HUMP = Regex("(?<=[a-z0-9])[A-Z]")

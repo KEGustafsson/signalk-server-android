@@ -337,7 +337,12 @@ internal fun PermissionRows(permissions: PermissionsView, actions: AppActions) {
         Note(stringResource(if (ServerActions.batteryOnAppPage) R.string.perm_battery_why_app else R.string.perm_battery_why_list))
         OutlinedButton(onClick = actions::openBatterySettings) { Text(stringResource(R.string.perm_battery_open)) }
     }
-    SwitchRow(stringResource(R.string.perm_autostart), permissions.autostart, onChange = actions::setAutostart)
+    SwitchRow(
+        stringResource(R.string.perm_autostart),
+        permissions.autostart,
+        detail = if (permissions.autostartWaits) stringResource(R.string.perm_autostart_waits) else null,
+        onChange = actions::setAutostart,
+    )
 }
 
 /** A grant and its state: red only where the server is worse off without it, not for what the owner may well leave off. */

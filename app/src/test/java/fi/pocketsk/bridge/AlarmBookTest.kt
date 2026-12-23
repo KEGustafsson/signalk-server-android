@@ -40,42 +40,17 @@ class AlarmBookTest {
     }
 
     @Test
-    fun aSilenceTheServerNeverShowedIsSaidAgainAndOneItTookIsNot() {
+    fun aSilenceTheServerNeverShowedIsUnconfirmedAndOneItTookIsNot() {
         book.update(listOf(anchor, engine))
         book.silence("a", "silence")
         // Still sounding there: it has not heard.
         book.update(listOf(anchor, engine))
-        assertEquals(listOf(anchor), book.untaken())
+        assertEquals(setOf("a"), book.view().untaken)
         // Taken; a server that raises it again after a restart is not silenced for it.
         book.update(listOf(anchor.copy(sound = false), engine))
         book.update(listOf(anchor, engine))
-        assertTrue(book.untaken().isEmpty())
+        assertTrue(book.view().untaken.isEmpty())
         assertEquals(setOf("a"), book.view().quiet)
-    }
-
-    @Test
-    fun aSilenceIsSaidAgainOnceAfterEachNewConnection() {
-        book.connected()
-        book.update(listOf(anchor))
-        assertTrue(book.again(keeps = true).isEmpty())
-        book.silence("a", "silence")
-        book.update(listOf(anchor))
-        assertTrue("the connection it was said on still stands", book.again(keeps = true).isEmpty())
-        book.connected()
-        book.update(listOf(anchor))
-        assertEquals(listOf(anchor), book.again(keeps = true))
-        assertTrue(book.again(keeps = true).isEmpty())
-    }
-
-    @Test
-    fun aSilenceIsNotSaidAgainToAPluginThatWouldPassItOn() {
-        book.update(listOf(anchor))
-        book.silence("a", "silence")
-        book.connected()
-        book.update(listOf(anchor))
-        assertTrue(book.again(keeps = false).isEmpty())
-        // The next one keeps it to the phone's own server.
-        assertEquals(listOf(anchor), book.again(keeps = true))
     }
 
     @Test
@@ -94,24 +69,47 @@ class AlarmBookTest {
     }
 
     @Test
-    fun aSilenceIsNotSaidAgainForAnAlarmThatWentOrGotWorse() {
+    fun aPluginThatSaysNothingOfTheMainServerLeavesItUnknown() {
+        fun hush() = book.view().let { it.hush(it.head!!) }
+        val quiet = anchor.copy(sound = false)
+        book.update(listOf(anchor))
+        book.silence("a", Alarm.SILENCE)
+        book.update(listOf(quiet))
+        assertEquals(AlarmBook.Hush.EVERYWHERE, hush())
+        // One is followed from now on, and the plugin says no more than it did.
+        book.follow("http://192.168.1.9:3000")
+        assertEquals(AlarmBook.Hush.OWN, hush())
+        book.update(listOf(quiet.copy(main = Alarm.Main.QUIET)))
+        assertEquals(AlarmBook.Hush.EVERYWHERE, hush())
+        // The same one again is no news. Another has said nothing yet.
+        book.follow("http://192.168.1.9:3000")
+        assertEquals(AlarmBook.Hush.EVERYWHERE, hush())
+        book.follow("http://192.168.1.10:3000")
+        assertEquals(AlarmBook.Hush.OWN, hush())
+        // None any more: the phone's own server is all there is to ask.
+        book.follow(null)
+        assertEquals(AlarmBook.Hush.EVERYWHERE, hush())
+    }
+
+    @Test
+    fun aSilenceOfAnAlarmThatWentOrGotWorseIsForgotten() {
         book.update(listOf(anchor, engine))
         book.silence("a", "silence")
         book.silence("e", "silence")
         book.update(listOf(anchor.copy(state = "emergency")))
-        assertTrue(book.untaken().isEmpty())
+        assertTrue(book.view().untaken.isEmpty())
     }
 
     @Test
-    fun aSilenceIsNotSaidAgainForAnAlarmThatOffersSomethingElseByNow() {
+    fun aSilenceOfAnAlarmThatOffersSomethingElseByNowIsForgotten() {
         book.update(listOf(anchor, engine.copy(action = null)))
         book.silence("a", "silence")
         book.silence("e", null)
         book.update(listOf(anchor.copy(action = "acknowledge"), engine))
-        assertTrue(book.untaken().isEmpty())
+        assertTrue(book.view().untaken.isEmpty())
         // Acknowledged there meanwhile, and raised again: not the owner's old choice to make.
         book.update(listOf(anchor, engine))
-        assertTrue(book.untaken().isEmpty())
+        assertTrue(book.view().untaken.isEmpty())
     }
 
     @Test
@@ -136,7 +134,7 @@ class AlarmBookTest {
         book.update(listOf(anchor.copy(state = "emergency", action = "acknowledge")))
         assertNull(book.silence("a", "silence"))
         assertTrue(book.view().ring)
-        assertTrue(book.untaken().isEmpty())
+        assertTrue(book.view().untaken.isEmpty())
     }
 
     @Test
@@ -202,20 +200,20 @@ class AlarmBookTest {
     }
 
     @Test
-    fun anAcknowledgeOfASilentAlarmIsSaidAgainUntilTheServerTakesIt() {
+    fun anAcknowledgeOfASilentAlarmIsUnconfirmedUntilTheServerTakesIt() {
         val silent = anchor.copy(sound = false, action = Alarm.ACKNOWLEDGE)
         book.update(listOf(silent))
         book.silence("a", Alarm.ACKNOWLEDGE)
         // The plugin was away when it was pressed, and says what it knew: silent, and not acknowledged.
         book.update(listOf(silent))
-        assertEquals(listOf(silent), book.untaken())
+        assertEquals(setOf("a"), book.view().untaken)
         // Silent as it is, the server has not said that it took the Acknowledge.
         assertEquals(AlarmBook.Hush.UNSEEN, book.view().hush(silent))
         // Nor does that hide a main server that still sounds it.
         assertEquals(AlarmBook.Hush.MAIN, book.view().hush(silent.copy(main = Alarm.Main.SOUNDS)))
         val seen = silent.copy(action = null)
         book.update(listOf(seen))
-        assertTrue(book.untaken().isEmpty())
+        assertTrue(book.view().untaken.isEmpty())
         assertEquals(AlarmBook.Hush.EVERYWHERE, book.view().hush(seen))
         // The phone's own server took it, and the boat's main server, quiet as it was, has not.
         assertEquals(AlarmBook.Hush.MAIN_UNSEEN, book.view().hush(seen.copy(main = Alarm.Main.UNSEEN)))

@@ -716,16 +716,6 @@ test("satellite mode sends the phone's sensors and serial sentences to the main 
   await until(() => alarm()?.main === "unseen");
   made[0].onmessage({ data: JSON.stringify({ context: "vessels.urn:mrn:signalk:uuid:main", updates: [{ $source: "x.y", values: [{ path: "notifications.bilge", value: { state: "alarm", message: "Bilge", method: [], id: mainId, status: { acknowledged: true } } }] }] }) });
   await until(() => alarm()?.main === false);
-  // Said again by an app that had been away: done here alone, whatever the main server has by now.
-  const asked = [];
-  app.notifications.silence = (id) => asked.push(id);
-  onNotice({ updates: [{ values: [{ path: "notifications.bilge", value: { id: localId, state: "alarm", message: "Bilge", status: {} } }] }] });
-  conn.write(`${JSON.stringify({ t: "silence", id: localId, action: "silence", again: true })}\n`);
-  await until(() => asked.length === 1);
-  assert.equal(posts.length, 1);
-  conn.write(`${JSON.stringify({ t: "silence", id: localId, action: "silence" })}\n`);
-  await until(() => posts.length === 2);
-  assert.deepEqual(asked, [localId, localId]);
   // The link lost: quiet there when last heard is no word on now, which the phone hears at once.
   made[0].onclose({ code: 1006 });
   await until(() => alarm()?.main === null);

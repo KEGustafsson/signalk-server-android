@@ -169,7 +169,7 @@ class SpikeActivity : AppCompatActivity() {
         }
         admin.setOnClickListener { ServerActions.openAdmin(this) }
         val prefs = ServerPrefs(this)
-        autostart.isChecked = prefs.autostart
+        autostart.isChecked = prefs.autostart == true
         autostart.setOnCheckedChangeListener { _, on -> prefs.autostart = on }
         // An install or a server outlives the activity that started it (a rotation); this one
         // takes it over, its output and its end. A running server's output wins; else an
