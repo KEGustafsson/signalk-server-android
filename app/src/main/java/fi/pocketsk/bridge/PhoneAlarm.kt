@@ -75,7 +75,7 @@ internal class PhoneAlarm(
     private var vibrator: Vibrator? = null
 
     private val forget = Runnable {
-        note("alarm: the server's plugin did not come back; the phone's alarms are cleared")
+        note("alarm: no word of the alarms from the server's plugin since it went; the phone's are cleared")
         show(book.clear())
     }
 

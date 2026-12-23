@@ -4,7 +4,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const plugin = require("..");
-const { socketPath, listen, until } = require("./helpers");
+const { socketPath, listen, messages, until } = require("./helpers");
 
 function fakeApp() {
   return {
@@ -212,7 +212,7 @@ test("the boat's alarms reach the phone, and its Silence is done through the ser
   });
   p.start({});
   assert.ok(app.debugs.includes("notifications: a test error"));
-  const lines = () => received.split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  const lines = () => messages(received);
   const alarmLines = () => lines().filter((m) => m.t === "alarms");
   // Raised before the phone connected: sent once it is.
   onDelta({
@@ -284,7 +284,7 @@ test("the server's delta rate goes to the phone, from the server's own last stat
     p.stop();
     await server.closeAll();
   });
-  const stats = () => got.split("\n").slice(0, -1).filter(Boolean).map((l) => JSON.parse(l)).filter((m) => m.t === "stats");
+  const stats = () => messages(got).filter((m) => m.t === "stats");
   p.start({});
   await until(() => p.statusNow().connected);
   // Nothing until the server has counted once.
@@ -315,7 +315,7 @@ test("the widget's glance goes to the phone every few ms while asked, and stops 
     p.stop();
     await server.closeAll();
   });
-  const glances = () => got.split("\n").slice(0, -1).filter(Boolean).map((l) => JSON.parse(l)).filter((m) => m.t === "glance");
+  const glances = () => messages(got).filter((m) => m.t === "glance");
   p.start({});
   await until(() => conn !== null && p.statusNow().connected);
   await new Promise((r) => setTimeout(r, 60));
@@ -363,7 +363,7 @@ test("an adv line reaches the stand-in's hub, and its wishes send the app a new 
     await server.closeAll();
   });
   p.start({});
-  const subscriptions = () => received.split("\n").slice(0, -1).map((l) => JSON.parse(l)).filter((m) => m.t === "subscribe");
+  const subscriptions = () => messages(received).filter((m) => m.t === "subscribe");
   await until(() => subscriptions().length === 1);
   assert.deepEqual(subscriptions()[0].ble, { scan: false, watch: [] });
   // Four bytes of manufacturer data under Ruuvi's company id.
@@ -490,7 +490,7 @@ test("the app's satellite message follows the main server, and the link's state 
   });
   p.start({});
   await until(() => conn !== null && received.includes('"t":"satellite"'));
-  const lines = () => received.split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((m) => m.t === "satellite");
+  const lines = () => messages(received).filter((m) => m.t === "satellite");
   assert.deepEqual(lines()[0], { t: "satellite", state: "off", detail: null, write: null }, "the link's state at connect");
   conn.write('{"t":"satellite","url":"http://192.168.1.9:3000","token":"a.b.c"}\n');
   await until(() => made.length === 1);
@@ -536,7 +536,7 @@ test("a main server that cannot be followed ends following the last one, and the
   });
   p.start({});
   await until(() => conn !== null);
-  const last = () => received.split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((m) => m.t === "satellite").at(-1);
+  const last = () => messages(received).filter((m) => m.t === "satellite").at(-1);
   const follow = (msg) => conn.write(`${JSON.stringify({ t: "satellite", label: "pocketsk.0b1c2d3e", push: { sensors: true }, ...msg })}\n`);
   follow({ url: "http://192.168.1.9:3000", token: "a.b.c" });
   await until(() => made.length === 1);
@@ -700,7 +700,7 @@ test("satellite mode sends the phone's sensors and serial sentences to the main 
   await until(() => posts.length === 1);
   assert.equal(posts[0], `http://192.168.1.9:3000/signalk/v2/api/notifications/${mainId}/silence`);
   // This server's copy goes quiet at once; the phone hears that the main server's has not, until it has.
-  const alarm = () => received.split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((m) => m.t === "alarms").at(-1)?.list[0];
+  const alarm = () => messages(received).filter((m) => m.t === "alarms").at(-1)?.list[0];
   const quiet = (status) => onNotice({ updates: [{ values: [{ path: "notifications.bilge", value: { id: localId, state: "alarm", message: "Bilge", method: ["visual"], status } }] }] });
   quiet({ silenced: true });
   await until(() => alarm()?.sound === false && alarm().main === true);
@@ -722,6 +722,7 @@ test("satellite mode sends the phone's sensors and serial sentences to the main 
   onNotice({ updates: [{ values: [{ path: "notifications.bilge", value: { id: localId, state: "alarm", message: "Bilge", status: {} } }] }] });
   conn.write(`${JSON.stringify({ t: "silence", id: localId, action: "silence", again: true })}\n`);
   await until(() => asked.length === 1);
+  assert.equal(posts.length, 1);
   conn.write(`${JSON.stringify({ t: "silence", id: localId, action: "silence" })}\n`);
   await until(() => posts.length === 2);
   assert.deepEqual(asked, [localId, localId]);
