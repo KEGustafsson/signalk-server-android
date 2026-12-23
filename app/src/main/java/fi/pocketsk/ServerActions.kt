@@ -2,25 +2,19 @@ package fi.pocketsk
 
 import android.Manifest
 import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import android.widget.Toast
 import androidx.core.content.ContextCompat
-import androidx.core.net.toUri
 import fi.pocketsk.install.InstallJob
 import fi.pocketsk.install.InstallManager
 import fi.pocketsk.node.NodeRuntime
-import fi.pocketsk.server.BackupJob
-import fi.pocketsk.server.ResetJob
 import fi.pocketsk.server.ServerEndpoint
+import fi.pocketsk.server.ServerJobs
 import fi.pocketsk.server.ServerState
 import fi.pocketsk.server.ServerStatus
 import fi.pocketsk.server.SignalKService
 import fi.pocketsk.signalk.Webapps
-import fi.pocketsk.update.AppUpdater
 
 /** What the Dock, the setup wizard and the runtime checks do to the server, written once. */
 internal object ServerActions {
@@ -38,7 +32,7 @@ internal object ServerActions {
      */
     fun missingPermissions(context: Context, lanAccess: Boolean = true): List<String> = buildList {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
-        if (LocalNetwork.forServer(Build.VERSION.SDK_INT, lanAccess) == LocalNetwork.Need.REQUIRED) add(LocalNetwork.PERMISSION)
+        if (LocalNetwork.forServer(Build.VERSION.SDK_INT, lanAccess)) add(LocalNetwork.PERMISSION)
     }.filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
 
     /** Says in the server's log what was refused, so a tablet that cannot connect has its reason on screen. */
@@ -55,11 +49,7 @@ internal object ServerActions {
      * the health gate rolled back on this phone, and was told so.
      */
     fun install(context: Context, runtime: NodeRuntime, source: InstallManager.Source, allowBad: Boolean = false): Boolean {
-        // A reset emptying `.signalk`, or a restore writing it, as the new version's trial run
-        // copies it: the trial would run on half of one.
-        if (ResetJob.isRunning || BackupJob.isRunning) return false
-        // The app's update ends the process the install runs in.
-        if (AppUpdater.updating(context)) return false
+        if (ServerJobs.busy(context)) return false
         val app = context.applicationContext
         return InstallJob.start(
             InstallManager(app, runtime),
@@ -80,16 +70,8 @@ internal object ServerActions {
      * The admin UI in the phone's browser, the way it is used on any Signal K server: the app has
      * no viewer of its own for it (docs/PLAN.md §8.2).
      */
-    fun openAdmin(activity: Activity) = browse(activity, "${localUrl(port())}/admin/")
+    fun openAdmin(activity: Activity) = activity.browse("${localUrl(port())}/admin/")
 
     /** The installed webapp [name] in the phone's browser, where the server serves it (docs/PLAN.md §8.3). */
-    fun openWebapp(activity: Activity, name: String) = browse(activity, Webapps.url(localUrl(port()), name))
-
-    private fun browse(activity: Activity, url: String) {
-        try {
-            activity.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
-        } catch (_: ActivityNotFoundException) {
-            Toast.makeText(activity, activity.getString(R.string.no_browser, url), Toast.LENGTH_LONG).show()
-        }
-    }
+    fun openWebapp(activity: Activity, name: String) = activity.browse(Webapps.url(localUrl(port()), name))
 }

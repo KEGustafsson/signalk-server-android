@@ -57,7 +57,8 @@ pipeline and several files were lifted (PLAN §17).
 ```
 app/                 the Android app
   fi.pocketsk        MainActivity (the Dock and the setup wizard, Compose; pocketsk://webapp/ links),
-                     AlarmActivity (the boat's alarm over the lock screen), ServerActions,
+                     AlarmActivity (the boat's alarm over the lock screen), ServerActions, Open (the phone's
+                     other screens: settings pages, the browser),
                      WebappShortcuts (the installed webapps, pinned to the home screen), App,
                      LocalNetwork, WifiLockModes, LegacyPlatform; in src/debug only,
                      SpikeActivity + SpikeInstall (the runtime checks, spikes R1–R3: a
@@ -92,7 +93,9 @@ app/                 the Android app
                      webapp asked for while the server is not answering: when it is dropped)
                      (pure, tested); BackupJob (the one backup or restore, npm for the plugins),
                      ResetJob (the Reset card's one reset: the settings, or everything through
-                     Android's clear of the app's data)
+                     Android's clear of the app's data), ServerJobs (one job at a time on the
+                     server's files), FileTree (deletes trees), WholeFile (small files, never half
+                     written)
   fi.pocketsk.bridge Bridge (the socket, the sensors, USB and Bluetooth, run by the service),
                      BridgeServer (Unix socket files/bridge.sock, one peer, uid checked), PhoneSensors (battery,
                      barometer, GNSS, attitude, compass, cabin sensors, cellular network),
@@ -109,7 +112,7 @@ app/                 the Android app
   fi.pocketsk.update AppUpdater (the app's own update: GitHub's latest release, the download, the
                      checks, the PackageInstaller session), UpdateReceiver (the installer's status
                      and confirmation); AppRelease (pure, tested)
-  fi.pocketsk.net    Backoff, Threads (transportThread, Waiter), NetworkChoice, Failure (an
+  fi.pocketsk.net    GitHub (its releases, asked in one place), Backoff, Threads (transportThread, Waiter), Failure (an
                      exception in plain words for the Dock and the notifications; the log keeps
                      the exception itself) (pure, tested)
   fi.pocketsk.signalk SignalKClient, SignalKUrl, SignalKDiscovery, SignalKTree, Quantity (Role only),

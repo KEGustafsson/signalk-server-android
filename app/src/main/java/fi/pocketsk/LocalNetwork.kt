@@ -1,8 +1,6 @@
 package fi.pocketsk
 
 import android.os.Build
-import fi.pocketsk.net.NetworkChoice
-import java.net.URI
 
 /**
  * Android 17's local network protection, decided in one pure place. An app that targets API 37
@@ -22,54 +20,9 @@ internal object LocalNetwork {
     /** Manifest.permission.ACCESS_LOCAL_NETWORK (API 37), written out so no older-API reference inlines it; pinned by the test. */
     const val PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK"
 
-    enum class Need {
-        /** Not asked for. */
-        NONE,
-        /** Asked for with the others, but the feature starts without it. */
-        OPTIONAL,
-        /** The feature cannot work without it. */
-        REQUIRED,
-    }
-
     /**
-     * What running the server needs: with LAN access switched on (the default; other devices
-     * reach the server) it is required, loopback-only needs nothing.
+     * Whether running the server needs it: with LAN access on (the default; other devices reach the
+     * server) it does, a server that listens on loopback alone does not.
      */
-    fun forServer(sdk: Int, lanAccess: Boolean): Need = when {
-        sdk < Build.VERSION_CODES.CINNAMON_BUN -> Need.NONE
-        lanAccess -> Need.REQUIRED
-        else -> Need.NONE
-    }
-
-    /**
-     * What a client connection to [host] needs (an NMEA 0183 gateway, a remote Signal K server
-     * in satellite mode): a private address does, a public one does not, and a name may be either,
-     * which only the lookup can tell, so it is asked for without holding the connection up.
-     */
-    fun forHost(sdk: Int, host: String?): Need = when {
-        sdk < Build.VERSION_CODES.CINNAMON_BUN -> Need.NONE
-        host == null -> Need.NONE
-        else -> when (NetworkChoice.target(host)) {
-            NetworkChoice.Target.PRIVATE -> Need.REQUIRED
-            NetworkChoice.Target.NAME -> Need.OPTIONAL
-            NetworkChoice.Target.PUBLIC -> Need.NONE
-        }
-    }
-
-    /**
-     * Whether reaching the Signal K server at [serverUrl] needs it: a server at a private address
-     * or by name (almost always on the boat's LAN) does, a public address does not, and loopback
-     * never does. With no URL yet, the search for one is mDNS on the local network, so it does.
-     */
-    fun forServerUrl(sdk: Int, serverUrl: String?): Boolean {
-        if (sdk < Build.VERSION_CODES.CINNAMON_BUN) return false
-        val host = serverUrl?.let { runCatching { URI(it).host }.getOrNull() } ?: return true
-        if (isLoopback(host)) return false
-        return NetworkChoice.target(host) != NetworkChoice.Target.PUBLIC
-    }
-
-    private fun isLoopback(host: String): Boolean {
-        val h = host.removePrefix("[").removeSuffix("]").lowercase()
-        return h == "localhost" || h == "::1" || h.startsWith("127.")
-    }
+    fun forServer(sdk: Int, lanAccess: Boolean): Boolean = lanAccess && sdk >= Build.VERSION_CODES.CINNAMON_BUN
 }

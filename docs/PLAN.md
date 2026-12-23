@@ -55,7 +55,7 @@ signalk-server-android/
 ├── app/                             # the app: UI, service, bridge          (present)
 │   └── src/main/java/fi/pocketsk/
 │       ├── node/                    # NodeRuntime                           (present)
-│       ├── net/                     # Backoff, Threads, NetworkChoice       (present, from Crew Radio)
+│       ├── net/                     # Backoff, Threads, GitHub              (present, the first two from Crew Radio)
 │       └── signalk/                 # Client, Url, Discovery, Tree          (present, from Crew Radio)
 ├── node-runtime/                    # AAR: libnode.so + launcher + npm assets  (present)
 ├── native/                          #                                       (present)

@@ -87,9 +87,7 @@ internal object Backup {
                 if (e.modified > 0) f.setLastModified(e.modified)
             }
             Files.createDirectories(File(configDir, DataStore.PLUGIN_DATA).toPath())
-            val part = File(marker.path + ConfigMirror.PART)
-            part.writeText((restored(marker) + names).joinToString("") { "$it\n" })
-            Files.move(part.toPath(), marker.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            WholeFile.write(marker, (restored(marker) + names).joinToString("") { "$it\n" })
             for (name in names) {
                 Files.move(File(staging, name).toPath(), File(configDir, name).toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
             }
