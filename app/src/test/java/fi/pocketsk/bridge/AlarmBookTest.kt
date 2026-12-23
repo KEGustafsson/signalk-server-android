@@ -57,28 +57,25 @@ class AlarmBookTest {
     fun aSilenceIsSaidAgainOnceAfterEachNewConnection() {
         book.connected()
         book.update(listOf(anchor))
-        assertTrue(book.again().isEmpty())
+        assertTrue(book.again(keeps = true).isEmpty())
         book.silence("a", "silence")
         book.update(listOf(anchor))
-        assertTrue("the connection it was said on still stands", book.again().isEmpty())
+        assertTrue("the connection it was said on still stands", book.again(keeps = true).isEmpty())
         book.connected()
         book.update(listOf(anchor))
-        assertEquals(listOf(anchor), book.again())
-        assertTrue(book.again().isEmpty())
+        assertEquals(listOf(anchor), book.again(keeps = true))
+        assertTrue(book.again(keeps = true).isEmpty())
     }
 
     @Test
-    fun aSilenceIsNotSaidAgainToAPluginThatMayPassItOn() {
+    fun aSilenceIsNotSaidAgainToAPluginThatWouldPassItOn() {
         book.update(listOf(anchor))
         book.silence("a", "silence")
         book.connected()
-        // The phone follows a main server, and the plugin does not say how the alarm stands there.
-        book.update(listOf(anchor.inSatellite()))
-        assertTrue(book.again().isEmpty())
-        // It has been told of that server, and says so.
-        val told = anchor.copy(main = Alarm.Main.UNHEARD)
-        book.update(listOf(told))
-        assertEquals(listOf(told), book.again())
+        book.update(listOf(anchor))
+        assertTrue(book.again(keeps = false).isEmpty())
+        // The next one keeps it to the phone's own server.
+        assertEquals(listOf(anchor), book.again(keeps = true))
     }
 
     @Test
@@ -192,11 +189,8 @@ class AlarmBookTest {
         book.update(listOf(here.copy(main = Alarm.Main.QUIET)))
         assertEquals(AlarmBook.Hush.EVERYWHERE, hush())
         // Its link is down, or it knows nothing of this alarm: no word on the boat's other screens.
-        // Nor is there one from a plugin that does not say.
-        for (main in listOf(Alarm.Main.UNHEARD, Alarm.Main.UNTOLD)) {
-            book.update(listOf(here.copy(main = main)))
-            assertEquals(AlarmBook.Hush.OWN, hush())
-        }
+        book.update(listOf(here.copy(main = Alarm.Main.UNHEARD)))
+        assertEquals(AlarmBook.Hush.OWN, hush())
         // Silenced on the phone's server by someone else: the main server goes on all the same.
         book.clear()
         book.update(listOf(here.copy(main = Alarm.Main.SOUNDS)))

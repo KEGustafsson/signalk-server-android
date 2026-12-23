@@ -309,7 +309,10 @@ class BridgeProtocolTest {
         val alarms = (BridgeProtocol.parse(main) as Incoming.Alarms).list
         assertEquals(listOf("SOUNDS", "QUIET", "UNHEARD", "UNHEARD", "NONE", "UNSEEN"), alarms.map { it.main.name })
         // A phone that follows one takes no word at all for what it is.
-        assertEquals(listOf("SOUNDS", "QUIET", "UNHEARD", "UNHEARD", "UNTOLD", "UNSEEN"), alarms.map { it.inSatellite().main.name })
+        assertEquals(listOf("SOUNDS", "QUIET", "UNHEARD", "UNHEARD", "UNHEARD", "UNSEEN"), alarms.map { it.inSatellite().main.name })
+        // Whether the plugin keeps a Silence said again to the phone's own server: an older one does not say.
+        assertFalse((BridgeProtocol.parse(main) as Incoming.Alarms).again)
+        assertTrue((BridgeProtocol.parse("""{"t":"alarms","again":true,"list":[]}""") as Incoming.Alarms).again)
     }
 
     @Test

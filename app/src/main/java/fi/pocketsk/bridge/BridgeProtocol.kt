@@ -215,7 +215,7 @@ internal object BridgeProtocol {
         val rank: Int get() = ALARM_STATES.indexOf(state)
 
         /** As a phone that follows a main server takes it: no word of that one is not "there is none". */
-        fun inSatellite(): Alarm = if (main == Main.NONE) copy(main = Main.UNTOLD) else this
+        fun inSatellite(): Alarm = if (main == Main.NONE) copy(main = Main.UNHEARD) else this
 
         companion object {
             const val SILENCE = "silence"
@@ -225,13 +225,13 @@ internal object BridgeProtocol {
         /**
          * What the boat's main server says of an alarm: that it still wants it heard, as it did when
          * last heard; that it does not; nor that, and it is not acknowledged there though it is on
-         * this phone's own server; nothing, its link being down or the alarm one of this phone's
-         * own server; or there is no main server followed. [UNTOLD] when one is and the plugin does
-         * not say ([inSatellite]): it has not been told of it yet, or is the plugin of an earlier
-         * version of the app, which a full phone kept from being replaced ([BridgePlugin]).
+         * this phone's own server; nothing, its link being down, the alarm one of this phone's own
+         * server, or the plugin one that does not say ([inSatellite]: not told of the main server
+         * yet, or of an earlier version of the app, which a full phone kept from being replaced);
+         * or there is no main server followed.
          */
         enum class Main {
-            SOUNDS, QUIET, UNSEEN, UNHEARD, UNTOLD, NONE;
+            SOUNDS, QUIET, UNSEEN, UNHEARD, NONE;
 
             companion object {
                 /** From an alarm's `main`: true, false, "unseen" or null, and not there with none followed. */
@@ -252,7 +252,8 @@ internal object BridgeProtocol {
     /** A line from the plugin, read: a subscription, the alarms, the server's stats, or why it was dropped. */
     sealed interface Incoming {
         data class Subscribe(val subscription: Subscription) : Incoming
-        data class Alarms(val list: List<Alarm>) : Incoming
+        /** [again]: the plugin does a [silence] said again on the phone's own server alone. */
+        data class Alarms(val list: List<Alarm>, val again: Boolean = false) : Incoming
         /** The deltas a second the server took in, as its own statistics count them. */
         data class Stats(val deltaRate: Double) : Incoming
         data class Glance(val glance: BridgeProtocol.Glance) : Incoming
@@ -463,6 +464,7 @@ internal object BridgeProtocol {
                 val action = (a["action"] as? String)?.takeIf { it == Alarm.SILENCE || it == Alarm.ACKNOWLEDGE }
                 Alarm(id, path, state, message, sound = a["sound"] != false, action = action, main = Alarm.Main.of(a))
             },
+            again = msg["again"] == true,
         )
     }
 

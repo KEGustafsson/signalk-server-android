@@ -155,7 +155,10 @@ class SignalKService : Service() {
                 begin()
             }
             ACTION_RESUME -> begin()
-            ACTION_ROLLBACK -> begin(rollbackFirst = true)
+            ACTION_ROLLBACK -> {
+                prefs.ownStart = prefs.setupDone
+                begin(rollbackFirst = true)
+            }
             ACTION_STOP -> {
                 prefs.running = false
                 if (supervisor.isActive) supervisor.stop() else stopIfIdle()

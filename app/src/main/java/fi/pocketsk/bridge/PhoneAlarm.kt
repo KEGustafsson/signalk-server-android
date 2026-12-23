@@ -92,12 +92,13 @@ internal class PhoneAlarm(
 
     /**
      * The plugin's list of the boat's alarms, from the connection that [reply] answers. A silence
-     * said again goes there alone: a newer connection may know the alarm as worse by now.
+     * said again goes there alone: a newer connection may know the alarm as worse by now. It is
+     * said only to a plugin that keeps it to this phone's own server ([keepsAgain]).
      */
-    fun update(list: List<Alarm>, reply: (String) -> Unit) = handler.post {
+    fun update(list: List<Alarm>, keepsAgain: Boolean, reply: (String) -> Unit) = handler.post {
         handler.removeCallbacks(forget)
         show(book.update(list))
-        for (a in book.again()) a.action?.let { reply(BridgeProtocol.silence(a.id, it, again = true)) }
+        for (a in book.again(keepsAgain)) a.action?.let { reply(BridgeProtocol.silence(a.id, it, again = true)) }
     }
 
     /** The owner's Silence for the alarm [id], shown offering [action]: quiet on the phone now, and on the server as it allows. */
@@ -114,10 +115,20 @@ internal class PhoneAlarm(
      */
     fun refresh() = handler.post { if (posted == null) notify(shown, alert = shown.ring) }
 
-    fun connected() = handler.post { book.connected() }
+    /**
+     * The plugin connected, perhaps before its last connection was seen to end, which is then never
+     * told ([lost]): what that one said stands no longer than after a loss. A plugin that has just
+     * started says nothing while it knows of no alarm.
+     */
+    fun connected() = handler.post {
+        book.connected()
+        standBy()
+    }
 
     /** The plugin went: the alarms stand a while for it to come back. */
-    fun lost() = handler.post {
+    fun lost() = handler.post { standBy() }
+
+    private fun standBy() {
         handler.removeCallbacks(forget)
         show(book.lost())
         if (shown.alarms.isNotEmpty()) handler.postDelayed(forget, LOST_MS)

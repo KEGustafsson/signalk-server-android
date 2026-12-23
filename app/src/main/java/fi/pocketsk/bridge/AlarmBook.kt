@@ -41,7 +41,7 @@ internal class AlarmBook {
             alarm.id in untaken -> Hush.UNSEEN
             alarm.id !in quiet -> Hush.SERVER
             alarm.main == Alarm.Main.UNSEEN -> Hush.MAIN_UNSEEN
-            alarm.main == Alarm.Main.UNHEARD || alarm.main == Alarm.Main.UNTOLD -> Hush.OWN
+            alarm.main == Alarm.Main.UNHEARD -> Hush.OWN
             else -> Hush.EVERYWHERE
         }
 
@@ -115,13 +115,11 @@ internal class AlarmBook {
 
     /**
      * What to say again to the plugin, given its first list since it [connected]: the [untaken].
-     * Not while it does not say how they stand on the main server the phone follows
-     * ([Alarm.Main.UNTOLD]): it will, once it has been told of that one, or it is an older one,
-     * which would pass them on to a main server that may have other alarms by now
-     * ([BridgeProtocol.silence]).
+     * Only to one that [keeps] it to the phone's own server ([BridgeProtocol.Incoming.Alarms.again]):
+     * an older one would pass it on to the boat's main server, which may have another alarm by now.
      */
-    fun again(): List<Alarm> {
-        if (!reconnected || alarms.any { it.main == Alarm.Main.UNTOLD }) return emptyList()
+    fun again(keeps: Boolean): List<Alarm> {
+        if (!reconnected || !keeps) return emptyList()
         reconnected = false
         return untaken()
     }
