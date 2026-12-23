@@ -35,6 +35,10 @@ const MARGIN = 64 * 1024 * 1024;
 const FOLDER = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 /** In lower case, as they are compared. */
 const NOT_DATA = new Set(["node_modules", "plugin-config-data"]);
+/** What SQLite writes beside a database. */
+const JOURNALS = ["-journal", "-wal", "-shm"];
+/** What the app calls a folder it is moving to a card, or has moved (DataStore.reserved): no data folder's name. */
+const ON_THE_MOVE = /\.(partial|moved(-\d+)?)$/;
 /**
  * An upload under way: the file's name and its whole size. A name may have a line break in it, from
  * before those were refused.
@@ -57,7 +61,7 @@ class FilesError extends Error {
 function validFolder(name) {
   if (typeof name !== "string" || !FOLDER.test(name)) return false;
   const lower = name.toLowerCase();
-  return !NOT_DATA.has(lower) && !lower.endsWith(".partial") && !lower.endsWith(".moved");
+  return !NOT_DATA.has(lower) && !ON_THE_MOVE.test(lower);
 }
 
 /** Whether `name` may be uploaded: a plain file name that shows as what it is. */
@@ -188,6 +192,9 @@ class Files {
   place(part, file, id) {
     const done = this.placing.then(async () => {
       const sent = await fsp.stat(part);
+      // A chart is an SQLite database: what the one it replaces had beside it goes too, since a
+      // journal beside another database is played into it, and ruins it.
+      for (const journal of JOURNALS) await fsp.rm(file + journal, { force: true });
       await fsp.rename(part, file);
       const there = await fsp.stat(file).catch(() => null);
       // The app can put a file from the USB inbox in its place this very moment: that one is not

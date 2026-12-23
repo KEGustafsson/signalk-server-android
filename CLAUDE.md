@@ -84,6 +84,7 @@ app/                 the Android app
                      (the Logs card's zip, shared by the FileProvider from cache/diagnostics);
                      RestartPolicy, LogRing, LogFiles, LanAddress, ServerEndpoint, ProcStat,
                      DataStore (the data folders in the folder a computer sees, linked from .signalk),
+                     FolderMove (their files, moved without losing any),
                      ConfigMirror (.signalk's files copied there, the computer's changes taken in
                      at the next start), Inbox (files a computer copied over USB, into the data
                      folders), LogFilter, Diagnostics (the

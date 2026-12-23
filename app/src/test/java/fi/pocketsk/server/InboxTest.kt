@@ -8,6 +8,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 
 /** Files copied over USB into the inbox, taken into the server's data folders. */
@@ -49,6 +50,68 @@ class InboxTest {
         assertEquals("tiles", File(config, "charts/bay.mbtiles").readText())
         assertFalse(f.exists())
         assertEquals(Inbox.Waiting(0, 0), box().waiting())
+    }
+
+    @Test
+    fun aFileFromAComputerWhoseClockIsAheadIsTakenToo() {
+        drop("charts/bay.mbtiles", "tiles", age = -2 * 3_600_000L)
+        // Written this very moment, by the phone's own clock.
+        drop("charts/coast.mbtiles", "ti", age = 0)
+        assertEquals(listOf("charts/bay.mbtiles"), box().take())
+    }
+
+    @Test
+    fun aFileLeavesTheInboxOnceItsCopyAndItsNameAreWrittenOut() {
+        val f = drop("charts/bay.mbtiles", "tiles")
+        val seen = mutableListOf<String>()
+        Inbox(inbox, config, { notes += it }, { Long.MAX_VALUE / 2 }, { clock }, flush = { files ->
+            assertTrue(f.exists())
+            seen += files.map { it.relativeTo(config).path }
+        }).take()
+        assertEquals(listOf(".pocketsk-uploads/charts/bay.mbtiles.inbox", "charts/bay.mbtiles"), seen)
+        assertFalse(f.exists())
+    }
+
+    @Test
+    fun aFileWrittenToSinceItWasLookedAtStaysForTheNextTime() {
+        val first = drop("charts/a.mbtiles", "a, the first half")
+        val second = drop("charts/b.mbtiles", "b")
+        // A computer goes on with the first while it is copied, and has begun on the second again.
+        var asked = false
+        val box = Inbox(inbox, config, { notes += it }, { Long.MAX_VALUE / 2 }, { clock }, flush = {
+            if (!asked) for (f in listOf(first, second)) {
+                f.appendText(", and more")
+                f.setLastModified(clock)
+            }
+            asked = true
+        })
+        assertEquals(emptyList<String>(), box.take())
+        assertEquals("a, the first half, and more", first.readText())
+        assertEquals("b, and more", second.readText())
+        assertEquals(emptyList<String>(), File(config, "charts").list()!!.toList())
+        clock += Inbox.SETTLE_MS
+        assertEquals(listOf("charts/a.mbtiles", "charts/b.mbtiles"), box.take())
+        assertEquals("a, the first half, and more", File(config, "charts/a.mbtiles").readText())
+    }
+
+    @Test
+    fun aChartThatReplacesAnotherIsNotPutBesideItsJournal() {
+        File(config, "charts").mkdirs()
+        for (n in listOf("bay.mbtiles", "bay.mbtiles-wal", "bay.mbtiles-shm", "bay.mbtiles-journal", "coast.mbtiles-wal")) File(config, "charts/$n").writeText("old")
+        drop("charts/bay.mbtiles", "new")
+        box().take()
+        assertEquals(setOf("bay.mbtiles", "coast.mbtiles-wal"), File(config, "charts").list()!!.toSet())
+        assertEquals("new", File(config, "charts/bay.mbtiles").readText())
+    }
+
+    @Test
+    fun aFileThatCannotBeWrittenOutStaysInTheInbox() {
+        val f = drop("charts/bay.mbtiles", "tiles")
+        val failing = Inbox(inbox, config, { notes += it }, { Long.MAX_VALUE / 2 }, { clock }, flush = { throw IOException("Input/output error") })
+        assertEquals(emptyList<String>(), failing.take())
+        assertEquals("tiles", f.readText())
+        assertFalse(File(config, "charts/bay.mbtiles").exists())
+        assertEquals(listOf("charts/bay.mbtiles stays in the inbox: Input/output error"), notes)
     }
 
     @Test

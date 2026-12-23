@@ -5,6 +5,7 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
+import kotlin.math.abs
 
 /**
  * Files a laptop copied over USB, for the server's data folders (docs/PLAN.md §16 9.5.10). A
@@ -14,11 +15,17 @@ import java.nio.file.StandardCopyOption
  * `.signalk/<folder>`, wherever that is ([DataStore]: the phone, or a card).
  *
  * A file is taken once it has been still for [SETTLE_MS], since a copy over USB may still be
- * writing it. It is copied into the folder's staging beside it, on its volume (the bridge plugin's
- * uploads use the same, `.pocketsk-uploads`), renamed into the folder whole, over a file of the
- * same name, and then deleted from the inbox: the charts plugin never sees half a chart. A folder
- * the server has not got yet is made on the [card] when the data is kept on one, and linked from
- * `.signalk` as [DataStore.place] links it, so a large chart never has to fit on the phone first.
+ * writing it, and leaves the inbox only if it is as it was then. It is copied into the folder's
+ * staging beside it, on its volume (the bridge plugin's uploads use the same,
+ * `.pocketsk-uploads`), renamed into the folder whole, over a file of the same name, and then
+ * deleted from the inbox: the charts plugin never sees half a chart, and a card pulled out just
+ * after takes no chart with it, since both the copy and its name are written out to it first. A
+ * chart is an SQLite database: the journals of the one it replaces go too, since one beside another
+ * database is played into it, and ruins it.
+ *
+ * A folder the server has not got yet is made on the [card] when the data is kept on one, and
+ * linked from `.signalk` as [DataStore.place] links it, so a large chart never has to fit on the
+ * phone first.
  *
  * Plain java.nio, unit-tested on the host's file system, with the clock passed in. Blocking: a
  * worker thread or the supervisor's only, and one at a time with [DataStore.place]
@@ -32,6 +39,8 @@ internal class Inbox(
     private val now: () -> Long = System::currentTimeMillis,
     /** The data's folder on the chosen card ([DataVolumes.Volume.root]); null: the phone. */
     private val card: File? = null,
+    /** Has what was written to these files, and every name given so far, on the disk or card itself when it returns ([DataVolumes.flush]). */
+    private val flush: (Sequence<File>) -> Unit = {},
 ) {
     /** What waits in the inbox: [files] of [bytes] in all, those still being written among them. */
     data class Waiting(val files: Int, val bytes: Long)
@@ -57,8 +66,7 @@ internal class Inbox(
         val taken = mutableListOf<String>()
         for ((folder, f) in candidates(settledOnly = true)) {
             try {
-                takeOne(folder, f)
-                taken += "$folder/${f.name}"
+                if (takeOne(folder, f)) taken += "$folder/${f.name}"
             } catch (e: IOException) {
                 note("$folder/${f.name} stays in the inbox: ${e.message ?: e}")
             }
@@ -66,7 +74,11 @@ internal class Inbox(
         taken
     }
 
-    private fun takeOne(folder: String, f: File) {
+    /** False for a file that is being written again by now, which stays for the next time. */
+    private fun takeOne(folder: String, f: File): Boolean {
+        // Looked at again: taking those before it may have taken minutes.
+        val was = look(f)
+        if (!settled(was.second)) return false
         val dest = File(configDir, folder)
         if (card != null && !Files.exists(dest.toPath(), LinkOption.NOFOLLOW_LINKS)) {
             val there = File(card, folder)
@@ -85,14 +97,32 @@ internal class Inbox(
         try {
             Files.copy(f.toPath(), part, StandardCopyOption.REPLACE_EXISTING)
             part.toFile().setLastModified(f.lastModified())
-            Files.move(part, real.resolve(f.name), StandardCopyOption.REPLACE_EXISTING)
+            flush(sequenceOf(part.toFile()))
+            if (look(f) != was) {
+                Files.deleteIfExists(part)
+                return false
+            }
+            val there = real.resolve(f.name)
+            for (j in FolderMove.JOURNALS) Files.deleteIfExists(real.resolve(f.name + j))
+            Files.move(part, there, StandardCopyOption.REPLACE_EXISTING)
+            flush(sequenceOf(there.toFile()))
         } catch (e: IOException) {
             // Half a copy would only take room from the next try; the inbox still has the file.
             Files.deleteIfExists(part)
             throw e
         }
-        Files.delete(f.toPath())
+        if (look(f) == was) Files.delete(f.toPath())
+        return true
     }
+
+    /** A file's size, and when it was written. */
+    private fun look(f: File) = f.length() to f.lastModified()
+
+    /**
+     * Whether a file written at [time] is no longer being: a copy under way has the phone's own
+     * time, and one that is done the computer's, which may be ahead of it in another time zone.
+     */
+    private fun settled(time: Long) = abs(now() - time) >= SETTLE_MS
 
     /** The inbox's files by their folder: plain, visible files in a data folder's name. */
     private fun candidates(settledOnly: Boolean): List<Pair<String, File>> {
@@ -101,7 +131,7 @@ internal class Inbox(
             if (!Files.isDirectory(d.toPath(), LinkOption.NOFOLLOW_LINKS) || !isDataFolder(d.name)) continue
             for (f in d.listFiles().orEmpty().sortedBy { it.name }) {
                 if (f.name.startsWith(".") || !Files.isRegularFile(f.toPath(), LinkOption.NOFOLLOW_LINKS)) continue
-                if (settledOnly && now() - f.lastModified() < SETTLE_MS) continue
+                if (settledOnly && !settled(f.lastModified())) continue
                 out += d.name to f
             }
         }
@@ -125,6 +155,6 @@ internal class Inbox(
         /** The same rule as the plugin's: a plain name, not the plugins nor their settings. */
         fun isDataFolder(name: String): Boolean =
             FOLDER.matches(name) && name != "node_modules" && name != DataStore.PLUGIN_DATA &&
-                !name.endsWith(".partial") && !name.endsWith(".moved")
+                !DataStore.reserved(name)
     }
 }

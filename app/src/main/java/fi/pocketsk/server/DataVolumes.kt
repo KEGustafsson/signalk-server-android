@@ -6,6 +6,10 @@ import android.os.StatFs
 import android.os.storage.StorageManager
 import fi.pocketsk.R
 import java.io.File
+import java.io.IOException
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption
+import java.util.concurrent.TimeUnit
 
 /**
  * Where the server's data may go ([DataStore]): the app's folder on the phone's shared storage
@@ -18,6 +22,9 @@ import java.io.File
  * changes. [list] touches the disk (Android makes the folders it reports): off the main thread.
  */
 internal object DataVolumes {
+    /** The longest `sync` is waited for: a slow card takes a few megabytes a second, a dying one for ever. */
+    private const val SYNC_MINUTES = 20L
+
     /** One card: [root] is where the data goes on it; [free] and [total] are bytes. */
     data class Volume(val uuid: String, val name: String, val root: File, val mounted: Boolean, val free: Long, val total: Long)
 
@@ -47,6 +54,33 @@ internal object DataVolumes {
 
     /** The size of [dir]'s volume in bytes, as [free] finds it. */
     fun total(dir: File): Long = statFs(dir)?.totalBytes ?: 0L
+
+    /**
+     * Has what was written to [files], and the names given on their volumes so far, on the disk or
+     * card itself when it returns: the phone keeps writes in memory for half a minute, and a card
+     * pulled out or a flat battery meanwhile takes them along. The system's `sync` writes all of it
+     * at once, where file by file a folder of small chart tiles would take many minutes, but tells
+     * nobody of a write that failed (a card giving up): so each file is asked after, which is quick
+     * by then, and needs no right to write to it (a file marked read-only on a computer). Throws
+     * [IOException] for one that could not be written.
+     */
+    @Throws(IOException::class)
+    fun flush(files: Sequence<File>) {
+        val each = files.iterator()
+        if (!each.hasNext()) return
+        val sync = try {
+            ProcessBuilder("/system/bin/sync").redirectErrorStream(true).start()
+        } catch (_: IOException) {
+            // Not on this phone: then file by file alone, which is slower, and does as much for all
+            // but the name a folder was just given.
+            null
+        }
+        if (sync != null && !sync.waitFor(SYNC_MINUTES, TimeUnit.MINUTES)) {
+            sync.destroy()
+            throw IOException("it did not take what was written in $SYNC_MINUTES minutes")
+        }
+        for (f in each) if (f.isFile) FileChannel.open(f.toPath(), StandardOpenOption.READ).use { it.force(true) }
+    }
 
     private fun statFs(dir: File): StatFs? {
         var d: File? = dir

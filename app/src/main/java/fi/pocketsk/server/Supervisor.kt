@@ -550,25 +550,28 @@ internal class Supervisor(
     /**
      * Puts the data folders where the owner chose ([DataStore]) before a run, and takes in what
      * waits in the USB inbox ([Inbox]) and the computer's changes to the settings files' copies
-     * ([mirror]); null when the run may go on, else the state to end in. A chosen card that is not in the phone, or that was
-     * just taken out ([storageEjected]), is waited for, checked every [CARD_POLL_MS] and at once
-     * when it is put in ([storageMounted]), rather than given up on: the server without its
-     * data would start as a new one, and so is one taken out in the middle of a move. A folder
-     * that cannot be moved with the card in (a full card) gives up, with the data left whole
-     * where it was.
+     * ([mirror]); null when the run may go on, else the state to end in.
+     *
+     * A chosen card that is not in the phone, or that was just taken out ([storageEjected]), is
+     * waited for, checked every [CARD_POLL_MS] and at once when it is put in ([storageMounted]),
+     * rather than given up on: the server without its data would start as a new one, and so is one
+     * taken out in the middle of a move. The card the data is leaving is waited for too, but only
+     * for [EARLIER_CARD_MS]: it may be gone for good. A folder that cannot be moved with the cards
+     * in, tried twice, gives up, with the data left whole where it was.
      */
     private fun placeData(): ServerState? {
+        val store = DataStore(runtime.configDir, log::note, DataVolumes::free, flush = DataVolumes::flush, starts = prefs.dataPlaced)
+        // The end of the wait for the card the data is leaving, from when it is first missed.
+        var until: Long? = null
+        var again = false
         while (true) {
             var told: String? = null
             var root: File
             var to: String? = null
 
-            // One look's wait for [name], where the data is: the state to end in when the run is
-            // no longer wanted, else null for the next look.
-            fun waitFor(name: String): ServerState? {
-                if (told != name) log.note("waiting for $name, where the server's data is")
-                told = name
-                publish(ServerState.Storage(waiting = true, volume = name))
+            // The time to the next look: the state to end in when the run is no longer wanted by
+            // then, else null.
+            fun await(): ServerState? {
                 waiter.await(CARD_POLL_MS)
                 synchronized(this) {
                     if (!wanted) return ServerState.Stopped
@@ -578,6 +581,14 @@ internal class Supervisor(
                 return null
             }
 
+            // One look's wait for [name], where the data is, as [await].
+            fun waitFor(name: String): ServerState? {
+                if (told != name) log.note("waiting for $name, where the server's data is")
+                told = name
+                publish(ServerState.Storage(waiting = true, volume = name))
+                return await()
+            }
+
             while (true) {
                 // Read again on every look: the owner may choose the phone while the card is away.
                 val uuid = prefs.dataVolume
@@ -585,50 +596,62 @@ internal class Supervisor(
                     // The phone's shared storage, there whenever the phone is unlocked; waited for
                     // like a card if not, since the server without its data would start as a new one.
                     val phone = DataVolumes.phone(app)
-                    if (phone != null) {
-                        root = phone
-                        to = null
-                        break
+                    if (phone == null) {
+                        waitFor(app.getString(R.string.server_storage_phone))?.let { return it }
+                        continue
                     }
-                    waitFor(app.getString(R.string.server_storage_phone))?.let { return it }
-                    continue
-                }
-                val name = prefs.dataVolumeName ?: uuid
-                val volume = DataVolumes.mounted(app, uuid)
-                val ejecting = synchronized(this) {
-                    val at = ejectedAt
-                    // Ejected and gone again: from here on it is a card coming back. Another card's
-                    // eject says nothing about this one, and is kept: chosen again while still
-                    // going, that card must wait like any other ejected card.
-                    if (at != null && ejectedVolume == uuid && (volume == null || SystemClock.elapsedRealtime() - at > EJECT_HOLD_MS)) {
-                        ejectedAt = null
+                    root = phone
+                    to = null
+                } else {
+                    val name = prefs.dataVolumeName ?: uuid
+                    val volume = DataVolumes.mounted(app, uuid)
+                    val ejecting = synchronized(this) {
+                        val at = ejectedAt
+                        // Ejected and gone again: from here on it is a card coming back. Another card's
+                        // eject says nothing about this one, and is kept: chosen again while still
+                        // going, that card must wait like any other ejected card.
+                        if (at != null && ejectedVolume == uuid && (volume == null || SystemClock.elapsedRealtime() - at > EJECT_HOLD_MS)) {
+                            ejectedAt = null
+                        }
+                        ejectedAt != null && ejectedVolume == uuid
                     }
-                    ejectedAt != null && ejectedVolume == uuid
-                }
-                if (volume != null && !ejecting) {
+                    if (volume == null || ejecting) {
+                        waitFor(name)?.let { return it }
+                        continue
+                    }
                     root = volume.root
                     to = name
+                }
+                val before = prefs.dataVolumeBefore
+                if (before == null || before == uuid || DataVolumes.mounted(app, before) != null) break
+                val name = prefs.dataVolumeBeforeName ?: before
+                val now = SystemClock.elapsedRealtime()
+                val end = until ?: (now + EARLIER_CARD_MS).also { until = it }
+                if (now >= end) {
+                    log.note("$name did not come back: going on without it")
+                    told = null
                     break
                 }
                 waitFor(name)?.let { return it }
             }
-            if (told != null) log.note("${to ?: "the phone's shared storage"} is there")
+            told?.let { log.note("$it is there") }
             try {
                 // Moved and recorded in one hold of the lock: a sync from the last run's health
                 // thread that reads [shown] in between would put the copies where the data was.
                 synchronized(DataStore.LOCK) {
-                    DataStore(runtime.configDir, log::note, DataVolumes::free).place(root) { rel ->
+                    store.place(root, elsewhere(root), lenient = again) { rel ->
                         log.note("moving $rel to ${to ?: "the phone"}")
                         publish(ServerState.Storage(waiting = false, volume = to))
                     }
                     shown = root
                 }
+                prefs.dataIsPlaced()
                 // The computer's changes to the settings files' copies, while nothing reads them.
                 mirror(running = false)
                 // What a computer left in the USB inbox, now the folders are where they belong; a
                 // folder new to the server is made where they are.
                 DataVolumes.inbox(app)?.let { dir ->
-                    val taken = Inbox(dir, runtime.configDir, log::note, DataVolumes::free, card = root).take()
+                    val taken = Inbox(dir, runtime.configDir, log::note, DataVolumes::free, card = root, flush = DataVolumes::flush).take()
                     if (taken.isNotEmpty()) log.note("taken in from the USB inbox: ${taken.joinToString()}")
                 }
                 return null
@@ -643,9 +666,25 @@ internal class Supervisor(
                 // the card being left, which the eject watch, following the chosen card, would not
                 // guard, and the settings copies would not be taken in.
                 log.note("the server's data could not be moved: $e")
-                return failed(app.getString(R.string.server_no_move, Failure.text(e)))
+                if (again) return failed(app.getString(R.string.server_no_move, Failure.text(e)))
+                // Once more in a while: the card it comes from may have lost its contact for a
+                // moment, or a computer been at its files just then. A file that cannot be read
+                // even so is left where it is.
+                again = true
+                await()?.let { return it }
             }
         }
+    }
+
+    /**
+     * The data's folder on every volume in the phone but the chosen one: an earlier move may have
+     * left there what a computer was still writing. Not on a card being taken out, which must not
+     * be touched while it goes.
+     */
+    private fun elsewhere(root: File): List<File> {
+        val going = synchronized(this) { ejectedVolume.takeIf { ejectedAt != null } }
+        val cards = DataVolumes.list(app).filter { it.mounted && it.uuid != going }.map { it.root }
+        return (listOfNotNull(DataVolumes.phone(app)) + cards).filter { it != root }
     }
 
     /**
@@ -775,6 +814,9 @@ internal class Supervisor(
 
         /** How often a run waiting for its card looks for it. */
         private const val CARD_POLL_MS = 10_000L
+
+        /** How long a start waits for the card the data is leaving ([ServerPrefs.dataVolumeBefore]). */
+        private const val EARLIER_CARD_MS = 120_000L
 
         /** A card ejected and somehow still mounted after this is taken to have stayed. */
         private const val EJECT_HOLD_MS = 120_000L

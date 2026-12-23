@@ -59,3 +59,12 @@ internal object FileTree {
         !Files.exists(root.toPath(), LinkOption.NOFOLLOW_LINKS)
     }
 }
+
+/** A folder itself, and not a link to one. */
+internal val File.isRealDirectory: Boolean get() = Files.isDirectory(toPath(), LinkOption.NOFOLLOW_LINKS)
+
+/** A file itself, and not a link to one. */
+internal val File.isRealFile: Boolean get() = Files.isRegularFile(toPath(), LinkOption.NOFOLLOW_LINKS)
+
+/** Something has this name, a link that leads nowhere included. */
+internal val File.isThere: Boolean get() = Files.exists(toPath(), LinkOption.NOFOLLOW_LINKS)

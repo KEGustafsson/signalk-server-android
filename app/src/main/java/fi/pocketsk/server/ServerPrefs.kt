@@ -48,16 +48,46 @@ internal class ServerPrefs(context: Context) {
 
     /**
      * The card the server's data folders live on ([DataStore], [DataVolumes]), by its UUID; null
-     * for the phone, whose shared storage holds them then ([DataVolumes.phone]). [dataVolumeName] is its name as the Dock last showed it, for the messages
-     * about a card that is not there.
+     * for the phone, whose shared storage holds them then ([DataVolumes.phone]). [dataVolumeName]
+     * is its name as the Dock last showed it, for the messages about a card that is not there.
      */
-    var dataVolume: String?
-        get() = prefs.getString(DATA_VOLUME, null)
-        set(value) = prefs.edit { if (value == null) remove(DATA_VOLUME) else putString(DATA_VOLUME, value) }
+    val dataVolume: String? get() = prefs.getString(DATA_VOLUME, null)
+    val dataVolumeName: String? get() = prefs.getString(DATA_VOLUME_NAME, null)
 
-    var dataVolumeName: String?
-        get() = prefs.getString(DATA_VOLUME_NAME, null)
-        set(value) = prefs.edit { if (value == null) remove(DATA_VOLUME_NAME) else putString(DATA_VOLUME_NAME, value) }
+    /**
+     * The card the data was on, and in the phone, when another place was chosen for it; null once
+     * it has been moved. After a flat battery it may be up later than the phone, and is waited for
+     * a while then, since what is still on it would start again empty.
+     */
+    val dataVolumeBefore: String? get() = prefs.getString(DATA_VOLUME_BEFORE, null)
+    val dataVolumeBeforeName: String? get() = prefs.getString(DATA_VOLUME_BEFORE_NAME, null)
+
+    /**
+     * The data goes to the card [uuid], called [name] (null: to the phone). [cards] are those in
+     * the phone now: one that is out as another place is chosen is not waited for.
+     */
+    fun chooseDataVolume(uuid: String?, name: String?, cards: Collection<String>) {
+        val before = dataVolume
+        prefs.edit {
+            // The first place left stays the one before while nothing has been moved from it yet.
+            if (dataVolumeBefore == null && before in cards) {
+                putString(DATA_VOLUME_BEFORE, before)
+                putString(DATA_VOLUME_BEFORE_NAME, dataVolumeName)
+            }
+            putString(DATA_VOLUME, uuid)
+            putString(DATA_VOLUME_NAME, name)
+        }
+    }
+
+    /** How many times the server's data has been put in place for a start of it ([DataStore]). */
+    val dataPlaced: Int get() = prefs.getInt(DATA_PLACED, 0)
+
+    /** The data is in place, all of it that is in the phone, and the server about to start. */
+    fun dataIsPlaced() = prefs.edit {
+        putInt(DATA_PLACED, dataPlaced + 1)
+        remove(DATA_VOLUME_BEFORE)
+        remove(DATA_VOLUME_BEFORE_NAME)
+    }
 
     /** The Dock looks for a newer build of the app once a day ([fi.pocketsk.update.AppUpdater]). */
     var appUpdateChecks by flag(APP_UPDATE_CHECKS, default = true)
@@ -122,6 +152,9 @@ internal class ServerPrefs(context: Context) {
         const val PERMISSIONS_ASKED = "permissions_asked"
         const val GATE_VERSION = "gate_version"
         const val DATA_VOLUME = "data_volume"
+        const val DATA_VOLUME_BEFORE = "data_volume_before"
+        const val DATA_VOLUME_BEFORE_NAME = "data_volume_before_name"
+        const val DATA_PLACED = "data_placed"
         const val DATA_VOLUME_NAME = "data_volume_name"
     }
 }

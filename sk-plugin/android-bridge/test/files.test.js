@@ -22,7 +22,7 @@ async function rejects(p, status) {
 
 test("data folders are plain names, never the plugins or their settings", () => {
   for (const ok of ["charts", "applicationData", "my-tiles_2", "v1.2"]) assert.ok(validFolder(ok), ok);
-  for (const bad of ["node_modules", "plugin-config-data", ".hidden", "../x", "a/b", "", "charts.partial", "charts.moved", "Node_Modules", "PLUGIN-CONFIG-DATA", "charts.Partial", "x".repeat(65), null]) {
+  for (const bad of ["node_modules", "plugin-config-data", ".hidden", "../x", "a/b", "", "charts.partial", "charts.moved", "charts.moved-2", "Node_Modules", "PLUGIN-CONFIG-DATA", "charts.Partial", "x".repeat(65), null]) {
     assert.ok(!validFolder(bad), String(bad));
   }
   for (const ok of ["bay.mbtiles", "Coast 2026.mbtiles", "ä.pmtiles"]) assert.ok(validName(ok), ok);
@@ -96,8 +96,11 @@ test("a whole file replaces one of the same name", async () => {
   const dir = config();
   const files = new Files({ configDir: dir, free: plenty });
   await files.put("charts", "bay.mbtiles", 0, 3, 3, body("old"));
+  // What SQLite left beside it is of the old one, and would be played into the new.
+  for (const n of ["bay.mbtiles-wal", "bay.mbtiles-shm", "coast.mbtiles-wal"]) fs.writeFileSync(path.join(dir, "charts", n), "old");
   await files.put("charts", "bay.mbtiles", 0, 3, 3, body("new"));
   assert.equal(fs.readFileSync(path.join(dir, "charts", "bay.mbtiles"), "utf8"), "new");
+  assert.deepEqual(fs.readdirSync(path.join(dir, "charts")).sort(), ["bay.mbtiles", "coast.mbtiles-wal"]);
 });
 
 test("files and unfinished uploads can be deleted", async () => {

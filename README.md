@@ -138,6 +138,8 @@ The server keeps its charts and other data in a folder of its own, on the phone 
 - **From a computer over USB**, by connecting the phone and opening `Android/data/fi.pocketsk/files/signalk`. That folder is the server's own, as on a Raspberry Pi, and charts copied there are ready at once. It is on the storage the data is kept on: the phone's own, or the SD card, which the computer shows as a second drive. With the data on a USB drive, plug the drive into the computer instead.
 - **Through the USB inbox.** Files copied into `Android/data/fi.pocketsk/files/inbox/charts` are moved into the charts when the server starts, or straight away with **Take them in**.
 
+**Moving the data** to another place takes minutes when there are many charts, and the server starts again when it is done. If the move is cut short, by a flat battery or a card pulled out, nothing is lost: the next start carries on from there. When both places have a file of the same name, the newer one is used and the other is kept beside it, with `.older` at the end of its name.
+
 ## Backups
 
 **Server → Backup and restore** saves the server's settings in one file, wherever you choose: the phone, a card, Google Drive or Nextcloud. That includes its users and passwords, its connections and the plugins' settings. The file is encrypted with a passphrase you type each time, and nobody can open it without that passphrase, you included. On a computer, 7-Zip opens it.

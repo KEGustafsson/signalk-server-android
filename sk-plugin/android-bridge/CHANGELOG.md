@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.1
+
+- Uploads: `charts.moved-2` is no folder to upload into either. The app gives a folder it moves to
+  or from a card such a name while files are left in it, with a number when the first is taken.
+- Uploads: a chart uploaded over one of the same name takes away the journal files (`-wal` and the
+  like) the old one had beside it. SQLite plays a journal into whatever database it lies beside,
+  which ruined the new chart.
+
 ## 0.14.0
 
 - Satellite mode: an alarm says in the `alarms` line whether it still sounds on the boat's main

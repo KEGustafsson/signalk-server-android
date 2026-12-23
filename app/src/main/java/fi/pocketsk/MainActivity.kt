@@ -719,8 +719,8 @@ class MainActivity : ComponentActivity() {
      * server restarts for it now, a stopped one moves it when it is started.
      */
     private fun chooseStorage(volume: DataVolumes.Volume?) {
-        prefs.dataVolume = volume?.uuid
-        prefs.dataVolumeName = volume?.name
+        val cards = model.storage?.volumes.orEmpty().filter { it.mounted }.map { it.uuid }
+        prefs.chooseDataVolume(volume?.uuid, volume?.name, cards)
         SignalKService.restart(this)
         refreshStorage()
     }
@@ -1007,7 +1007,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun inbox(card: File? = null): Inbox? =
-        DataVolumes.inbox(this)?.let { Inbox(it, runtime.configDir, ServerStatus.log(this)::note, DataVolumes::free, card = card) }
+        DataVolumes.inbox(this)?.let { Inbox(it, runtime.configDir, ServerStatus.log(this)::note, DataVolumes::free, card = card, flush = DataVolumes::flush) }
 
     /** The USB inbox into the data folders, on a worker thread; what came is in the server's log. */
     private fun takeInbox() {
