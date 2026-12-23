@@ -11,7 +11,9 @@ import java.security.MessageDigest
  * Small files that are never seen half written: beside its name first, then renamed over it, so an
  * app killed in between leaves the old file or the new one. The name used meanwhile is the one
  * [ConfigMirror] and [Backup] pass over, since some of these lie among the server's settings. Two
- * writers of one file at once would share it: where that can happen, the caller lets in one.
+ * writers of one file at once would share it: where that can happen, the caller lets in one. Among
+ * the server's settings the caller holds [DataStore.LOCK] too, since [ConfigMirror] sweeps away
+ * files of that name as writes that never finished.
  */
 internal object WholeFile {
 

@@ -5,6 +5,7 @@ import android.system.ErrnoException
 import android.system.Os
 import fi.pocketsk.node.NodeRuntime
 import fi.pocketsk.node.Tar
+import fi.pocketsk.server.DataStore
 import fi.pocketsk.server.FileTree
 import fi.pocketsk.server.WholeFile
 import fi.pocketsk.server.sha256
@@ -40,8 +41,12 @@ internal object BridgePlugin {
         val home = File(files, "plugins/android-bridge")
         unpack(context, home)
         link(home, File(runtime.configDir, "node_modules/$PACKAGE"))
-        declare(File(runtime.configDir, "package.json"), home)
-        enableOnce(File(runtime.configDir, "plugin-config-data/$PLUGIN_ID.json"))
+        // Among the server's settings: the last run's copying of them may still be ending, and sweeps
+        // away what it takes for a write that never finished.
+        synchronized(DataStore.LOCK) {
+            declare(File(runtime.configDir, "package.json"), home)
+            enableOnce(File(runtime.configDir, "plugin-config-data/$PLUGIN_ID.json"))
+        }
     }
 
     private fun unpack(context: Context, home: File) {
