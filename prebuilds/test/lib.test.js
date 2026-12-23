@@ -145,3 +145,38 @@ test("gypArgs: a package's own gyp variables, --name=value only", () => {
   assert.throws(() => lib.gypArgs({ name: "x", gyp: ["--force_build=1; rm -rf /"] }), /not a --name=value/);
   assert.throws(() => lib.gypArgs({ name: "x", gyp: ["rebuild"] }), /not a --name=value/);
 });
+
+test("admitted: a run's builds are taken only when each is a new build of the list, and its file the one described", () => {
+  const packages = [{ name: "sqlite3", versions: ["5.x"] }, { name: "old", versions: ["1.x"], skip: "not built" }];
+  const view = (name, range) => ({ "sqlite3@5.x": ["5.1.6", "5.1.7", "5.2.0-beta.1"], "old@1.x": "1.0.0" })[`${name}@${range}`];
+  const sum = "3".repeat(64);
+  const built = (name, version, change) => ({ ...entry(name, version, sum), size: 7, ...change });
+  const left = (...entries) => new Map(entries.map((e) => [e.file, { sha256: sum, size: 7 }]));
+  const published = { format: lib.INDEX_FORMAT, nodejsMobile: "v", entries: [entry("sqlite3", "5.1.6")] };
+  const good = built("sqlite3", "5.1.7");
+  const refused = (e, why, files = left(e), index = published) => assert.throws(() => lib.admitted(index, [e], files, packages, view), why);
+
+  assert.deepEqual(lib.admitted(published, [good], left(good), packages, view), [good]);
+  assert.deepEqual(lib.admitted(null, [], left(), packages, view), []);
+  assert.throws(() => lib.admitted(null, undefined, left(), packages, view), /not a list/);
+
+  refused(built("sqlite3", "5.1.6"), /published already/);
+  refused(built("sqlite3", "5.1.9"), /not a version on the list/);
+  refused(built("sqlite3", "5.2.0-beta.1"), /not a version on the list/);
+  refused(built("bufferutil", "4.0.9"), /not a version on the list/);
+  refused(built("old", "1.0.0"), /not a version on the list/);
+  refused(built("sqlite3", "5.1.7", { file: entry("sqlite3", "5.1.6").file }), /not to be called/);
+  refused(built("sqlite3", "5.1.7", { files: ["../x.node"] }), /phone refuses/);
+  refused(good, /not the file/, left());
+  refused(good, /not the file/, new Map([[good.file, { sha256: "4".repeat(64), size: 7 }]]));
+  refused(good, /in no entry/, new Map([...left(good), ["extra.tar.gz", { sha256: sum, size: 7 }]]));
+  assert.throws(() => lib.admitted(published, [good, good], left(good), packages, view), /published already/);
+
+  // The phone takes an N-API build first, so one must not come beside a C++ API build, nor the other way.
+  const as = (abi) => built("sqlite3", "5.1.7", { abi, file: lib.assetName("sqlite3", "5.1.7", "android", "arm64", abi) });
+  const has = (abi) => ({ ...published, entries: [as(abi)] });
+  refused(as("napi"), /stand in for/, left(as("napi")), has("node-137"));
+  refused(as("node-137"), /stand in for/, left(as("node-137")), has("napi"));
+  assert.throws(() => lib.admitted(null, [as("node-137"), as("napi")], left(as("node-137"), as("napi")), packages, view), /stand in for/);
+  assert.deepEqual(lib.admitted(has("node-137"), [as("node-147")], left(as("node-147")), packages, view), [as("node-147")], "a new runtime's");
+});

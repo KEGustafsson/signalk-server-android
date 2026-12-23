@@ -6,9 +6,9 @@
  * are tested without a compiler: which versions are built, what each built file is called, what
  * passes as an Android arm64 library, and how a run's results join the published index.
  *
- * The index is what the phone's node-gyp shim (§9.2) reads to find a package's build: one entry
+ * The index is what the phone's npm launcher (§9.2, runtime-tools/npm) reads to find a package's build: one entry
  * per package, version, platform and ABI, naming the release asset and its SHA-256, which the
- * shim checks before unpacking a byte.
+ * launcher checks before unpacking a byte.
  *
  * The ABI is what the build loads under. Most of the list is N-API ("napi"), which every later
  * Node release keeps loading; better-sqlite3 is written against Node's C++ API and loads only
@@ -16,7 +16,7 @@
  * stays useful only while the app ships that runtime, and a new runtime builds it again.
  */
 
-/** The index's own version, which the shim checks before reading the rest. */
+/** The index's own version, which the launcher checks before reading the rest. */
 const INDEX_FORMAT = 1;
 
 /** The ELF machine number of AArch64 (e_machine, at byte 18). */
@@ -211,4 +211,38 @@ function mergeIndex(published, built, nodejsMobile) {
   return { format: INDEX_FORMAT, nodejsMobile, entries };
 }
 
-module.exports = { INDEX_FORMAT, NAPI, nodeAbi, parseVersion, compareVersions, pickVersions, assetName, isAarch64SharedObject, abiOf, loadsUnder, preGypArgs, gypArgs, has, isEntry, checkIndex, parseIndex, mergeIndex };
+/**
+ * The entries of [built], a run's builds as build.js lists them, once each is found to be what it
+ * says; otherwise an Error thrown, since a listing that is wrong anywhere is not to be published
+ * in part. [files] is what the run really left, by name, with each file's SHA-256 and size;
+ * [packages] is packages.json's list and [view] gives the registry's versions of a range of one.
+ * A build may be new only: neither its entry nor its file may be one that [published] has, nor may
+ * it come before one that is there. The phone takes a version's N-API build over its C++ API ones,
+ * so a version has either the one or the others, never both.
+ */
+function admitted(published, built, files, packages, view) {
+  if (!Array.isArray(built)) throw new Error("the run's builds are not a list");
+  const known = [...(published?.entries ?? [])];
+  const taken = new Set(known.flatMap((e) => [key(e), e.file]));
+  const named = new Set();
+  for (const e of built) {
+    if (!isEntry(e)) throw new Error(`${e?.name}@${e?.version} would be an entry the phone refuses`);
+    const what = `${e.name}@${e.version}`;
+    const ranges = packages.find((p) => p.name === e.name && !p.skip)?.versions ?? [];
+    // pickVersions with no limit: every release of the range, and no prerelease.
+    if (!ranges.some((r) => pickVersions(view(e.name, r), Infinity).includes(e.version))) throw new Error(`${what} is not a version on the list`);
+    if (e.file !== assetName(e.name, e.version, e.platform, e.arch, e.abi)) throw new Error(`${what} is not to be called ${e.file}`);
+    if (taken.has(key(e)) || taken.has(e.file)) throw new Error(`${what} is published already`);
+    const beside = known.filter((o) => key({ ...o, abi: e.abi }) === key(e));
+    if (beside.some((o) => o.abi === NAPI || e.abi === NAPI)) throw new Error(`${what} has a build for ${beside[0].abi}, which one for ${e.abi} would stand in for`);
+    const file = files.get(e.file);
+    if (!file || file.sha256 !== e.sha256 || file.size !== e.size) throw new Error(`${e.file} is not the file its entry describes`);
+    known.push(e);
+    taken.add(key(e)).add(e.file);
+    named.add(e.file);
+  }
+  for (const f of files.keys()) if (!named.has(f)) throw new Error(`${f} is in no entry`);
+  return built;
+}
+
+module.exports = { INDEX_FORMAT, NAPI, nodeAbi, parseVersion, compareVersions, pickVersions, assetName, isAarch64SharedObject, abiOf, loadsUnder, preGypArgs, gypArgs, has, isEntry, checkIndex, parseIndex, mergeIndex, admitted };

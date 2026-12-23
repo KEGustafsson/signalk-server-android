@@ -22,9 +22,9 @@
  * Every `.node` the build leaves in build/Release is checked to be an AArch64 shared object,
  * stripped, and packed as build/Release/<name>.node, the path the `bindings` package looks in,
  * into <out>/<asset>.tar.gz, made the same way every time (sorted, owner 0, mtime 0, gzip -n).
- * <out>/index.json is the published index (--index; none only for the first run) with this run's
- * builds joined in, each marked with the ABI it loads under (lib.js), read from the symbols it
- * defines. A version already in the published index is not built again if that build loads
+ * <out>/built.json lists this run's builds, each marked with the ABI it loads under (lib.js), read
+ * from the symbols it defines; index.js joins them to the published index, in a job where none of
+ * the packages' code has run. A version already in the published index (--index) is not built again if that build loads
  * under this runtime: an N-API one always, a C++ API one (better-sqlite3) only when built for
  * this runtime's NODE_MODULE_VERSION.
  *
@@ -163,9 +163,8 @@ function main() {
   o.devdir = path.join(os.tmpdir(), "prebuild-node-gyp");
   fs.mkdirSync(o.out, { recursive: true });
   const config = JSON.parse(fs.readFileSync(path.join(__dirname, "packages.json"), "utf8"));
-  // An index named is read or the run stops: building on none would publish an index that has
-  // lost every build before this run's.
-  // Checked before an hour is spent building, not when the builds are joined to it.
+  // An index named is read or the run stops, and is checked before an hour is spent building, not
+  // when the builds are joined to it (index.js).
   const published = o.index ? lib.parseIndex(fs.readFileSync(o.index, "utf8")) : null;
 
   const built = [];
@@ -193,7 +192,7 @@ function main() {
     }
   }
 
-  fs.writeFileSync(path.join(o.out, "index.json"), JSON.stringify(lib.mergeIndex(published, built, o["nodejs-mobile-version"]), null, 2) + "\n");
+  fs.writeFileSync(path.join(o.out, "built.json"), JSON.stringify({ entries: built }, null, 2) + "\n");
   const summary = [
     `Built for ${PLATFORM}-${ARCH} against nodejs-mobile ${o["nodejs-mobile-version"]} (Node ${o.node} headers, C++ API ${o.abi}).`,
     "",
@@ -208,3 +207,5 @@ function main() {
 }
 
 if (require.main === module) main();
+
+module.exports = { view, sha256 };
