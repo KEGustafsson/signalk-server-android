@@ -234,7 +234,7 @@ Start from Crew Radio's `PttService`: keep its startForeground-first-then-slow-w
 - Captures stdout/stderr into a 2 MB ring buffer + rotating files in `files/logs/`.
 - Watches `/signalk` health every 30 s; exposes `StateFlow<ServerState>` to UI.
 - Persistent notification: state, version, local URL, quick actions Start/Stop/Restart.
-- `START_STICKY`, restarted on boot by `BOOT_COMPLETED` receiver if "autostart" is on.
+- `START_STICKY`, restarted on boot by `BOOT_COMPLETED` receiver if "autostart" is on (since §16 17 by itself, on a phone set up from new, once the server has its admin user).
 - Network change receiver: re-acquire multicast lock, log new IP for the notification.
 
 **Done** (§16 step 9.3, `fi.pocketsk.server`), with these details settled:
