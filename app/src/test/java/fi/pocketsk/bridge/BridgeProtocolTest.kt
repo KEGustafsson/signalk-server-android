@@ -305,8 +305,8 @@ class BridgeProtocolTest {
         // What the boat's main server says of each: anything but yes or no is nothing heard, and no word at all no main server.
         val main = """{"t":"alarms","list":[{"id":"a","path":"notifications.a","state":"alarm","sound":false,"main":true},""" +
             """{"id":"b","path":"notifications.b","state":"alarm","main":false},{"id":"c","path":"notifications.c","state":"alarm","main":null},""" +
-            """{"id":"d","path":"notifications.d","state":"alarm","main":"yes"},{"id":"e","path":"notifications.e","state":"alarm"}]}"""
-        assertEquals(listOf("SOUNDS", "QUIET", "UNHEARD", "UNHEARD", "NONE"), (BridgeProtocol.parse(main) as Incoming.Alarms).list.map { it.main.name })
+            """{"id":"d","path":"notifications.d","state":"alarm","main":"yes"},{"id":"e","path":"notifications.e","state":"alarm"},{"id":"f","path":"notifications.f","state":"alarm","main":"unseen"}]}"""
+        assertEquals(listOf("SOUNDS", "QUIET", "UNHEARD", "UNHEARD", "NONE", "UNSEEN"), (BridgeProtocol.parse(main) as Incoming.Alarms).list.map { it.main.name })
     }
 
     @Test

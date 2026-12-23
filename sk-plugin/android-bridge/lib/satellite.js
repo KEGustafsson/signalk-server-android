@@ -127,8 +127,8 @@ class Satellite {
     this.pushed = 0;
     /**
      * Each notification of the main server's own vessel, by path: the main server's id for it, null
-     * where it gives none or the link is down, its state and message ([silence]), and whether it
-     * sounds there, null where that is not known now ([sounds]).
+     * where it gives none or the link is down, its state and message ([silence]), whether it sounds
+     * there, null where that is not known now, and whether it is acknowledged there ([says]).
      */
     this.notices = new Map();
     /** One of them has changed since [onNotice] was last told. */
@@ -243,17 +243,22 @@ class Satellite {
   }
 
   /**
-   * What the main server says of the alarm at `path`: true for one that sounded there when last
-   * heard, false for one that is quiet there, null when nothing is heard of it from there now, and
-   * undefined with no main server followed. This server silences its copy whatever the main server
-   * makes of the phone's Silence, so only this tells whether the boat's other screens went quiet.
+   * What the main server says of the alarm at `path`, which this server has as `value`: true for
+   * one that sounded there when last heard, "unseen" for one that is quiet there and not
+   * acknowledged, though it is here, false for any other that is quiet there, null when nothing is
+   * heard of it from there now, and undefined with no main server followed. This server silences
+   * and acknowledges its copy whatever the main server makes of what the phone asked for, so only
+   * this tells how it stands on the boat's other screens.
    *
    * Quiet holds for the connection it was heard on ([lost]): the alarm may have been raised again
    * since. Null is what this server's own alarms get too, and every alarm until a main server just
    * named has been heard: which of them are its own is not known then.
    */
-  sounds(path) {
-    return this.target ? (this.notices.get(path)?.sound ?? null) : undefined;
+  says(path, value) {
+    if (!this.target) return undefined;
+    const notice = this.notices.get(path);
+    if (notice?.sound === false && value?.status?.acknowledged && !notice.acknowledged) return "unseen";
+    return notice?.sound ?? null;
   }
 
   /**
@@ -474,8 +479,14 @@ class Satellite {
     for (const v of values) {
       if (!v || typeof v.path !== "string" || !v.path.startsWith("notifications.")) continue;
       if (v.value && typeof v.value === "object") {
-        const { id, state, message } = v.value;
-        this.notices.set(v.path, { id: UUID.test(String(id)) ? id : null, state, message, sound: wantsSound(v.value) });
+        const { id, state, message, status } = v.value;
+        this.notices.set(v.path, {
+          id: UUID.test(String(id)) ? id : null,
+          state,
+          message,
+          sound: wantsSound(v.value),
+          acknowledged: Boolean(status?.acknowledged),
+        });
       } else {
         this.notices.delete(v.path);
       }

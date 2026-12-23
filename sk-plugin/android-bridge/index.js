@@ -263,7 +263,7 @@ module.exports = function androidBridge(app, deps = {}) {
         },
         api: options.alarms === false ? null : (app.notifications ?? null),
         level: options.alarmLevel,
-        main: (path) => satellite?.sounds(path),
+        main: (path, value) => satellite?.says(path, value),
         debug: (s) => app.debug(s),
       });
       ble = new Ble({

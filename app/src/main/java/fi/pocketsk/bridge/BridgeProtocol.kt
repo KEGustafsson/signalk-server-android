@@ -221,18 +221,20 @@ internal object BridgeProtocol {
 
         /**
          * What the boat's main server says of an alarm: that it still wants it heard, as it did when
-         * last heard; that it does not; nothing, its link being down or the alarm one of this
-         * phone's own server; or there is no main server followed.
+         * last heard; that it does not; nor that, and it is not acknowledged there though it is on
+         * this phone's own server; nothing, its link being down or the alarm one of this phone's
+         * own server; or there is no main server followed.
          */
         enum class Main {
-            SOUNDS, QUIET, UNHEARD, NONE;
+            SOUNDS, QUIET, UNSEEN, UNHEARD, NONE;
 
             companion object {
-                /** From an alarm's `main`: true, false or null, and not there with none followed. */
+                /** From an alarm's `main`: true, false, "unseen" or null, and not there with none followed. */
                 fun of(alarm: Map<*, *>): Main = when {
                     "main" !in alarm -> NONE
                     alarm["main"] == true -> SOUNDS
                     alarm["main"] == false -> QUIET
+                    alarm["main"] == "unseen" -> UNSEEN
                     else -> UNHEARD
                 }
             }

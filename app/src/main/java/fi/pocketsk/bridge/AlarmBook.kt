@@ -40,6 +40,7 @@ internal class AlarmBook {
             // Silent before it was acknowledged, too: that says nothing of whether the server took it.
             alarm.id in untaken -> Hush.UNSEEN
             alarm.id !in quiet -> Hush.SERVER
+            alarm.main == Alarm.Main.UNSEEN -> Hush.MAIN_UNSEEN
             alarm.main == Alarm.Main.UNHEARD -> Hush.OWN
             else -> Hush.EVERYWHERE
         }
@@ -53,9 +54,10 @@ internal class AlarmBook {
      * Where an alarm is quiet: nowhere, on this phone alone, here with the server yet to agree,
      * here while the boat's main server still sounds it, here and on the phone's own server with
      * nothing heard of it from the main one, here and there, or by the server's own word. [UNSEEN]
-     * is quiet there too, with the server yet to take the owner's Acknowledge.
+     * is quiet there too, with the server yet to take the owner's Acknowledge, and [MAIN_UNSEEN]
+     * with the main server yet to.
      */
-    enum class Hush { NONE, HERE, ASKED, MAIN, OWN, EVERYWHERE, SERVER, UNSEEN }
+    enum class Hush { NONE, HERE, ASKED, MAIN, OWN, EVERYWHERE, SERVER, UNSEEN, MAIN_UNSEEN }
 
     private var alarms: List<Alarm> = emptyList()
 

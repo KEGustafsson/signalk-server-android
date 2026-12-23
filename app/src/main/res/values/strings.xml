@@ -377,6 +377,7 @@
     <string name="alarm_quiet_everywhere">Silenced, on the server too.</string>
     <string name="alarm_quiet_server">The server asks for no sound.</string>
     <string name="alarm_quiet_unseen">The server has not confirmed yet that it has been seen.</string>
+    <string name="alarm_quiet_main_unseen">Acknowledged on this phone\'s own server. The boat\'s main server has not confirmed that it has been seen.</string>
     <string name="alarm_silence_what">Quiets this phone, and asks the server to quiet the boat\'s other screens.</string>
     <string name="alarm_acknowledge_what">Tells the server that it has been seen, and quiets this phone.</string>
     <string name="alarm_silence_here_what">Quiets this phone only: the server does not let this one be silenced.</string>

@@ -109,6 +109,7 @@ private fun SilenceControl(view: AlarmBook.View, alarm: Alarm, onSilence: (Alarm
             AlarmBook.Hush.EVERYWHERE -> R.string.alarm_quiet_everywhere
             AlarmBook.Hush.SERVER -> R.string.alarm_quiet_server
             AlarmBook.Hush.UNSEEN -> R.string.alarm_quiet_unseen
+            AlarmBook.Hush.MAIN_UNSEEN -> R.string.alarm_quiet_main_unseen
         }
         says?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium) }
     }

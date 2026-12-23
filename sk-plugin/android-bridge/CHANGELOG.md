@@ -3,9 +3,10 @@
 ## 0.14.0
 
 - Satellite mode: an alarm says in the `alarms` line whether it still sounds on the boat's main
-  server (`main`), as that server's own stream has it, or null when nothing is heard of it from
-  there now (its link is down, or the alarm is this server's own). This server silences its copy
-  whatever the main server does with the phone's Silence (no right to write, no connection), and
+  server (`main`), as that server's own stream has it, "unseen" when it is quiet there and not
+  acknowledged though it is here, or null when nothing is heard of it from there now (its link is
+  down, or the alarm is this server's own). This server silences and acknowledges its copy
+  whatever the main server does with what the phone asks (no right to write, no connection), and
   the phone took that for the word of both.
 - Satellite mode: the phone's Silence or Acknowledge is passed on to the main server only while its
   alarm says there what it said on the phone. One that has changed since is another alarm, or a

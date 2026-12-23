@@ -177,6 +177,8 @@ class AlarmBookTest {
         book.update(listOf(seen))
         assertTrue(book.untaken().isEmpty())
         assertEquals(AlarmBook.Hush.EVERYWHERE, book.view().hush(seen))
+        // The phone's own server took it, and the boat's main server, quiet as it was, has not.
+        assertEquals(AlarmBook.Hush.MAIN_UNSEEN, book.view().hush(seen.copy(main = Alarm.Main.UNSEEN)))
     }
 
     @Test

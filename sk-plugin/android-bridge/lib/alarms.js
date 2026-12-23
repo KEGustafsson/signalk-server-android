@@ -43,8 +43,8 @@ function rank(state) {
  * The alarms: `update(path, value)` for every notification delta, `resend()` once the phone is
  * connected, `silence(id)` for the phone's Silence. `send(msg)` gives the phone a message, `api` is
  * the server's notification API (`app.notifications`; null where there is none), `level` the
- * lowest state the phone hears of. `main(path)` is what the boat's main server says of the alarm
- * there, undefined when none is followed (lib/satellite.js, sounds).
+ * lowest state the phone hears of. `main(path, value)` is what the boat's main server says of the
+ * alarm there, undefined when none is followed (lib/satellite.js, says).
  */
 class Alarms {
   constructor({ send, api = null, level = "alarm", main = () => undefined, debug = () => {} }) {
@@ -74,7 +74,7 @@ class Alarms {
   list() {
     return [...this.byPath.entries()]
       .map(([path, value]) => {
-        const main = this.main(path);
+        const main = this.main(path, value);
         return {
           id: idOf(path, value),
           path,
