@@ -76,20 +76,23 @@ internal data class ServerVersion(
          * npm's array out of the [lines] of its output, or null unless every line of it is there:
          * npm writes it with a version on each line, a comma after all but the last. A line among
          * them that is not one is passed over only when nothing of the array can be in it: a
-         * warning is a sentence, while one word alone may be what is left of a version. A list short
-         * of a version would be kept as the newest news, and say that an old server is up to date.
+         * warning is a sentence, while an entry of any kind has a comma at its end (all but the
+         * last, without which the one before it has one too many), and one word alone may be what is
+         * left of a version. A list short of a version would be kept as the newest news, and say
+         * that an old server is up to date.
          */
         private fun listed(lines: List<String>): List<String>? {
             val first = lines.indexOf("[")
             val last = lines.lastIndexOf("]")
             if (first < 0 || last < first) return null
             val (own, others) = lines.subList(first + 1, last).partition { LISTED.matches(it) }
-            if (others.any { '"' in it || ONE_WORD.matches(it) }) return null
+            if (others.any { '"' in it || ENTRY.matches(it) }) return null
             val inOrder = own.indices.all { own[it].endsWith(',') == (it < own.lastIndex) }
             return if (inOrder) own.map { it.removeSuffix(",").trim('"') } else null
         }
 
-        private val ONE_WORD = Regex("\\S+")
+        /** What may be an entry of an array, or what is left of one. */
+        private val ENTRY = Regex("\\S+|.*,")
 
         /** A version on a line of its own in npm's array. */
         private val LISTED = Regex("\"[^\"\\\\]+\",?")

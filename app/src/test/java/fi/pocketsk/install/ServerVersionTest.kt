@@ -81,11 +81,12 @@ class ServerVersionTest {
         }
         assertNull("a comma missing in between", ServerVersion.published("x\n[\n\"2.37.0\"\n\"2.38.0\"\n]"))
         // Entries that are no text, and what is left of a version that lost its quotes.
-        for (entry in listOf("null", "5", "2.37.0", "true")) {
+        for (entry in listOf("null", "5", "2.37.0", "true", "5 ", "[1, 2]", "[ 1 ]")) {
             assertNull(entry, ServerVersion.published("[\"0.1.24\", $entry, \"2.38.0\"]"))
             assertNull(entry, ServerVersion.published("x\n[\n  \"0.1.24\",\n  $entry,\n  \"2.38.0\"\n]"))
-            assertNull(entry, ServerVersion.published("x\n[\n  \"0.1.24\"\n  $entry\n]"))
+            assertNull(entry, ServerVersion.published("x\n[\n  \"0.1.24\",\n  $entry\n]"))
         }
+        assertNull("what is left of a line", ServerVersion.published("x\n[\n  \"0.1.24\"\n  2.38.0\n]"))
         for (noVersion in listOf("[\"junk\"]", "x\n[\n\"junk\"\n]")) assertNull(noVersion, ServerVersion.published(noVersion))
     }
 
