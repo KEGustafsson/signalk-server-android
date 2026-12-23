@@ -49,6 +49,11 @@ function listen(p, onConnection = () => {}) {
   });
 }
 
+/** The messages in `text`, what a socket has given so far: its whole lines, since the last may have come in part only. */
+function messages(text) {
+  return text.split("\n").slice(0, -1).filter(Boolean).map((line) => JSON.parse(line));
+}
+
 function until(check, ms = 3000) {
   return new Promise((resolve, reject) => {
     const end = Date.now() + ms;
@@ -60,4 +65,4 @@ function until(check, ms = 3000) {
   });
 }
 
-module.exports = { socketPath, freeSocketPath, listen, until };
+module.exports = { socketPath, freeSocketPath, listen, messages, until };

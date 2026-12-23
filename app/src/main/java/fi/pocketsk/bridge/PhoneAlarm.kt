@@ -70,14 +70,12 @@ internal class PhoneAlarm(
     /** What the notification shows now, so an unchanged list does not post it again. */
     private var posted: List<Any?>? = null
     private var ringing = false
-    /** The plugin connected anew since its last list: what it may not have heard is said again with the next. */
-    private var reconnected = false
     private var player: MediaPlayer? = null
     private var focus: AudioFocusRequest? = null
     private var vibrator: Vibrator? = null
 
     private val forget = Runnable {
-        note("alarm: the server's plugin did not come back; the phone's alarms are cleared")
+        note("alarm: no word of the alarms from the server's plugin since it went; the phone's are cleared")
         show(book.clear())
     }
 
@@ -92,16 +90,10 @@ internal class PhoneAlarm(
         }
     }
 
-    /**
-     * The plugin's list of the boat's alarms, from the connection that [reply] answers. A silence
-     * said again goes there alone: a newer connection may know the alarm as worse by now.
-     */
-    fun update(list: List<Alarm>, reply: (String) -> Unit) = handler.post {
+    /** The plugin's list of the boat's alarms. */
+    fun update(list: List<Alarm>) = handler.post {
         handler.removeCallbacks(forget)
         show(book.update(list))
-        if (!reconnected) return@post
-        reconnected = false
-        for (a in book.untaken()) a.action?.let { reply(BridgeProtocol.silence(a.id, it)) }
     }
 
     /** The owner's Silence for the alarm [id], shown offering [action]: quiet on the phone now, and on the server as it allows. */
@@ -118,12 +110,16 @@ internal class PhoneAlarm(
      */
     fun refresh() = handler.post { if (posted == null) notify(shown, alert = shown.ring) }
 
-    /** The plugin connected, perhaps before its last connection was seen to end. */
-    fun connected() = handler.post { reconnected = true }
+    /** The boat's main server at [url] is followed, or none ([AlarmBook.follow]). */
+    fun follow(url: String?) = handler.post { show(book.follow(url)) }
 
-    /** The plugin went: the alarms stand a while for it to come back. */
+    /**
+     * The plugin went, or connected anew: the alarms stand a while for it to tell of them. One that
+     * has just started says nothing while it knows of no alarm.
+     */
     fun lost() = handler.post {
         handler.removeCallbacks(forget)
+        show(book.lost())
         if (shown.alarms.isNotEmpty()) handler.postDelayed(forget, LOST_MS)
     }
 
@@ -182,13 +178,14 @@ internal class PhoneAlarm(
             Intent(app, AlarmActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION),
             flags,
         )
-        val text = head.message.ifEmpty { head.path }
+        val text = AlarmBook.text(head)
+        val subject = AlarmBook.subject(head.path)
         val more = view.alarms.size - 1
         val b = NotificationCompat.Builder(app, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(app.getString(R.string.alarm_title, stateLabel(app, head.state)))
             .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText("$text\n${head.path}"))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(if (text == subject) text else "$text\n$subject"))
             .setContentIntent(open)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_MAX)

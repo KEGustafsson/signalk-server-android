@@ -194,11 +194,37 @@ test("rank orders the states and knows no others", () => {
   assert.equal(rank(undefined), 0);
 });
 
-test("an alarm's path is found by the id the phone knows it by", () => {
+test("an alarm is found by the id the phone knows it by", () => {
   const { a } = alarms({ api: fakeApi() });
   a.update("notifications.navigation.anchor", anchor());
   a.update("notifications.mob", anchor({ id: undefined, state: "emergency" }));
-  assert.equal(a.pathOf(ID), "notifications.navigation.anchor");
-  assert.equal(a.pathOf("notifications.mob"), "notifications.mob", "one without a server id is known by its path");
-  assert.equal(a.pathOf(ID2), null);
+  assert.deepEqual(a.find(ID), { path: "notifications.navigation.anchor", value: anchor() });
+  assert.equal(a.find("notifications.mob").path, "notifications.mob", "one without a server id is known by its path");
+  assert.equal(a.find(ID2), null);
+});
+
+test("an alarm of the boat's main server says whether it still sounds there", () => {
+  const there = new Map([["notifications.navigation.anchor", true], ["notifications.bilge", null]]);
+  const { a, sent } = alarms({ api: fakeApi(), main: (path) => there.get(path) });
+  a.update("notifications.navigation.anchor", anchor());
+  a.update("notifications.bilge", anchor({ id: ID2, message: "Bilge" }));
+  assert.equal(sent.at(-1).list.find((x) => x.id === ID).main, true);
+  assert.equal(sent.at(-1).list.find((x) => x.id === ID2).main, null, "this server's own alarm");
+  // Silenced here, and not there: the list says both.
+  a.update("notifications.navigation.anchor", anchor({ method: ["visual"], status: { silenced: true } }));
+  assert.deepEqual(sent.at(-1).list.find((x) => x.id === ID), {
+    id: ID, path: "notifications.navigation.anchor", state: "alarm", message: "Anchor dragging", sound: false, action: "acknowledge", main: true,
+  });
+  // Silenced there too: a change the phone is told of, though nothing here changed.
+  const lines = sent.length;
+  there.set("notifications.navigation.anchor", false);
+  a.publish();
+  assert.equal(sent.length, lines + 1);
+  assert.equal(sent.at(-1).list.find((x) => x.id === ID).main, false);
+  a.publish();
+  assert.equal(sent.length, lines + 1, "the same list is not sent twice");
+  // No main server followed any more: nothing is said of one.
+  there.clear();
+  a.publish();
+  assert.ok(sent.at(-1).list.every((x) => !("main" in x)));
 });

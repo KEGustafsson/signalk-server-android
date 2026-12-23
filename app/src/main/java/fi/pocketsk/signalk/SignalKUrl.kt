@@ -1,5 +1,7 @@
 package fi.pocketsk.signalk
 
+import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.URI
 import java.net.URISyntaxException
 
@@ -39,7 +41,9 @@ object SignalKUrl {
         val scheme = uri.scheme?.lowercase() ?: return null
         if (scheme != "http" && scheme != "https") return null
         val host = uri.host?.takeIf { it.isNotEmpty() } ?: return null
-        if (host.any { it.isWhitespace() }) return null
+        // A zone ("fe80::1%wlan0") names an interface of the one who dials: the bridge's plugin,
+        // which opens the link to the boat's main server, takes no such address.
+        if (host.any { it.isWhitespace() || it == '%' }) return null
         // Refused here, not at the connection, which throws IllegalArgumentException rather than an
         // IOException for it: past every catch in the client and, on a plain thread, out of the app.
         if (uri.port > MAX_PORT) return null
@@ -54,6 +58,18 @@ object SignalKUrl {
         val authority = if (bare.contains(':')) "[$bare]" else bare
         return "$scheme://$authority:$port"
     }
+
+    /**
+     * The server found at [addresses]: by its IPv4 address when it has one, which is what a boat
+     * network hands out and what the user recognises in the list, else by the first IPv6 address
+     * that can be dialled ([normalise] refuses one with a zone); null when there is none.
+     */
+    fun of(addresses: List<InetAddress>, port: Int): String? {
+        val (v4, v6) = addresses.partition { it is Inet4Address }
+        return (v4 + v6).firstNotNullOfOrNull { normalise("http://${bracketed(it)}:${port.takeIf { p -> p > 0 } ?: DEFAULT_PORT}") }
+    }
+
+    private fun bracketed(address: InetAddress) = address.hostAddress.orEmpty().let { if (it.contains(':')) "[$it]" else it }
 
     /**
      * A location the server handed back, joined to [base] — or null when it would leave the

@@ -2,6 +2,7 @@ package fi.pocketsk.server
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -147,5 +148,15 @@ class BackupTest {
     fun theFileName() {
         val name = Backup.fileName(System.currentTimeMillis())
         assertTrue(name, Regex("pocketsk-backup-\\d{4}-\\d{2}-\\d{2}-\\d{4}\\.zip").matches(name))
+    }
+
+    @Test
+    fun aPassphraseThatWillNotDoSaysWhy() {
+        assertNull(Backup.passphraseFault("twelve chars".toCharArray()))
+        assertEquals(Backup.Fault.SHORT, Backup.passphraseFault(CharArray(0)))
+        assertEquals(Backup.Fault.SHORT, Backup.passphraseFault("eleven char".toCharArray()))
+        assertEquals(Backup.Fault.LONG, Backup.passphraseFault(CharArray(65) { 'a' }))
+        // Before its length: typing on does not mend it.
+        assertEquals(Backup.Fault.CHARACTER, Backup.passphraseFault("ä".toCharArray()))
     }
 }

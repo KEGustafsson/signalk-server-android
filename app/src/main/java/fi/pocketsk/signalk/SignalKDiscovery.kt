@@ -6,8 +6,6 @@ import android.net.nsd.NsdServiceInfo
 import android.os.Build
 import androidx.annotation.RequiresApi
 import fi.pocketsk.LegacyPlatform
-import java.net.Inet4Address
-import java.net.InetAddress
 
 /**
  * Finds the boat's Signal K server on the network, so nobody has to type an address.
@@ -119,7 +117,7 @@ class SignalKDiscovery(context: Context) {
             override fun onServiceUpdated(updated: NsdServiceInfo) {
                 // Stopped meanwhile: the screen that asked has gone, and stop() is unregistering this.
                 if (!resolving.remove(this)) return
-                urlOf(updated.hostAddresses, updated.port)?.let { onFound(Found(updated.serviceName, it)) }
+                SignalKUrl.of(updated.hostAddresses, updated.port)?.let { onFound(Found(updated.serviceName, it)) }
                 // One address is all the settings row needs; a callback left registered holds a
                 // socket open for a server that has already been listed.
                 try {
@@ -187,7 +185,7 @@ class SignalKDiscovery(context: Context) {
                         // Not for a screen that has stopped looking since it was found.
                         val current = synchronized(legacy) { next.generation == next.owner.generation }
                         if (current) {
-                            urlOf(listOfNotNull(LegacyPlatform.hostOf(resolved)), resolved.port)?.let {
+                            SignalKUrl.of(listOfNotNull(LegacyPlatform.hostOf(resolved)), resolved.port)?.let {
                                 next.onFound(Found(resolved.serviceName, it))
                             }
                         }
@@ -201,16 +199,6 @@ class SignalKDiscovery(context: Context) {
                     // Refused at once (a listener NsdManager already holds): on to the next.
                 }
             }
-        }
-
-        /**
-         * An IPv4 address is what a boat network hands out and what the user recognises in the
-         * settings row, so a service advertising both is listed by its v4 address.
-         */
-        fun urlOf(addresses: List<InetAddress>, port: Int): String? {
-            val address = addresses.firstOrNull { it is Inet4Address } ?: addresses.firstOrNull() ?: return null
-            val host = address.hostAddress ?: return null
-            return SignalKUrl.normalise("http://$host:${port.takeIf { it > 0 } ?: SignalKUrl.DEFAULT_PORT}")
         }
     }
 }

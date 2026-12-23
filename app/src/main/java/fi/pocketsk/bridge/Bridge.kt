@@ -63,6 +63,7 @@ internal class Bridge(context: Context, private val log: ServerLog) {
     private val control = CONTROL
 
     fun start() = control.execute {
+        alarms.follow(SatellitePrefs(app).link()?.url)
         reporting(::failed) { server.start() }
         usb.start()
         bluetooth.start()
@@ -110,7 +111,10 @@ internal class Bridge(context: Context, private val log: ServerLog) {
      * Satellite mode changed in the Dock ([SatelliteJob]): the plugin follows the main server the
      * preferences now name, or none. Sent again whenever the plugin connects.
      */
-    fun satelliteChanged() = satellite.tell()
+    fun satelliteChanged() {
+        alarms.follow(SatellitePrefs(app).link()?.url)
+        satellite.tell()
+    }
 
     /** "Level now" from the Dock: the phone's present tilt becomes the boat's level ([PhoneSensors.level]). */
     fun level() = sensors.level()
@@ -137,7 +141,8 @@ internal class Bridge(context: Context, private val log: ServerLog) {
         synchronized(serving) {
             if (!p.isOpen) return
             peer = p
-            alarms.connected()
+            // What the last connection said ends with it, whether or not it was seen to end first.
+            alarms.lost()
         }
         p.send(BridgeProtocol.hello(BuildConfig.VERSION_NAME))
         // The device list is sent on change only; a new plugin has not heard it.
@@ -158,7 +163,7 @@ internal class Bridge(context: Context, private val log: ServerLog) {
             }
             // Under [serving], so a list from a plugin that has just gone cannot land after
             // [disconnected] started the alarms' wait for the next one and so cancel it.
-            is BridgeProtocol.Incoming.Alarms -> synchronized(serving) { if (p === peer) alarms.update(msg.list, p::send) }
+            is BridgeProtocol.Incoming.Alarms -> synchronized(serving) { if (p === peer) alarms.update(msg.list) }
             is BridgeProtocol.Incoming.Stats -> if (p === peer) ServerStatus.publishDeltaRate(msg.deltaRate)
             is BridgeProtocol.Incoming.Glance -> if (p === peer) showGlance(msg.glance)
             is BridgeProtocol.Incoming.Satellite -> if (p === peer) SatelliteJob.linked(msg.state, msg.detail, msg.write)

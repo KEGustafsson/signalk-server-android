@@ -2,6 +2,7 @@
 "use strict";
 
 const { performance } = require("node:perf_hooks");
+const { rank, wantsSound } = require("./alarms");
 
 const FIRST_DELAY_MS = 1000;
 const MAX_DELAY_MS = 30000;
@@ -81,8 +82,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * sends nothing: the main server would drop it without a word.
  *
  * Options: app (the plugin API), pluginId, WebSocket and fetch (Node's own, by default),
- * onState(state, detail, write) when the link or the right to write changes (STATES), debug, and
- * timing for tests.
+ * onState(state, detail, write) when the link or the right to write changes (STATES), onNotice()
+ * when what the main server says of an alarm may have, debug, and timing for tests.
  */
 class Satellite {
   constructor({
@@ -91,6 +92,7 @@ class Satellite {
     WebSocket = globalThis.WebSocket,
     fetch = globalThis.fetch,
     onState = () => {},
+    onNotice = () => {},
     debug = () => {},
     firstDelayMs = FIRST_DELAY_MS,
     maxDelayMs = MAX_DELAY_MS,
@@ -101,6 +103,7 @@ class Satellite {
     this.WebSocket = WebSocket;
     this.fetch = fetch;
     this.onState = onState;
+    this.onNotice = onNotice;
     this.debug = debug;
     this.firstDelayMs = firstDelayMs;
     this.maxDelayMs = maxDelayMs;
@@ -122,8 +125,14 @@ class Satellite {
     this.label = null;
     this.push = { sensors: false, serial: false };
     this.pushed = 0;
-    /** The main server's id of each notification of its own vessel, by path ([silence]). */
+    /**
+     * Each alarm of the main server's own vessel, by path: the main server's id for it, null
+     * where it gives none or the link is down, its state and message ([silence]), whether it sounds
+     * there, null where that is not known now, and whether it is acknowledged there ([says]).
+     */
     this.notices = new Map();
+    /** The paths of those that have changed since [onNotice] was last told. */
+    this.changed = [];
   }
 
   /**
@@ -206,12 +215,19 @@ class Satellite {
    * The phone's Silence (or acknowledge) for the alarm at `path`, done on the main server too
    * through its notification API, by the main server's own id for it as its stream gave it: this
    * server gives its copy an id of its own. Only with the right to write, and only for an alarm
-   * of the main server's vessel; one the phone raised itself is not the main server's.
+   * of the main server's vessel; one the phone raised itself is not the main server's. `seen` is
+   * the alarm as the phone showed it: where the main server's says something else by now, it is
+   * another alarm, or a worse one, that nobody at the phone has seen.
    */
-  async silence(path, action) {
+  async silence(path, action, seen) {
     const target = this.target;
-    const id = this.notices.get(path);
+    const notice = this.notices.get(path);
+    const id = notice?.id;
     if (!target || this.write !== true || (action !== "silence" && action !== "acknowledge") || !id) return false;
+    if (!sameAlarm(notice, seen)) {
+      this.debug(`satellite: not asked to ${action} ${path}, which is another alarm there by now`);
+      return false;
+    }
     try {
       const res = await this.fetch(`${target.url}/signalk/v2/api/notifications/${id}/${action}`, {
         method: "POST",
@@ -224,6 +240,27 @@ class Satellite {
       this.debug(`satellite: could not ${action} ${id} on ${hostPort(target.url)}: ${e?.message ?? e}`);
       return false;
     }
+  }
+
+  /**
+   * What the main server says of the alarm at `path`, which this server has as `value`: true when
+   * one sounded there when last heard, "unseen" for this one quiet there and not acknowledged,
+   * though it is here, false for this one otherwise quiet there, null when nothing is heard of it
+   * from there now, and undefined with no main server followed. This server silences and
+   * acknowledges its copy whatever the main server makes of what the phone asked for, so only this
+   * tells how it stands on the boat's other screens.
+   *
+   * Quiet is said only of the same alarm: this server may have one of its own by the same path. And
+   * only for the connection it was heard on ([lost]): the alarm may have been raised again since.
+   * Null is what this server's own alarms get too, and every alarm until a main server just named
+   * has been heard: which of them are its own is not known then.
+   */
+  says(path, value) {
+    if (!this.target) return undefined;
+    const notice = this.notices.get(path);
+    if (notice?.sound !== false) return notice?.sound ?? null;
+    if (!sameAlarm(notice, value)) return null;
+    return value.status?.acknowledged && !notice.acknowledged ? "unseen" : false;
   }
 
   /**
@@ -398,6 +435,13 @@ class Satellite {
       this.app.handleMessage(this.pluginId, delta);
     } catch (e) {
       this.debug(`satellite: the server refused a delta from ${hostPort(this.target?.url)}: ${e?.message ?? e}`);
+      // It keeps the alarm it had, and the main server's may be another one by now.
+      for (const path of this.changed) doubt(this.notices.get(path));
+    }
+    // Said on its own: this server need not pass on a change to an alarm it has from elsewhere too.
+    if (this.changed.length > 0) {
+      this.changed = [];
+      this.onNotice();
     }
   }
 
@@ -434,12 +478,23 @@ class Satellite {
     return delta;
   }
 
-  /** The main server's ids of its own vessel's notifications in `values`, kept by path. */
+  /** What the main server says of its own vessel's alarms in `values`, kept by path; one that is back to normal is gone. */
   remember(values) {
     for (const v of values) {
       if (!v || typeof v.path !== "string" || !v.path.startsWith("notifications.")) continue;
-      if (v.value && typeof v.value === "object" && UUID.test(String(v.value.id))) this.notices.set(v.path, v.value.id);
-      else this.notices.delete(v.path);
+      if (v.value && typeof v.value === "object" && rank(v.value.state) > 0) {
+        const { id, state, message, status } = v.value;
+        this.notices.set(v.path, {
+          id: UUID.test(String(id)) ? id : null,
+          state,
+          message,
+          sound: wantsSound(v.value),
+          acknowledged: Boolean(status?.acknowledged),
+        });
+      } else {
+        this.notices.delete(v.path);
+      }
+      this.changed.push(v.path);
     }
   }
 
@@ -458,9 +513,13 @@ class Satellite {
     if (!target) return;
     // Whether this phone may write is a connection's answer: none is open now, so none holds. The
     // alarms' ids go too: one cleared and raised again meanwhile has a new one, and the next
-    // stream's first deltas (its cached values) give them all again.
+    // stream's first deltas (its cached values) give them all again. One that sounded may sound
+    // still; that one was quiet says nothing of now.
     this.write = null;
-    this.notices.clear();
+    for (const n of this.notices.values()) {
+      n.id = null;
+      doubt(n);
+    }
     this.report(detail === REFUSED ? "unauthorized" : "unreachable", detail);
     if (detail !== REFUSED) {
       // A refused token fails the upgrade as any network error does: the server says which it was.
@@ -521,6 +580,16 @@ class Satellite {
     this.debug(`satellite: ${state}${detail ? ` (${detail})` : ""}`);
     this.onState(state, detail, this.write);
   }
+}
+
+/** Whether the main server's `notice` is the alarm `value` to whoever looks at the phone: in the same state, with the same words. */
+function sameAlarm(notice, value) {
+  return notice.state === value?.state && notice.message === value?.message;
+}
+
+/** Whether the main server's `notice` is quiet there is not known any more; that it sounds may still hold. */
+function doubt(notice) {
+  if (notice?.sound === false) notice.sound = null;
 }
 
 /** Whether an update says where it comes from, as signalk-server's remote-deltas reads it. */

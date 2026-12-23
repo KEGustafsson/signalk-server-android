@@ -41,9 +41,12 @@
  *     (ble: whether to scan for Bluetooth LE devices, and the addresses to keep hearing with the
  *     screen off, where Android stops a scan that names none)
  *   {"t":"alarms","list":[{"id":"0c1f3f5e-6f43-4d8e-9a8b-6a3b1c2d4e5f","path":"notifications.navigation.anchor",
- *    "state":"alarm","message":"Anchor dragging","sound":true,"action":"silence"}]}
+ *    "state":"alarm","message":"Anchor dragging","sound":true,"action":"silence","main":true}]}
  *     (the boat's alarms whenever they change, the most urgent first; action is silence,
- *     acknowledge or null, what the server allows done to it)
+ *     acknowledge or null, what the server allows done to it; main only while a main server is
+ *     followed, in satellite mode: whether it still sounds there, "unseen" when it does not and
+ *     is not acknowledged there though it is here, null when nothing is heard of it from there
+ *     now, as of an alarm of this server's own)
  *   {"t":"stats","deltaRate":12.4}
  *     (the deltas a second the server takes in, from its own statistics, for the app's Dock)
  *   {"t":"glance","depth":{"v":3.2,"ts":1760000000000},"sog":{"v":2.57,"ts":1760000000000},

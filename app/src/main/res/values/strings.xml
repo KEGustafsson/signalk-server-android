@@ -10,9 +10,11 @@
     <string name="setup_back">Back</string>
     <string name="setup_retry">Try again</string>
     <string name="setup_welcome_title">Welcome</string>
-    <string name="setup_welcome_text">This phone will run the real Signal K Server, the same one a Raspberry Pi runs. The app downloads it from the npm registry now, about 90 MB, so it needs the internet: Wi-Fi is best, and mobile data works too. Once installed, the server runs without it.</string>
+    <string name="setup_welcome_text">This phone will run the real Signal K Server, the same one a Raspberry Pi runs. The app downloads it from the internet now, about 90 MB, so it needs a connection: Wi-Fi is best, and mobile data works too. Once installed, the server runs without it.</string>
     <string name="setup_version_title">Which version</string>
-    <string name="setup_version_loading">Asking npm which versions there are…</string>
+    <string name="setup_version_loading">Looking up the versions…</string>
+    <string name="setup_version_latest">Signal K Server %1$s is the latest release.</string>
+    <string name="setup_version_other">Another version…</string>
     <string name="setup_version_failed">The versions could not be read: %1$s</string>
     <string name="setup_version_file">From a file (.tgz)</string>
     <string name="setup_version_file_named">From a file: %1$s</string>
@@ -20,19 +22,31 @@
     <string name="setup_version_file_hint">A file made with npm pack. It holds the server alone: the phone still downloads the packages the server needs, so it must be on the internet.</string>
     <string name="setup_version_file_bad">it is not a whole signalk-server .tgz, built and then made with npm pack</string>
     <string name="install_file_gone">the file picked is no longer there; pick it again</string>
+    <!-- Why an install failed: each follows "The install failed:". -->
+    <string name="install_no_folder">the phone\'s storage could not be written to</string>
+    <string name="install_slow">it took too long (over %1$d min); try again on a faster connection</string>
+    <string name="install_npm_failed">npm, which installs it, stopped with error %1$d</string>
+    <string name="install_not_server">what was downloaded is not Signal K Server</string>
+    <string name="install_old_run">the server is still stopping; try again in a moment</string>
+    <string name="install_refused">Signal K Server %1$s stopped working on this phone before; choose Install anyway to try it again</string>
+    <string name="install_trial_port">the new server could not be tried: another app uses its port (%1$d)</string>
+    <string name="install_trial_stopped">the new server stopped when it was tried (exit code %1$d), so it was not taken into use</string>
+    <string name="install_trial_silent">the new server did not answer when it was tried (within %1$d s), so it was not taken into use</string>
+    <string name="install_trial_copy">the settings could not be copied to try the new server with</string>
+    <string name="install_trial_copy_slow">copying the settings to try the new server with took too long</string>
     <string name="setup_version_file_failed">The file could not be used: %1$s</string>
     <string name="setup_install">Install</string>
     <string name="setup_install_title">Installing</string>
     <string name="setup_install_preparing">Getting ready…</string>
-    <string name="setup_install_npm">npm is installing Signal K Server…</string>
+    <string name="setup_install_npm">Downloading and installing Signal K Server. This takes a few minutes…</string>
     <string name="setup_install_verifying">Checking that the new server starts…</string>
     <string name="setup_install_done">Signal K Server %1$s is installed.</string>
     <string name="setup_install_failed">The install failed: %1$s</string>
     <string name="setup_install_not_running">The install is not running: it could not begin while something else was under way, or it stopped when the app was closed. Go back and install again.</string>
     <string name="setup_permissions_title">What the server needs</string>
-    <string name="setup_permissions_text">Notifications show that the server runs and warn when it has trouble. Nearby devices lets tablets and plotters on the boat\'s network reach it; without it only this phone can. An unrestricted battery keeps Android from stopping it overnight.</string>
+    <string name="setup_permissions_text">Notifications show that the server runs and warn when it has trouble. Nearby devices lets tablets and plotters on the boat\'s network reach it; without it only this phone can. An unrestricted battery keeps Android from stopping the server overnight.</string>
     <string name="setup_done_title">Ready</string>
-    <string name="setup_done_text">Start the server now. Its admin UI opens in the browser, where plugins and webapps are installed as on any Signal K server.</string>
+    <string name="setup_done_text">Start the server now. Once it runs, tap Open the admin UI and create your admin user there first: until then, anyone on the boat\'s network can change the server. Plugins and webapps are installed there too, as on any Signal K server.</string>
     <string name="setup_done_start">Start the server</string>
     <string name="setup_done_later">Not now</string>
 
@@ -46,13 +60,15 @@
     <string name="perm_location_why">Gives Signal K this phone\'s position, speed and course. Only while the server runs; never asked for in the background.</string>
     <string name="perm_location_allow">Allow location</string>
     <string name="perm_battery">Unrestricted battery</string>
-    <string name="perm_battery_why">In the list that opens, choose All apps, then Signal K Server, then Don\'t optimise.</string>
-    <string name="perm_battery_open">Open battery settings</string>
+    <string name="perm_battery_why_app">In the page that opens, tap Battery (App battery usage on some phones), then choose Unrestricted.</string>
+    <string name="perm_battery_why_list">In the list that opens, choose All apps, then Signal K Server, then Don\'t optimise.</string>
+    <string name="perm_battery_open">Open the setting</string>
     <string name="perm_battery_none">This phone has no battery optimisation settings to open</string>
     <string name="perm_full_screen">Full-screen alarms</string>
     <string name="perm_full_screen_why">Lets a boat\'s alarm, such as an anchor alarm, wake the phone and fill its locked screen. Without it the alarm still rings, as a notification.</string>
     <string name="perm_full_screen_open">Open the setting</string>
     <string name="perm_autostart">Start the server when the phone starts</string>
+    <string name="perm_autostart_why">While this is off, the server does not start by itself after the phone restarts or its battery runs flat.</string>
 
     <!-- The Dock (docs/PLAN.md §8.1) -->
     <!-- Debug builds only: opens the runtime checks screen (src/debug). -->
@@ -64,24 +80,24 @@
     <string name="dock_running_on_trial">Running %1$s, watched for its first minutes</string>
     <string name="dock_failed">Stopped: %1$s</string>
     <string name="dock_missing_title">Missing Android builds</string>
-    <string name="dock_missing_text">These native addons were installed without an Android build, so the plugins that need them will not load:</string>
+    <string name="dock_missing_text">Some plugins need parts that are not built for Android yet, so these plugins do not work:</string>
     <string name="dock_missing_package">%1$s %2$s</string>
     <string name="dock_missing_request">Request it</string>
-    <string name="dock_missing_after">Once its build is published, install the plugin again from the App Store and the app puts the build in place.</string>
+    <string name="dock_missing_after">Once the part is published, install the plugin again from the App Store and the app puts it in place.</string>
     <string name="dock_satellite_title">Boat\'s main server</string>
     <string name="dock_satellite_why">If the boat has a Signal K server of its own, this phone\'s server can follow it: the boat\'s data comes in from it, the webapps here show it, and they keep the phone\'s own data if the Wi-Fi drops.</string>
     <string name="dock_satellite_none">No other Signal K server found on this network.</string>
     <string name="dock_satellite_follow">Follow</string>
     <string name="dock_satellite_address">Or type its address</string>
     <string name="dock_satellite_address_example">192.168.1.9:3000</string>
-    <string name="dock_satellite_bad_address">A plain http address of a Signal K server</string>
+    <string name="dock_satellite_bad_address">That is not an address of a Signal K server. It looks like 192.168.1.9:3000 or http://boat.local:3000; https is not supported.</string>
     <string name="dock_satellite_reaching">Trying to reach %1$s…</string>
     <string name="dock_satellite_asked">Asked %1$s for access. On its admin UI, approve this phone\'s request under Security, Access Requests.</string>
     <string name="dock_satellite_cancel">Cancel</string>
     <string name="dock_satellite_following">Following %1$s (%2$s).</string>
     <string name="dock_satellite_connected">Its data comes into this phone\'s server.</string>
     <string name="dock_satellite_connecting">Connecting…</string>
-    <string name="dock_satellite_unauthorized">It no longer takes this phone\'s token. Stop following, then follow it again to ask anew.</string>
+    <string name="dock_satellite_unauthorized">It no longer accepts this phone. Stop following, then follow it again to ask anew.</string>
     <string name="dock_satellite_unreachable">Not reached (%1$s); trying again.</string>
     <string name="dock_satellite_refused">It cannot be followed (%1$s). Stop following, then follow it again.</string>
     <string name="dock_satellite_waiting">The link opens when this phone\'s server runs.</string>
@@ -153,12 +169,12 @@
     <string name="dock_history_failed">did not install</string>
     <string name="dock_history_rolled_back">rolled back</string>
     <string name="dock_history_bad">rolled back: it failed after the update</string>
-    <string name="dock_sensors_body">The phone\'s battery, barometer, GPS, attitude, rate of turn, compass and cabin sensors reach Signal K through the Pocket SK Android bridge plugin. Turn each on or off, set its period and the bow offset in the plugin\'s settings in the admin UI.</string>
-    <string name="dock_level_why">With the phone in its holder and the boat lying level and still, tap Level now: roll and pitch then read zero as the phone sits. Until then the phone is taken to lie flat, screen up, with its top towards the bow.</string>
+    <string name="dock_sensors_body">The phone\'s battery, barometer, GPS, heel and pitch, rate of turn, compass and cabin sensors reach Signal K through the Pocket SK Android bridge plugin. Turn each on or off, set how often it is sent and the bow offset in the plugin\'s settings in the admin UI.</string>
+    <string name="dock_level_why">With the phone in its holder and the boat lying level and still, tap Level now: heel and pitch then read zero as the phone sits. Until then the phone is taken to lie flat, screen up, with its top towards the bow.</string>
     <string name="dock_level">Level now</string>
     <string name="dock_gps_restart_why">The phone\'s GPS is not reaching Signal K: the server was started without the app on the screen (at boot or from the tile), and Android then gives it no location. Starting it again from here brings the GPS in.</string>
     <string name="dock_gps_restart">Start again with GPS</string>
-    <string name="dock_devices_body">GPS and AIS receivers and NMEA 0183 interfaces, plugged in by USB or paired over Bluetooth, reach Signal K through the Android bridge plugin, each as the source android.&lt;device&gt;. Set each USB device\'s baud rate in the plugin\'s settings in the admin UI; 4800 unless set.</string>
+    <string name="dock_devices_body">GPS and AIS receivers and NMEA 0183 interfaces, plugged in by USB or paired over Bluetooth, reach Signal K through the Android bridge plugin, each as the source android.&lt;device&gt;.</string>
     <string name="dock_devices_stopped">Serial devices are read while the server runs.</string>
     <string name="dock_devices_none">No USB serial device is plugged in.</string>
     <string name="dock_bluetooth_why">Allow Nearby devices so the app can see the phone\'s paired Bluetooth devices and hear Bluetooth LE sensors. Pair a serial device in the phone\'s Bluetooth settings first, then switch it on here.</string>
@@ -204,7 +220,7 @@
     <string name="dock_log_filter">Lines with these words</string>
     <string name="dock_log_none_match">No recent line matches</string>
     <string name="dock_log_share">Share diagnostics</string>
-    <string name="dock_log_share_why">A zip of the server\'s log, the last install\'s log, the app\'s own settings and the phone\'s model, for whoever helps you. The server\'s settings, security and the plugins\' settings files stay out. The logs hold whatever the server, npm and the plugins printed: read them before posting the zip in public.</string>
+    <string name="dock_log_share_why">A zip of the server\'s log, the last install\'s log, the app\'s own settings and the phone\'s model, for whoever helps you. The server\'s settings, security and the plugins\' settings files stay out. The logs hold whatever the server, the installer and the plugins printed: read them before posting the zip in public.</string>
     <string name="dock_log_share_subject">Signal K Server app %1$s diagnostics</string>
     <string name="dock_log_share_failed">Could not write the diagnostics: %1$s</string>
     <string name="dock_log_share_none">No app to share the diagnostics with</string>
@@ -222,7 +238,7 @@
     <!-- The helm screen (night.NightFilter): the Dock's card and the Quick Settings tile. -->
     <string name="night_tile_label">Night filter</string>
     <string name="dock_helm_title">Helm screen</string>
-    <string name="dock_helm_body">Over every app, the browser and its webapps too. The status bar and the navigation bar stay as the phone draws them. The Quick Settings tile Night filter turns the filter on and off without opening the app.</string>
+    <string name="dock_helm_body">Over every app, the browser and its webapps too. The status bar and the navigation bar stay as the phone draws them. The Quick Settings tile Night filter turns the filter on without opening the app, and turns the filter and the dimming set here off again. Passage, under Power, dims the screen on its own for as long as it is chosen.</string>
     <string name="dock_helm_overlay_why">The red filter, the dimming and the screen kept on need the app allowed to display over other apps.</string>
     <string name="dock_helm_overlay_allow">Allow display over other apps</string>
     <string name="dock_helm_overlay_none">This phone has no settings page for displaying over other apps</string>
@@ -239,7 +255,7 @@
     <string name="dock_power_passage_what">As Harbor, with the screen dimmed to the helm screen\'s brightness.</string>
     <string name="dock_power_saver">Battery saver</string>
     <string name="dock_power_saver_what">The phone\'s sensors stop, but for the GPS, at most once a second, and the battery; no Bluetooth LE scan. Instruments on USB and Bluetooth serial carry on.</string>
-    <string name="dock_power_passage_overlay">Dimming needs the app allowed to display over other apps: the Helm screen card asks for it.</string>
+    <string name="dock_power_passage_overlay">Dimming needs the app allowed to display over other apps.</string>
     <string name="dock_backup_body">The server\'s settings, its users and passwords and the plugins\' settings, as one zip encrypted with AES-256, saved wherever you choose: this phone, a card, Drive or Nextcloud. 7-Zip opens it on a computer with the passphrase. The plugins themselves are installed again from the App Store\'s registry when you restore, and the data folders (charts and the rest) are not in it: they are in the USB folder.</string>
     <string name="dock_backup_passphrase">Passphrase</string>
     <string name="dock_backup_rule">12 to 64 characters: letters, digits, spaces and punctuation, no accents. Nobody can open the backup without it, you included.</string>
@@ -249,7 +265,6 @@
     <string name="dock_backup_confirm_title">Restore a backup?</string>
     <string name="dock_backup_confirm">The backup\'s settings, users and passwords replace the server\'s, and the plugins it lists are installed with npm, which needs the network. A file the backup does not hold is left as it is. Save a backup of the present settings first if you may want them back.</string>
     <string name="dock_backup_confirm_go">Choose the backup</string>
-    <string name="dock_backup_cancel">Cancel</string>
     <string name="dock_backup_saving">Saving the backup…</string>
     <string name="dock_backup_restoring">Restoring…</string>
     <string name="dock_backup_installing">Settings restored. Installing the plugins with npm…</string>
@@ -300,6 +315,15 @@
     <string name="server_storage_moving">Moving the server\'s data to %1$s</string>
     <string name="server_storage_moving_phone">Moving the server\'s data to the phone</string>
     <string name="server_stopping">Stopping…</string>
+    <!-- Why the server waits or stopped: each stands in brackets, or follows "Stopped:". -->
+    <string name="server_wait_ended">it crashed</string>
+    <string name="server_wait_reset">its settings are being reset</string>
+    <string name="server_wait_restore">a backup is being restored</string>
+    <string name="server_not_installed">Signal K Server is not installed</string>
+    <string name="server_no_start">it could not be started: %1$s</string>
+    <string name="server_no_move">its data could not be moved: %1$s</string>
+    <string name="server_gave_up">it crashed %1$d× in %2$d min. The log says more.</string>
+    <string name="server_rolled_back">Signal K Server %1$s did not work after the update, so the app went back to %2$s.</string>
     <string name="server_action_stop">Stop</string>
     <string name="server_action_restart">Restart</string>
     <string name="server_action_start">Start again</string>
@@ -344,8 +368,20 @@
     </plurals>
     <string name="alarm_silence">Silence</string>
     <string name="alarm_acknowledge">Acknowledge</string>
+    <string name="alarm_ask_again">Ask the server again</string>
     <string name="alarm_close">Close</string>
-    <string name="alarm_quiet_here">Silenced on this phone</string>
+    <string name="alarm_hide">Hide (keeps ringing)</string>
+    <string name="alarm_quiet_here">Silenced on this phone only: the server still sounds it on the boat\'s other screens.</string>
+    <string name="alarm_quiet_asked">Silenced on this phone. The server has not confirmed it, so the boat\'s other screens may still sound.</string>
+    <string name="alarm_quiet_main">Silenced on this phone. The boat\'s main server has not confirmed it, so the boat\'s other screens may still sound. If they do, quiet the alarm there.</string>
+    <string name="alarm_quiet_own">Silenced on this phone and its own server. Nothing is heard about it from the boat\'s main server now, so check the alarm there too.</string>
+    <string name="alarm_quiet_everywhere">Silenced, on the server too.</string>
+    <string name="alarm_quiet_server">The server asks for no sound.</string>
+    <string name="alarm_quiet_unseen">The server has not confirmed yet that it has been seen.</string>
+    <string name="alarm_quiet_main_unseen">Acknowledged on this phone\'s own server. The boat\'s main server has not confirmed that it has been seen: acknowledge it there.</string>
+    <string name="alarm_silence_what">Quiets this phone, and asks the server to quiet the boat\'s other screens.</string>
+    <string name="alarm_acknowledge_what">Tells the server that it has been seen, and quiets this phone.</string>
+    <string name="alarm_silence_here_what">Quiets this phone only: the server does not let this one be silenced.</string>
     <string name="alarm_line">%1$s: %2$s</string>
     <string name="dock_alarms_title">Alarms</string>
     <!-- Choosing a version (the setup and the Updates card's Other versions), reinstall -->
@@ -376,7 +412,7 @@
 
     <!-- The Reset card -->
     <string name="reset_title">Reset</string>
-    <string name="reset_body">Start again from the beginning. Save a backup above first if you may want the settings back; the charts and other data are in the USB folder, where a computer can copy them.</string>
+    <string name="reset_body">Start again from the beginning. If you may want the settings back, save a backup first, under Backup and restore. A computer can copy the charts and other data over USB.</string>
     <string name="reset_settings">Reset the server\'s settings…</string>
     <string name="reset_everything">Reset everything…</string>
     <string name="reset_settings_title">Reset the server\'s settings?</string>
@@ -399,6 +435,9 @@
     <string name="tab_devices">Devices</string>
     <string name="tab_server">Server</string>
     <string name="tab_phone">Phone</string>
+    <!-- Read after a tab's name by a screen reader, for the dot on it. -->
+    <string name="tab_attention">needs attention</string>
+    <string name="tab_new">something new</string>
     <string name="nav_back">Back</string>
     <string name="explain_show">How this works</string>
     <string name="explain_hide">Hide how this works</string>
@@ -410,13 +449,15 @@
     <string name="ring_moving">Moving data</string>
     <string name="ring_stopping">Stopping</string>
     <string name="ring_stopped">Stopped</string>
-    <string name="ring_failed">Stopped</string>
+    <string name="ring_failed">Failed</string>
     <string name="ring_version">Signal K Server %1$s</string>
     <string name="usage_cpu">CPU %1$d %%</string>
     <string name="usage_memory">%1$s memory</string>
     <string name="usage_deltas">%1$s updates a second</string>
     <string name="home_start">Start the server</string>
     <string name="home_install">Install the server</string>
+    <string name="stop_title">Stop the server?</string>
+    <string name="stop_text">Tablets and plotters lose the boat\'s data, and this phone no longer rings for the boat\'s alarms, until the server is started again.</string>
     <string name="reach_lan_label">On the boat\'s network</string>
     <string name="reach_phone_label">On this phone</string>
     <string name="reach_type_it">Open it in any browser on board.</string>
@@ -426,19 +467,20 @@
     <string name="reach_no_network">The phone is on no network the boat can reach it on: join the boat\'s Wi-Fi or turn on the hotspot.</string>
     <string name="reach_phone_only">Only this phone reaches the server: tablets and plotters on board cannot.</string>
 
-    <!-- Home: Needs you, only what wants a tap now. -->
-
-    <!-- Home: the helm's quick controls. -->
-
     <!-- Devices tab. -->
     <string name="devices_intro">What feeds the server: this phone\'s own sensors, instruments on USB and Bluetooth, and the boat\'s main server.</string>
     <string name="devices_summary_stopped">Read while the server runs</string>
     <string name="sensors_title">This phone\'s sensors</string>
-    <string name="sensors_summary">GPS, attitude, compass, barometer and more</string>
+    <string name="sensors_summary">GPS, heel and pitch, compass, barometer and more</string>
     <string name="sensors_summary_no_gps">GPS not allowed</string>
     <string name="sensors_summary_no_gps_now">The GPS is not reaching Signal K</string>
     <string name="level_title">Level the phone</string>
     <string name="level_needs_server">The server has to be running to level.</string>
+    <string name="bridge_settings_title">Settings in the admin UI</string>
+    <string name="bridge_settings_sensors">Which sensors are sent, how often, and which way the phone points on the boat.</string>
+    <string name="bridge_settings_usb">Each device\'s baud rate. A device that is plugged in but reads nothing usually needs another one: most GPS receivers use 4800, AIS receivers 38400.</string>
+    <string name="bridge_settings_open">Open the settings</string>
+    <string name="bridge_settings_needs_server">The server has to be running to open them.</string>
     <string name="usb_title">USB</string>
     <string name="usb_summary_none">Nothing plugged in</string>
     <string name="usb_summary_waiting">%1$s waits for your permission</string>
@@ -449,6 +491,7 @@
     <string name="bluetooth_title">Bluetooth</string>
     <string name="bluetooth_summary_not_allowed">Not allowed yet</string>
     <string name="bluetooth_summary_none">No paired device</string>
+    <string name="bluetooth_settings">Pair a device in Bluetooth settings</string>
     <plurals name="bluetooth_summary">
         <item quantity="one">%1$d of %2$d paired device read</item>
         <item quantity="other">%1$d of %2$d paired devices read</item>
@@ -488,6 +531,13 @@
     <string name="backup_summary_restored">Backup restored</string>
     <string name="backup_save_title">Save a backup</string>
     <string name="backup_again">Passphrase again</string>
+    <string name="backup_differs">The two passphrases are not the same.</string>
+    <plurals name="backup_too_short">
+        <item quantity="one">%1$d more character</item>
+        <item quantity="other">%1$d more characters</item>
+    </plurals>
+    <string name="backup_too_long">At most 64 characters.</string>
+    <string name="backup_bad_character">Only letters without accents, digits, spaces and punctuation.</string>
     <string name="backup_busy">An install, a reset or the app\'s update is running: try again when it is done.</string>
     <string name="backup_restore_title">Restore a backup</string>
     <string name="backup_restore_passphrase">The backup\'s passphrase</string>
@@ -495,8 +545,8 @@
     <string name="log_summary_failed">Says why the server stopped</string>
     <string name="log_share_title">Diagnostics</string>
     <plurals name="missing_summary">
-        <item quantity="one">%1$d addon has no Android build</item>
-        <item quantity="other">%1$d addons have no Android build</item>
+        <item quantity="one">%1$d part a plugin needs is not built for Android</item>
+        <item quantity="other">%1$d parts plugins need are not built for Android</item>
     </plurals>
     <string name="reset_summary">Start again from the beginning</string>
     <string name="reset_settings_what">Settings, users, plugins and webapps go; the charts and other data stay.</string>

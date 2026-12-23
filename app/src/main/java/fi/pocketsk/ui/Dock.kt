@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgeDefaults
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +34,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import fi.pocketsk.BuildConfig
 import fi.pocketsk.R
@@ -100,15 +103,20 @@ internal fun DockScreen(model: AppModel, actions: AppActions) {
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
                 for (t in Tab.entries) {
-                    val dot = needs.any { needTab(it) == t }
+                    val here = needs.filter { needTab(it) == t }
+                    val trouble = here.any { !it.offer }
+                    // Said with the tab's name, since a dot says nothing to a screen reader.
+                    val says = if (here.isEmpty()) null else stringResource(if (trouble) R.string.tab_attention else R.string.tab_new)
                     NavigationBarItem(
+                        modifier = Modifier.semantics { says?.let { stateDescription = it } },
                         selected = tab == t,
                         onClick = {
                             tab = t
                             page = null
                         },
                         icon = {
-                            BadgedBox(badge = { if (dot) Badge() }) {
+                            // Red is for trouble alone; an update or files waiting are only on offer.
+                            BadgedBox(badge = { if (says != null) Badge(containerColor = if (trouble) BadgeDefaults.containerColor else MaterialTheme.colorScheme.primary) }) {
                                 Icon(painterResource(t.icon), contentDescription = null)
                             }
                         },

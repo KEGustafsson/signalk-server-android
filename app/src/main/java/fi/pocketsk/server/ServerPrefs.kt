@@ -72,6 +72,12 @@ internal class ServerPrefs(context: Context) {
     /** Start the server when the phone has booted. */
     var autostart by flag(AUTOSTART)
 
+    /**
+     * The setup wizard has been opened on a phone set up from new: with a server installed too, it
+     * goes on until it is finished ([setupDone]).
+     */
+    var settingUp by flag(SETTING_UP)
+
     /** The version promoted last whose health gate (docs/PLAN.md §5.2 step 6) has not closed yet. */
     val gateVersion: String?
         get() = prefs.getString(GATE_VERSION, null)
@@ -109,6 +115,7 @@ internal class ServerPrefs(context: Context) {
         const val LAN_ACCESS = "lan_access"
         const val APP_UPDATE_CHECKS = "app_update_checks"
         const val SETUP_DONE = "setup_done"
+        const val SETTING_UP = "setting_up"
         const val LOCATION_ASKED = "location_asked"
         const val BLUETOOTH_ASKED = "bluetooth_asked"
         const val BLUETOOTH_SCAN_ASKED = "bluetooth_scan_asked"

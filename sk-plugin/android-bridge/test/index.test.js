@@ -4,7 +4,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const plugin = require("..");
-const { socketPath, listen, until } = require("./helpers");
+const { socketPath, listen, messages, until } = require("./helpers");
 
 function fakeApp() {
   return {
@@ -212,7 +212,7 @@ test("the boat's alarms reach the phone, and its Silence is done through the ser
   });
   p.start({});
   assert.ok(app.debugs.includes("notifications: a test error"));
-  const lines = () => received.split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  const lines = () => messages(received);
   const alarmLines = () => lines().filter((m) => m.t === "alarms");
   // Raised before the phone connected: sent once it is.
   onDelta({
@@ -284,7 +284,7 @@ test("the server's delta rate goes to the phone, from the server's own last stat
     p.stop();
     await server.closeAll();
   });
-  const stats = () => got.split("\n").slice(0, -1).filter(Boolean).map((l) => JSON.parse(l)).filter((m) => m.t === "stats");
+  const stats = () => messages(got).filter((m) => m.t === "stats");
   p.start({});
   await until(() => p.statusNow().connected);
   // Nothing until the server has counted once.
@@ -315,7 +315,7 @@ test("the widget's glance goes to the phone every few ms while asked, and stops 
     p.stop();
     await server.closeAll();
   });
-  const glances = () => got.split("\n").slice(0, -1).filter(Boolean).map((l) => JSON.parse(l)).filter((m) => m.t === "glance");
+  const glances = () => messages(got).filter((m) => m.t === "glance");
   p.start({});
   await until(() => conn !== null && p.statusNow().connected);
   await new Promise((r) => setTimeout(r, 60));
@@ -363,7 +363,7 @@ test("an adv line reaches the stand-in's hub, and its wishes send the app a new 
     await server.closeAll();
   });
   p.start({});
-  const subscriptions = () => received.split("\n").slice(0, -1).map((l) => JSON.parse(l)).filter((m) => m.t === "subscribe");
+  const subscriptions = () => messages(received).filter((m) => m.t === "subscribe");
   await until(() => subscriptions().length === 1);
   assert.deepEqual(subscriptions()[0].ble, { scan: false, watch: [] });
   // Four bytes of manufacturer data under Ruuvi's company id.
@@ -490,7 +490,7 @@ test("the app's satellite message follows the main server, and the link's state 
   });
   p.start({});
   await until(() => conn !== null && received.includes('"t":"satellite"'));
-  const lines = () => received.split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((m) => m.t === "satellite");
+  const lines = () => messages(received).filter((m) => m.t === "satellite");
   assert.deepEqual(lines()[0], { t: "satellite", state: "off", detail: null, write: null }, "the link's state at connect");
   conn.write('{"t":"satellite","url":"http://192.168.1.9:3000","token":"a.b.c"}\n');
   await until(() => made.length === 1);
@@ -536,7 +536,7 @@ test("a main server that cannot be followed ends following the last one, and the
   });
   p.start({});
   await until(() => conn !== null);
-  const last = () => received.split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((m) => m.t === "satellite").at(-1);
+  const last = () => messages(received).filter((m) => m.t === "satellite").at(-1);
   const follow = (msg) => conn.write(`${JSON.stringify({ t: "satellite", label: "pocketsk.0b1c2d3e", push: { sensors: true }, ...msg })}\n`);
   follow({ url: "http://192.168.1.9:3000", token: "a.b.c" });
   await until(() => made.length === 1);
@@ -655,9 +655,13 @@ test("satellite mode sends the phone's sensors and serial sentences to the main 
   const server = await listen(sock, (c) => {
     conn = c;
     c.setEncoding("utf8");
+    c.on("data", (d) => {
+      received += d;
+    });
   });
   const app = fakeApp();
   app.notifications = { silence() {}, acknowledge() {} };
+  let received = "";
   let onNotice = null;
   app.subscriptionmanager = {
     subscribe(command, unsubscribes, onError, callback) {
@@ -690,14 +694,32 @@ test("satellite mode sends the phone's sensors and serial sentences to the main 
   // The main server's alarm, known here by an id of this server's own: Silence goes there by its id.
   const mainId = "194c0d6e-8a4b-4c1e-9f3a-2b7d5e6f8a90";
   const localId = "84eb1f2a-3c4d-4e5f-8a6b-7c8d9e0f1a2b";
-  made[0].onmessage({ data: JSON.stringify({ context: "vessels.urn:mrn:signalk:uuid:main", updates: [{ $source: "x.y", values: [{ path: "notifications.bilge", value: { state: "alarm", id: mainId } }] }] }) });
+  made[0].onmessage({ data: JSON.stringify({ context: "vessels.urn:mrn:signalk:uuid:main", updates: [{ $source: "x.y", values: [{ path: "notifications.bilge", value: { state: "alarm", message: "Bilge", id: mainId } }] }] }) });
   onNotice({ updates: [{ values: [{ path: "notifications.bilge", value: { id: localId, state: "alarm", message: "Bilge", status: {} } }] }] });
   conn.write(`${JSON.stringify({ t: "silence", id: localId, action: "silence" })}\n`);
   await until(() => posts.length === 1);
   assert.equal(posts[0], `http://192.168.1.9:3000/signalk/v2/api/notifications/${mainId}/silence`);
+  // This server's copy goes quiet at once; the phone hears that the main server's has not, until it has.
+  const alarm = () => messages(received).filter((m) => m.t === "alarms").at(-1)?.list[0];
+  const quiet = (status) => onNotice({ updates: [{ values: [{ path: "notifications.bilge", value: { id: localId, state: "alarm", message: "Bilge", method: ["visual"], status } }] }] });
+  quiet({ silenced: true });
+  await until(() => alarm()?.sound === false && alarm().main === true);
+  made[0].onmessage({ data: JSON.stringify({ context: "vessels.urn:mrn:signalk:uuid:main", updates: [{ $source: "x.y", values: [{ path: "notifications.bilge", value: { state: "alarm", message: "Bilge", method: ["visual"], id: mainId } }] }] }) });
+  // Told at once, whether or not this server passes the change on to its own clients.
+  await until(() => alarm()?.main === false);
   // Acknowledged meanwhile: the phone's Silence, sent before it heard, does nothing on either server.
   onNotice({ updates: [{ values: [{ path: "notifications.bilge", value: { id: localId, state: "alarm", message: "Bilge", status: { acknowledged: true } } }] }] });
   conn.write(`${JSON.stringify({ t: "silence", id: localId, action: "silence" })}\n`);
   await until(() => app.debugs.includes(`the phone silenced ${localId} on the phone alone`));
   assert.equal(posts.length, 1);
+  // Acknowledged here alone, which the phone hears until the main server says that it is there too.
+  await until(() => alarm()?.main === "unseen");
+  made[0].onmessage({ data: JSON.stringify({ context: "vessels.urn:mrn:signalk:uuid:main", updates: [{ $source: "x.y", values: [{ path: "notifications.bilge", value: { state: "alarm", message: "Bilge", method: [], id: mainId, status: { acknowledged: true } } }] }] }) });
+  await until(() => alarm()?.main === false);
+  // The link lost: quiet there when last heard is no word on now, which the phone hears at once.
+  made[0].onclose({ code: 1006 });
+  await until(() => alarm()?.main === null);
+  // Followed no more: the alarm is this server's own from here on.
+  conn.write('{"t":"satellite"}\n');
+  await until(() => alarm() && !("main" in alarm()));
 });

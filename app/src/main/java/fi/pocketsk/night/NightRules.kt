@@ -61,6 +61,18 @@ internal object NightRules {
         )
     }
 
+    /** Whether the helm screen changes what is seen, which is what the Quick Settings tile shows as on. */
+    fun lit(settings: NightSettings): Boolean = settings.filter || settings.dim
+
+    /**
+     * What the tile makes of [settings]: the filter on, or, while the screen is filtered or dimmed,
+     * both off. A screen dimmed for the night is black in the morning's sun, and the tile is what
+     * can still be found then. The power profile's own dimming (Passage) is not among them: it is
+     * what the owner chose for the whole passage, and ends with it.
+     */
+    fun toggled(settings: NightSettings): NightSettings =
+        if (lit(settings)) settings.copy(filter = false, dim = false) else settings.copy(filter = true)
+
     /** The overlay's opacity for a strength of 0 to 100: none at 0, [MAX_ALPHA] at 100. */
     fun alpha(strength: Int): Float = strength.coerceIn(0, 100) / 100f * MAX_ALPHA
 

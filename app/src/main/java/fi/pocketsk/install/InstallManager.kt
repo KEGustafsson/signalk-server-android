@@ -291,11 +291,11 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
             // Before the wipe: from here until the trial run passes, the slot is no version.
             val marker = installingMarker(slot)
             marker.parentFile?.mkdirs()
-            if (!marker.exists() && !marker.createNewFile()) throw IOException("the server's install folder could not be prepared", IOException("could not create $marker"))
+            if (!marker.exists() && !marker.createNewFile()) throw IOException(app.getString(R.string.install_no_folder), IOException("could not create $marker"))
             wiped = true
             FileTree.delete(dir)
             // The owner reads the message; the folder, which names the install slot, goes to the log as the cause.
-            if (!dir.mkdirs()) throw IOException("the server's install folder could not be made", IOException("could not create $dir"))
+            if (!dir.mkdirs()) throw IOException(app.getString(R.string.install_no_folder), IOException("could not create $dir"))
             logFile.parentFile?.mkdirs()
             return logFile.bufferedWriter().use { log ->
                 val spec = when (source) {
@@ -316,15 +316,18 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
                         line(log, VersionChoices.redact(it), now = false)
                     }
                 when {
-                    code == null -> return@use fail("npm ran out of time after ${INSTALL_TIMEOUT_S / 60} min", log)
-                    code != 0 -> return@use fail(npmError ?: "npm failed with exit code $code", log)
+                    code == null -> return@use fail(app.getString(R.string.install_slow, INSTALL_TIMEOUT_S / 60), log)
+                    code != 0 -> return@use fail(npmError ?: app.getString(R.string.install_npm_failed, code), log)
                 }
-                val version = packageVersion(slot) ?: return@use fail("npm finished, but Signal K Server is not where it installs to", log)
+                val version = packageVersion(slot) ?: return@use fail(app.getString(R.string.install_not_server), log)
                 if (!allowBad && readHistory().isBad(version)) return@use refused(version, log)
                 verifying = true
                 listener.onState(State.Verifying(slot, tailText()))
                 smokeTest(dir, log)?.let { return@use fail(it, log, version) }
-                if (!marker.delete() && marker.exists()) return@use fail("the new server could not be marked as installed", log, version)
+                if (!marker.delete() && marker.exists()) {
+                    logOnly(log, "could not delete $marker")
+                    return@use fail(app.getString(R.string.install_no_folder), log, version)
+                }
                 onPromoting(version)
                 promote(slot)
                 // Live from here on: nothing that fails afterwards may empty the slot.
@@ -342,7 +345,7 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
          * the lock that the rollback ending the run needs.
          */
         private fun checkOldRun() {
-            if (oldRunIn(slot)) throw IOException("the server is still running from the folder this install needs; try again in a moment")
+            if (oldRunIn(slot)) throw IOException(app.getString(R.string.install_old_run))
         }
 
         /**
@@ -363,7 +366,7 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
                 val client = SignalKClient(app, "http://127.0.0.1:$SMOKE_PORT", null)
                 // Something else answering there would pass a test the new server never took.
                 if (client.endpoints() is SignalKClient.Result.Ok) {
-                    return "the port for its trial run ($SMOKE_PORT) is in use on this phone, so the new server could not be tried"
+                    return app.getString(R.string.install_trial_port, SMOKE_PORT)
                 }
                 logOnly(log, "$ PORT=$SMOKE_PORT DISABLEPLUGINS=1 signalk-server --sample-nmea0183-data   # smoke test")
                 val node = runtime.spawn(
@@ -409,8 +412,8 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
                                 line(log, "(the new server answered after $ms ms)", now = true)
                                 null
                             }
-                            exited -> "the new server stopped with exit code ${p.exitValue()} in its trial run, before it was used"
-                            else -> "the new server did not answer within ${SMOKE_TIMEOUT_NS / 1_000_000_000} s of its trial run, so it was not used"
+                            exited -> app.getString(R.string.install_trial_stopped, p.exitValue())
+                            else -> app.getString(R.string.install_trial_silent, SMOKE_TIMEOUT_NS / 1_000_000_000)
                         }
                     }
                 } finally {
@@ -443,7 +446,7 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
             if (live.list().isNullOrEmpty()) {
                 if (verify.mkdirs()) return null
                 logOnly(log, "could not create $verify")
-                return "the folder for its trial run could not be made"
+                return app.getString(R.string.install_no_folder)
             }
             // Its few lines of output go to a file, not a pipe, so its deadline holds even if it hangs.
             val out = File(app.cacheDir, "verify-cp.txt")
@@ -459,15 +462,18 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
                 }
                 if (out.isFile) out.forEachLine { line(log, it, now = false) }
                 return when {
-                    !finished -> "copying the settings for its trial run took too long"
-                    cp.exitValue() != 0 -> "copying the settings for its trial run failed (cp exit code ${cp.exitValue()})"
+                    !finished -> app.getString(R.string.install_trial_copy_slow)
+                    cp.exitValue() != 0 -> {
+                        logOnly(log, "cp exit code ${cp.exitValue()}")
+                        app.getString(R.string.install_trial_copy)
+                    }
                     else -> try {
                         // Data folders on a card are links in the copy: the test must not write the live data.
                         DataStore(verify, { line(log, it, now = false) }, DataVolumes::free).detach()
                         null
                     } catch (e: IOException) {
                         logOnly(log, "preparing the trial run's configuration failed: $e")
-                        "preparing the trial run's configuration failed: ${Failure.text(e)}"
+                        app.getString(R.string.install_trial_copy)
                     }
                 }
             } finally {
@@ -490,7 +496,7 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
         }
 
         private fun refused(version: String, log: Writer? = null): State =
-            fail("Signal K Server $version was rolled back on this phone before; install it anyway to try again", log, version)
+            fail(app.getString(R.string.install_refused, version), log, version)
 
         /** Ends the install with [reason] on screen; the log and the history get [detail]. */
         private fun fail(reason: String, log: Writer? = null, version: String? = null, detail: String = reason): State {
@@ -559,7 +565,7 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
             out.appendLine(it)
         }
         if (code != 0) {
-            throw IOException(if (code == null) "npm view ran out of time" else npmError ?: "npm view failed with exit code $code")
+            throw IOException(if (code == null) app.getString(R.string.failure_timeout) else npmError ?: app.getString(R.string.install_npm_failed, code))
         }
         // With what npm said instead, which is all there is to find the reason by.
         return ServerVersion.published(out.toString())

@@ -263,6 +263,7 @@ module.exports = function androidBridge(app, deps = {}) {
         },
         api: options.alarms === false ? null : (app.notifications ?? null),
         level: options.alarmLevel,
+        main: (path, value) => satellite?.says(path, value),
         debug: (s) => app.debug(s),
       });
       ble = new Ble({
@@ -282,8 +283,11 @@ module.exports = function androidBridge(app, deps = {}) {
         ...("fetch" in deps ? { fetch: deps.fetch } : {}),
         onState: (state, detail, write) => {
           link?.send(satelliteMessage(state, detail, write));
+          // What is heard of an alarm from the main server hangs on the link to it.
+          alarms?.publish();
           showStatus();
         },
+        onNotice: () => alarms?.publish(),
         debug: (s) => app.debug(s),
       });
       link = new Link(socketPath, { onLine, onState, onError: failed });
@@ -559,12 +563,13 @@ module.exports = function androidBridge(app, deps = {}) {
       return;
     }
     if (msg.t === "silence") {
-      const path = alarms?.pathOf(msg.id);
+      // As the phone showed it: what is done to it here changes it.
+      const seen = alarms?.find(msg.id);
       const done = alarms?.silence(msg.id, msg.action);
       app.debug(done ? `the phone asked to ${done} ${msg.id}` : `the phone silenced ${msg.id} on the phone alone`);
       // An alarm that came from the boat's main server goes quiet there too, whatever this server
       // could do with its copy, with the action the alarm offers; none (it changed meanwhile), none.
-      if (path && done) satellite?.silence(path, done);
+      if (seen && done) satellite?.silence(seen.path, done, seen.value);
       return;
     }
     stats.sensors++;

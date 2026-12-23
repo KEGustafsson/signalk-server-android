@@ -22,7 +22,7 @@ import fi.pocketsk.ui.PocketTheme
  * notification's full-screen intent ([fi.pocketsk.bridge.PhoneAlarm]): over the lock screen and
  * with the screen turned on (both in the manifest, so they hold from the first frame), kept on
  * while it is shown. Each alarm has its Silence (or Acknowledge); the screen closes by itself once
- * no alarm is left, and Close leaves it ringing, for the crew member who would rather look first.
+ * no alarm is left, and Hide leaves it ringing, for the crew member who would rather look first.
  */
 class AlarmActivity : ComponentActivity() {
     private var view by mutableStateOf(ServerStatus.alarms)

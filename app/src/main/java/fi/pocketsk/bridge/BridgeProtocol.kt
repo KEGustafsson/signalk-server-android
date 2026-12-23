@@ -199,7 +199,8 @@ internal object BridgeProtocol {
      * [state] (one of [ALARM_STATES]), the [message] to show, whether the server still wants it
      * heard ([sound]: its method has sound, so not yet silenced), and what the server allows done
      * to it from the phone ([action]: [SILENCE], [ACKNOWLEDGE], or null when nothing, and then
-     * Silence quiets the phone alone).
+     * Silence quiets the phone alone). [main] is what the boat's main server says of it in
+     * satellite mode, whatever this phone's own server does with its copy.
      */
     data class Alarm(
         val id: String,
@@ -208,6 +209,7 @@ internal object BridgeProtocol {
         val message: String,
         val sound: Boolean,
         val action: String?,
+        val main: Main = Main.NONE,
     ) {
         /** How urgent: the higher, the more. */
         val rank: Int get() = ALARM_STATES.indexOf(state)
@@ -215,6 +217,29 @@ internal object BridgeProtocol {
         companion object {
             const val SILENCE = "silence"
             const val ACKNOWLEDGE = "acknowledge"
+        }
+
+        /**
+         * What the boat's main server says of an alarm: that it still wants it heard, as it did when
+         * last heard; that it does not; nor that, and it is not acknowledged there though it is on
+         * this phone's own server; nothing, its link being down, the alarm one of this phone's own
+         * server, or the plugin one that does not say ([AlarmBook.follow]: not told of the main
+         * server yet, or of an earlier version of the app, which a full phone kept from being
+         * replaced); or there is no main server followed.
+         */
+        enum class Main {
+            SOUNDS, QUIET, UNSEEN, UNHEARD, NONE;
+
+            companion object {
+                /** From an alarm's `main`: true, false, "unseen" or null, and not there with none followed. */
+                fun of(alarm: Map<*, *>): Main = when {
+                    "main" !in alarm -> NONE
+                    alarm["main"] == true -> SOUNDS
+                    alarm["main"] == false -> QUIET
+                    alarm["main"] == "unseen" -> UNSEEN
+                    else -> UNHEARD
+                }
+            }
         }
     }
 
@@ -430,7 +455,7 @@ internal object BridgeProtocol {
                 val message = (a["message"] as? String).orEmpty().map { if (it.isISOControl()) ' ' else it }
                     .joinToString("").trim().take(MAX_MESSAGE)
                 val action = (a["action"] as? String)?.takeIf { it == Alarm.SILENCE || it == Alarm.ACKNOWLEDGE }
-                Alarm(id, path, state, message, sound = a["sound"] != false, action = action)
+                Alarm(id, path, state, message, sound = a["sound"] != false, action = action, main = Alarm.Main.of(a))
             },
         )
     }

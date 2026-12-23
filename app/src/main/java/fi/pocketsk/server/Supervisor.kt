@@ -263,7 +263,7 @@ internal class Supervisor(
             }
             val slot = installs.liveSlot()
             val version = slot?.let { installs.installedVersion(it) }
-            if (slot == null || version == null) return failed("Signal K Server is not installed")
+            if (slot == null || version == null) return failed(app.getString(R.string.server_not_installed))
             val main = runtime.serverMain(File(runtime.slots, slot))
             placeData()?.let { return it }
             // A stop, or a restart (a new choice in the Dock), that came during a long move: the
@@ -308,7 +308,7 @@ internal class Supervisor(
                 runtime.spawn(main.absolutePath, extraEnv = if (lan) env else env + (NodeRuntime.LOOPBACK_ENV to NodeRuntime.LOOPBACK_ON))
             } catch (e: IOException) {
                 log.note("could not start node: $e")
-                return failed("the server could not be started: ${Failure.text(e)}")
+                return failed(app.getString(R.string.server_no_start, Failure.text(e)))
             }
             synchronized(this) {
                 node = n
@@ -390,13 +390,13 @@ internal class Supervisor(
                         continue
                     }
                     return failed(
-                        "it stopped ${RestartPolicy.FAILURE_LIMIT} times within ${RestartPolicy.WINDOW_MS / 60_000} min, the last time with exit code $code",
+                        app.getString(R.string.server_gave_up, RestartPolicy.FAILURE_LIMIT, RestartPolicy.WINDOW_MS / 60_000),
                         clearWanted = false,
                     )
                 }
                 is RestartPolicy.Decision.Restart -> if (d.delayMs > 0) {
                     log.note("starting again in ${d.delayMs / 1000} s")
-                    publish(ServerState.Waiting(version, d.delayMs, "exit code $code"))
+                    publish(ServerState.Waiting(version, d.delayMs, app.getString(R.string.server_wait_ended)))
                     waiter.await(d.delayMs)
                 } else {
                     // At once, but not shown as the run that just ended until the next one says so.
@@ -523,20 +523,10 @@ internal class Supervisor(
         policy.reset()
         val back = installs.installedVersion(to) ?: "?"
         log.note("signalk-server $version $why: rolled back to $back in slot $to")
-        onAlert("Signal K Server $version $why. Back to $back.", null)
+        onAlert(app.getString(R.string.server_rolled_back, version, back), null)
         return true
     }
 
-    /**
-     * Puts the data folders where the owner chose ([DataStore]) before a run, and takes in what
-     * waits in the USB inbox ([Inbox]) and the computer's changes to the settings files' copies
-     * ([mirror]); null when the run may go on, else the state to end in. A chosen card that is not in the phone, or that was
-     * just taken out ([storageEjected]), is waited for, checked every [CARD_POLL_MS] and at once
-     * when it is put in ([storageMounted]), rather than given up on: the server without its
-     * data would start as a new one, and so is one taken out in the middle of a move. A folder
-     * that cannot be moved with the card in (a full card) gives up, with the data left whole
-     * where it was.
-     */
     /**
      * Waits while a backup is restored, shown as a wait; the state to end in when the run is no
      * longer wanted meanwhile, else null once the restore is over.
@@ -544,7 +534,7 @@ internal class Supervisor(
     private fun waitForRestore(version: String): ServerState? {
         log.note("waiting for the backup being restored or the reset, before starting")
         while (held()) {
-            val why = if (ResetJob.isResetting) "the server's settings are being reset" else "a backup is being restored"
+            val why = app.getString(if (ResetJob.isResetting) R.string.server_wait_reset else R.string.server_wait_restore)
             publish(ServerState.Waiting(version, RESTORE_POLL_MS, why))
             waiter.await(RESTORE_POLL_MS)
             synchronized(this) {
@@ -557,6 +547,16 @@ internal class Supervisor(
     /** A restore or a reset is changing `.signalk`'s files: no server starts until it is done. */
     private fun held(): Boolean = BackupJob.isRestoring || ResetJob.isResetting
 
+    /**
+     * Puts the data folders where the owner chose ([DataStore]) before a run, and takes in what
+     * waits in the USB inbox ([Inbox]) and the computer's changes to the settings files' copies
+     * ([mirror]); null when the run may go on, else the state to end in. A chosen card that is not in the phone, or that was
+     * just taken out ([storageEjected]), is waited for, checked every [CARD_POLL_MS] and at once
+     * when it is put in ([storageMounted]), rather than given up on: the server without its
+     * data would start as a new one, and so is one taken out in the middle of a move. A folder
+     * that cannot be moved with the card in (a full card) gives up, with the data left whole
+     * where it was.
+     */
     private fun placeData(): ServerState? {
         while (true) {
             var told: String? = null
@@ -643,7 +643,7 @@ internal class Supervisor(
                 // the card being left, which the eject watch, following the chosen card, would not
                 // guard, and the settings copies would not be taken in.
                 log.note("the server's data could not be moved: $e")
-                return failed("the server's data could not be moved: ${Failure.text(e)}")
+                return failed(app.getString(R.string.server_no_move, Failure.text(e)))
             }
         }
     }
