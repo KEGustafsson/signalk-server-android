@@ -26,5 +26,13 @@ internal object AdminUser {
         false
     }
 
+    /**
+     * Whether the phone's start starts the server too: as its owner [chose]; while they have not,
+     * on a phone set up from new ([fresh]), once the server has its admin user ([exists]), or at
+     * once while nobody but the phone reaches it ([lan] off).
+     */
+    fun startsWithPhone(chose: Boolean?, fresh: Boolean, lan: Boolean, exists: () -> Boolean): Boolean =
+        chose ?: (fresh && (!lan || exists()))
+
     private fun read(dir: File, name: String): Map<*, *> = Json.parse(File(dir, name).readText()) as? Map<*, *> ?: emptyMap<String, Any?>()
 }

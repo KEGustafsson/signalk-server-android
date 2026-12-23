@@ -54,4 +54,19 @@ class AdminUserTest {
         assertFalse(exists("[]", admin))
         assertFalse(exists(on, """{"users":"admin"}"""))
     }
+
+    @Test
+    fun theServerStartsWithThePhoneOnceItHasOneOrWhenItsOwnerSaysSo() {
+        fun starts(chose: Boolean? = null, fresh: Boolean = true, lan: Boolean = true, admin: Boolean = false) =
+            AdminUser.startsWithPhone(chose, fresh, lan) { admin }
+        assertFalse(starts())
+        assertTrue(starts(admin = true))
+        // Nobody else reaches it.
+        assertTrue(starts(lan = false))
+        assertTrue(starts(chose = true))
+        assertFalse(starts(chose = false, admin = true, lan = false))
+        // A phone set up before this waits for its owner to say so, as it did.
+        assertFalse(starts(fresh = false, admin = true, lan = false))
+        assertTrue(starts(chose = true, fresh = false))
+    }
 }

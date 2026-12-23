@@ -6,8 +6,8 @@ import android.content.Intent
 import fi.pocketsk.node.NodeRuntime
 
 /**
- * Brings the server back without anyone opening the app (docs/PLAN.md §6): after a reboot when
- * autostart is on, and after an update of this app when it was running before (an update ends
+ * Brings the server back without anyone opening the app (docs/PLAN.md §6): after a reboot when it
+ * is to start with the phone ([ServerPrefs.startsWithPhone]), and after an update of this app when it was running before (an update ends
  * the process, and a boat should not lose its server to one). Both broadcasts are among the
  * few that Android 12 and later still let start a foreground service from the background.
  */

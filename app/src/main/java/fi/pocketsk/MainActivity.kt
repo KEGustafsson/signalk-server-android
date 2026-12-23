@@ -196,8 +196,10 @@ class MainActivity : ComponentActivity() {
     private val backupObserver = BackupJob.Observer { state ->
         runOnUiThread {
             model.backup = state
-            // The plugins npm put back may be webapps, or need an addon that has no Android build.
+            // The plugins npm put back may be webapps, or need an addon that has no Android build;
+            // the server's users came back with it.
             if (state is BackupJob.State.Restored) {
+                refreshAdmin()
                 refreshWebapps()
                 refreshMissingBuilds()
             }
@@ -207,8 +209,9 @@ class MainActivity : ComponentActivity() {
     private val resetObserver = ResetJob.Observer { state ->
         runOnUiThread {
             model.reset = state
-            // The plugins and webapps went with the settings.
+            // The plugins, the webapps and the server's users went with the settings.
             if (state is ResetJob.State.Done) {
+                refreshAdmin()
                 refreshWebapps()
                 refreshMissingBuilds()
             }
@@ -978,6 +981,8 @@ class MainActivity : ComponentActivity() {
         prefs.lanAccess = on
         model.lanAccess = on
         SignalKService.restart(this)
+        // Who reaches the server decides on its start with the phone too.
+        refreshPermissions()
         if (on) askPermissions()
     }
 
@@ -1160,7 +1165,7 @@ class MainActivity : ComponentActivity() {
             },
             batteryUnrestricted = getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(packageName) == true,
             autostart = prefs.startsWithPhone { hasAdmin },
-            autostartWaits = prefs.autostart == null && prefs.settingUp && !hasAdmin,
+            autostartWaits = prefs.autostart == null && prefs.settingUp && !prefs.startsWithPhone { hasAdmin },
         )
         // Allowed to draw over other apps, or not, in the settings opened from here: the overlay follows.
         val night = NightFilter.of(this)

@@ -81,13 +81,13 @@ internal class ServerPrefs(context: Context) {
     var settingUp by flag(SETTING_UP)
 
     /**
-     * Whether the phone's start starts the server too: as the owner set it ([autostart]). While they
-     * have not, a phone set up from new ([settingUp]) does so once the server [hasAdmin], since a
-     * boat's server is expected back after a flat battery, and not before: anyone on the boat's
-     * network could make that user, on a server nobody is looking after. A phone set up before
-     * this keeps what it has.
+     * Whether the phone's start starts the server too ([AdminUser.startsWithPhone]): as the owner
+     * set it ([autostart]). While they have not, a phone set up from new ([settingUp]) does so once
+     * the server [hasAdmin], since a boat's server is expected back after a flat battery, and not
+     * before: with [lanAccess] on, anyone on the boat's network could make that user, on a server
+     * nobody is looking after. A phone set up before this keeps what it has.
      */
-    fun startsWithPhone(hasAdmin: () -> Boolean): Boolean = autostart ?: (settingUp && hasAdmin())
+    fun startsWithPhone(hasAdmin: () -> Boolean): Boolean = AdminUser.startsWithPhone(autostart, settingUp, lanAccess, hasAdmin)
 
     /** The version promoted last whose health gate (docs/PLAN.md §5.2 step 6) has not closed yet. */
     val gateVersion: String?
