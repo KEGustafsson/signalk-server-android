@@ -20,6 +20,7 @@ import java.util.concurrent.TimeUnit
  * storage or the card. Every tree the app deletes goes through here instead.
  */
 internal object FileTree {
+    private const val SYNC = "/system/bin/sync"
     private const val SYNC_MINUTES = 20L
 
     /** [root] and what is under it, links removed as links and never followed; quiet when absent. */
@@ -70,11 +71,11 @@ internal object FileTree {
      * all of it at once, where file by file a folder of small chart tiles would take many minutes,
      * but tells nobody of a write that failed (a card giving up): so each file is asked after,
      * which is quick by then. Throws [IOException] for one that was not written, or is not there.
+     * [command] is the phone's `sync`, for the tests to name their computer's.
      */
     @Throws(IOException::class)
-    fun flush(root: File) {
-        // By its name, so that the tests find the one of the computer they run on.
-        val sync = ProcessBuilder("sync").redirectErrorStream(true).start()
+    fun flush(root: File, command: String = SYNC) {
+        val sync = ProcessBuilder(command).redirectErrorStream(true).start()
         if (!sync.waitFor(SYNC_MINUTES, TimeUnit.MINUTES) || sync.exitValue() != 0) {
             sync.destroy()
             throw IOException("${root.name} could not be written out")

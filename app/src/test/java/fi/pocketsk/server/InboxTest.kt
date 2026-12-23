@@ -26,7 +26,7 @@ class InboxTest {
         config = tmp.newFolder("home", ".signalk")
     }
 
-    private fun box(free: Long = Long.MAX_VALUE / 2) = Inbox(inbox, config, { notes += it }, { free }, { clock })
+    private fun box(free: Long = Long.MAX_VALUE / 2) = Inbox(inbox, config, { notes += it }, { free }, { clock }) {}
 
     private fun drop(rel: String, text: String, age: Long = Inbox.SETTLE_MS + 1): File {
         val f = File(inbox, rel)
@@ -94,7 +94,7 @@ class InboxTest {
     fun aFolderNewToTheServerIsMadeOnTheCardAndLinked() {
         val card = tmp.newFolder("card", "signalk")
         drop("charts/bay.mbtiles", "tiles")
-        val inbox = Inbox(inbox, config, { notes += it }, { Long.MAX_VALUE / 2 }, { clock }, card = card)
+        val inbox = Inbox(inbox, config, { notes += it }, { Long.MAX_VALUE / 2 }, { clock }, card = card) {}
         assertEquals(listOf("charts/bay.mbtiles"), inbox.take())
         assertTrue(Files.isSymbolicLink(File(config, "charts").toPath()))
         assertEquals("tiles", File(card, "charts/bay.mbtiles").readText())
@@ -138,7 +138,7 @@ class InboxTest {
     @Test
     fun aFileWithoutRoomStaysAndTheOthersGo() {
         drop("charts/big.mbtiles", "x".repeat(100))
-        val inbox = Inbox(inbox, config, { notes += it }, { 64L * 1024 * 1024 + 50 }, { clock })
+        val inbox = Inbox(inbox, config, { notes += it }, { 64L * 1024 * 1024 + 50 }, { clock }) {}
         drop("applicationData/small.json", "x")
         assertEquals(listOf("applicationData/small.json"), inbox.take())
         assertTrue(File(this.inbox, "charts/big.mbtiles").exists())

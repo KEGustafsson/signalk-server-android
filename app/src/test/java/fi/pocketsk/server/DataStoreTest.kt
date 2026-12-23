@@ -305,9 +305,9 @@ class DataStoreTest {
     @Test
     fun aCopyThatIsNotThereAnyMoreIsNotWrittenOut() {
         server()
-        FileTree.flush(File(config, "charts"))
+        FileTree.flush(File(config, "charts"), "/bin/sync")
         try {
-            FileTree.flush(File(cardA, "charts/bay.mbtiles"))
+            FileTree.flush(File(cardA, "charts/bay.mbtiles"), "/bin/sync")
             fail("a file that is not there")
         } catch (_: IOException) {
         }
