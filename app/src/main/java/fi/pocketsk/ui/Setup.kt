@@ -15,6 +15,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -26,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import fi.pocketsk.R
 import fi.pocketsk.install.InstallHistory
 import fi.pocketsk.install.InstallManager
+import fi.pocketsk.install.VersionChoices
 
 /** The wizard's pages, in order (docs/PLAN.md §5.3). */
 internal enum class SetupStep { WELCOME, VERSION, INSTALL, PERMISSIONS, DONE }
@@ -34,11 +36,20 @@ internal enum class SetupStep { WELCOME, VERSION, INSTALL, PERMISSIONS, DONE }
  * The first-run wizard: what will be downloaded, which version, the install with its live log,
  * what the server needs from the phone, and the start. Shown until it has been finished once
  * ([AppActions.finishSetup]); an install already running when the screen comes back (a rotation,
- * the app reopened) is shown at once, rather than the welcome page.
+ * the app reopened) is shown at once, rather than the welcome page, and one that finished while the
+ * app was closed ([installed]) is followed by what the server needs.
  */
 @Composable
-internal fun SetupScreen(model: AppModel, actions: AppActions, modifier: Modifier = Modifier) {
-    var step by rememberSaveable { mutableStateOf(if (model.installing) SetupStep.INSTALL else SetupStep.WELCOME) }
+internal fun SetupScreen(model: AppModel, actions: AppActions, installed: Boolean, modifier: Modifier = Modifier) {
+    var step by rememberSaveable {
+        mutableStateOf(
+            when {
+                model.installing -> SetupStep.INSTALL
+                installed -> SetupStep.PERMISSIONS
+                else -> SetupStep.WELCOME
+            },
+        )
+    }
     Column(
         modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -79,16 +90,34 @@ private fun WelcomePage(onNext: () -> Unit) {
 }
 
 /**
- * Which version: the latest release unless another is picked from npm's list, the beta and test
- * releases among them when asked for, a `.tgz` made by `npm pack` on any computer (§5.1), or the
- * web address of a build ([VersionChooser]).
+ * Which version: the latest release and its Install, since that is what nearly everyone wants;
+ * "Another version" opens the whole choice ([VersionChooser]): npm's list, the beta and test
+ * releases among it when asked for, a `.tgz` made by `npm pack` on any computer (docs/PLAN.md
+ * §5.1), or the web address of a build.
  */
 @Composable
 private fun VersionPage(model: AppModel, actions: AppActions, onInstall: () -> Unit) {
+    val history = model.slots?.history ?: InstallHistory()
+    val install = { source: InstallManager.Source, allowBad: Boolean ->
+        actions.install(source, allowBad)
+        onInstall()
+    }
+    var choosing by rememberSaveable { mutableStateOf(false) }
     Section(stringResource(R.string.setup_version_title)) {
-        VersionChooser(model, actions, live = null, kept = null, history = model.slots?.history ?: InstallHistory()) { source, allowBad ->
-            actions.install(source, allowBad)
-            onInstall()
+        if (choosing) {
+            VersionChooser(model, actions, live = null, kept = null, history = history, onInstall = install)
+        } else {
+            LaunchedEffect(Unit) { actions.loadVersions(refresh = false) }
+            AskingVersions(model, actions)
+            val latest = (model.available as? Available.Loaded)
+                ?.let { VersionChoices.default(VersionChoices.list(it.versions, prereleases = false, live = null, kept = null, history = history)) }?.version?.text
+            latest?.let {
+                Text(stringResource(R.string.setup_version_latest, it))
+                Button(onClick = { install(InstallManager.Source.Registry(it), false) }, enabled = !model.busy, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.dock_install, it))
+                }
+            }
+            TextButton(onClick = { choosing = true }) { Text(stringResource(R.string.setup_version_other)) }
         }
     }
 }

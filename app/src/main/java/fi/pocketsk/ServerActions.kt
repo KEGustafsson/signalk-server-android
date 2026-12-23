@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
+import fi.pocketsk.bridge.BridgePlugin
 import fi.pocketsk.install.InstallJob
 import fi.pocketsk.install.InstallManager
 import fi.pocketsk.node.NodeRuntime
@@ -71,6 +72,15 @@ internal object ServerActions {
      * no viewer of its own for it (docs/PLAN.md §8.2).
      */
     fun openAdmin(activity: Activity) = activity.browse("${localUrl(port())}/admin/")
+
+    /** The bridge plugin's own page among the admin UI's plugin settings. */
+    fun openBridgeSettings(activity: Activity) = activity.browse("${localUrl(port())}/admin/#/apps/configuration/${BridgePlugin.PLUGIN_ID}")
+
+    /**
+     * Where an app is taken off battery saving. Android 12 and later have it on the app's own
+     * page, two taps in and with this app already found; before, it is a list of every app.
+     */
+    val batteryOnAppPage: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     /** The installed webapp [name] in the phone's browser, where the server serves it (docs/PLAN.md §8.3). */
     fun openWebapp(activity: Activity, name: String) = activity.browse(Webapps.url(localUrl(port()), name))

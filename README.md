@@ -43,15 +43,15 @@ The app is published here only, not on Google Play or F-Droid. Updates come to i
 A short setup walks you through five steps:
 
 1. **Welcome.** What the app is about to download.
-2. **Which version.** The newest Signal K server is chosen for you. You can pick an older one, or a server file you have (see [Installing from a file](#installing-from-a-file)).
+2. **Which version.** The newest Signal K server is chosen for you: tap **Install**. **Another version…** offers older ones, or a server file you have (see [Installing from a file](#installing-from-a-file)).
 3. **Install.** The app downloads the server and tries it once on its own before using it. This takes a few minutes.
-4. **What the server needs.** Allow these, each with one tap:
+4. **What the server needs.** Allow these:
    - **Notifications**, so the server can say it is running and warn you.
    - **Nearby devices**, so tablets and plotters on the boat's network can reach it.
-   - **Unrestricted battery**, so Android does not stop the server overnight.
+   - **Unrestricted battery**, so Android does not stop the server overnight. The app opens the right page and says what to tap.
    - **Precise location**, if you want the phone's GPS in Signal K.
 
-   You can also choose here to start the server when the phone starts.
+   The server also starts when the phone starts. Turn that off here if you would rather start it yourself.
 5. **Start the server.** Its admin UI opens in the browser. Create the admin user there, as on any Signal K server, and add plugins and webapps (Freeboard-SK, KIP and many more) from its **App Store**.
 
 You can change everything from step 4 later under **Phone → Permissions**.
@@ -60,14 +60,14 @@ You can change everything from step 4 later under **Phone → Permissions**.
 
 ## Finding your way around
 
-The app has four tabs at the bottom. A tab with something waiting for you carries a small dot, and inside it the row that needs you is marked.
+The app has four tabs at the bottom. A tab with something waiting for you carries a small dot: red when something is wrong, blue when something is on offer, such as an update. Inside the tab the row it is about is marked.
 
 ### Home: the server
 
 Home shows how the server is doing and what to do with it.
 
-- **The ring** is green while the server runs, grey when it is stopped and red if it stopped with an error. While it runs, the ring turns, faster while data is coming in. Inside the ring are the server's version and how long it has run.
-- **The big button** does the one thing you need now: **Install the server**, **Start the server**, or **Open the admin UI**. **Restart** and **Stop** sit beside it while the server runs.
+- **The ring** is green while the server runs, grey when it is stopped and red if it failed; the reason is written under it. While it runs, the ring turns, faster while data is coming in. Inside the ring are the server's version and how long it has run.
+- **The big button** does the one thing you need now: **Install the server**, **Start the server**, or **Open the admin UI**. **Restart** and **Stop** sit under it while the server runs. **Stop** asks first.
 - **The address card** shows the address tablets and plotters open, such as `192.168.1.23:3000`, with a button that copies it. While the server is stopped the address is shown dimmed, so you can still note it down. Under it, **Who can reach it** chooses between **The boat's network** and **This phone only**.
 
 ### Devices: what feeds the server
@@ -111,14 +111,14 @@ On the phone itself, the webapps open from **Server → Webapps** or from the ho
 
 The app installs a plugin of its own, **Pocket SK Android bridge**, which brings everything below into Signal K. Its settings are in the admin UI under **Server → Plugin Config**. Each source shows up in Signal K as `android.<name>`, so the data browser tells you where every value came from.
 
-- **USB.** GPS and AIS receivers and NMEA 0183 interfaces on a USB serial adapter, with an FTDI, CP210x, CH340 or PL2303 chip, or a plain USB serial device. Plug it in (most phones need a USB OTG adapter) and allow it when Android asks. Then set its speed in the plugin's settings: 4800 unless you set it, 38400 for most AIS receivers.
-- **Bluetooth serial.** Pair the device in the phone's Bluetooth settings first, then switch it on under **Devices → Bluetooth**.
+- **USB.** GPS and AIS receivers and NMEA 0183 interfaces on a USB serial adapter, with an FTDI, CP210x, CH340 or PL2303 chip, or a plain USB serial device. Plug it in (most phones need a USB OTG adapter) and allow it when Android asks. Its speed is 4800 unless you set another, and most AIS receivers need 38400: **Devices → USB → Open the settings** takes you there.
+- **Bluetooth serial.** Pair the device in the phone's Bluetooth settings first (**Devices → Bluetooth** opens them), then switch it on there.
 - **Bluetooth LE sensors.** Sensors that broadcast their readings, such as Ruuvi tags, other temperature and humidity sensors, and Victron devices with Instant Readout, reach plugins like `bt-sensors-plugin-sk` through the phone's Bluetooth. Sensors that need a connection are not supported yet; most battery monitors (JBD, Jikong, Renogy) are of that kind.
 - **The phone itself.** Battery, barometer, GPS position, speed and course, heel, pitch and rate of turn, cabin temperature, humidity and light, and the mobile signal. A magnetic heading is there too, off by default. Each can be switched off or slowed down in the plugin's settings.
 
 ## Alarms
 
-<img src="docs/images/app-alarm.png" alt="An alarm over the lock screen: Anchor dragging, with Silence and Close" width="32%" align="right">
+<img src="docs/images/app-alarm.png" alt="An alarm over the lock screen: Anchor dragging, with a large Silence button and Hide (keeps ringing)" width="32%" align="right">
 
 When Signal K raises an alarm or an emergency, such as the anchor dragging or the depth too shallow, the phone acts like an alarm clock:
 - It rings with the alarm sound and vibrates.
@@ -126,7 +126,7 @@ When Signal K raises an alarm or an emergency, such as the anchor dragging or th
 
 Warnings can do the same if you turn them on in the bridge plugin's settings.
 
-**Silence**, or **Acknowledge** for an emergency, quiets the alarm on the server too. On Android 14 and later, allow **Full-screen alarms** under **Phone → Permissions**. Without it the alarm still rings, but as a notification.
+**Silence**, or **Acknowledge** for an emergency, quiets the phone at once and tells the server, so the boat's other screens go quiet too. The alarm screen says so if the server has not confirmed it. **Hide (keeps ringing)** only puts the screen away. On Android 14 and later, allow **Full-screen alarms** under **Phone → Permissions**. Without it the alarm still rings, but as a notification.
 
 <br clear="right">
 
@@ -154,13 +154,13 @@ The two servers talk over plain http, as boat servers do, so someone listening o
 
 ## More on the phone
 
-- **Quick Settings tiles.** **Signal K** starts and stops the server. **Night filter** turns the red filter on and off. Add them from the phone's Quick Settings editor.
+- **Quick Settings tiles.** **Signal K** starts and stops the server. **Night filter** turns the red filter on, and the filter and the dimming off again. Add them from the phone's Quick Settings editor.
 - **Home-screen widget.** **Boat at a glance** shows depth, speed over ground and apparent wind.
 - **Webapps on the home screen.** A pinned webapp starts the server if it is stopped, then opens.
 
 ## Installing from a file
 
-A server package made with `npm pack` (a test build, or `npm pack signalk-server` on any computer with [Node.js](https://nodejs.org)) installs from the phone too. Copy the `.tgz` file to the phone, then choose **From a file (.tgz)** in the setup's **Which version** step or under **Server → Version → Other versions…**. Such a file holds the server alone, not the parts it is built on, so the phone still needs the internet while it installs.
+A server package made with `npm pack` (a test build, or `npm pack signalk-server` on any computer with [Node.js](https://nodejs.org)) installs from the phone too. Copy the `.tgz` file to the phone, then choose **From a file (.tgz)** under **Another version…** in the setup's second step, or under **Server → Version → Other versions…**. Such a file holds the server alone, not the parts it is built on, so the phone still needs the internet while it installs.
 
 ## Good to know
 

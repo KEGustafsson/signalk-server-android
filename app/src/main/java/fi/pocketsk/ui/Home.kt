@@ -36,6 +36,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -226,9 +229,20 @@ private fun MainAction(model: AppModel, actions: AppActions, open: (Page) -> Uni
             Button(onClick = actions::openAdmin, enabled = state is ServerState.Running && state.answering, modifier = big) {
                 Text(stringResource(R.string.dock_open_admin))
             }
+            // Stop asks first: the boat's tablets, and the phone's alarms, go with the server.
+            var stopping by rememberSaveable { mutableStateOf(false) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(onClick = actions::restartServer, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.server_action_restart)) }
-                OutlinedButton(onClick = actions::stopServer, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.server_action_stop)) }
+                OutlinedButton(onClick = { stopping = true }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.server_action_stop)) }
+            }
+            if (stopping) {
+                Confirm(
+                    stringResource(R.string.stop_title),
+                    stringResource(R.string.stop_text),
+                    stringResource(R.string.server_action_stop),
+                    onGo = actions::stopServer,
+                    onDismiss = { stopping = false },
+                )
             }
         }
     }
@@ -295,7 +309,7 @@ internal fun AddressCard(model: AppModel, open: ((Page) -> Unit)?) {
                     if (running != null) CopyButton("http://$it")
                 }
             }
-            Text(
+            Note(
                 stringResource(
                     when {
                         running == null -> R.string.reach_when_running
@@ -304,9 +318,6 @@ internal fun AddressCard(model: AppModel, open: ((Page) -> Unit)?) {
                         else -> R.string.reach_phone_only
                     },
                 ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(end = 8.dp),
             )
             // The phone's own address under the boat's, unless it is the one shown already.
             if (lan != null && local != null) {

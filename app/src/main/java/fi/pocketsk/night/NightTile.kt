@@ -28,8 +28,7 @@ class NightTile : TileService() {
             openDock()
             return
         }
-        val settings = night.settings()
-        night.save(settings.copy(filter = !settings.filter))
+        night.save(NightRules.toggled(night.settings()))
         refresh()
     }
 
@@ -45,7 +44,7 @@ class NightTile : TileService() {
     private fun refresh() {
         val tile = qsTile ?: return
         val night = NightFilter.of(this)
-        tile.state = if (night.allowed() && night.settings().filter) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        tile.state = if (night.allowed() && NightRules.lit(night.settings())) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.updateTile()
     }
 }

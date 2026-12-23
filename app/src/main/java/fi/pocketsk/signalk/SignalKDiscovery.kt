@@ -208,9 +208,11 @@ class SignalKDiscovery(context: Context) {
          * settings row, so a service advertising both is listed by its v4 address.
          */
         fun urlOf(addresses: List<InetAddress>, port: Int): String? {
-            val address = addresses.firstOrNull { it is Inet4Address } ?: addresses.firstOrNull() ?: return null
-            val host = address.hostAddress ?: return null
-            return SignalKUrl.normalise("http://$host:${port.takeIf { it > 0 } ?: SignalKUrl.DEFAULT_PORT}")
+            val (v4, v6) = addresses.partition { it is Inet4Address }
+            // The first that can be dialled: an IPv6 address with a zone is refused by normalise.
+            return (v4 + v6).firstNotNullOfOrNull {
+                SignalKUrl.normalise("http://${it.hostAddress}:${port.takeIf { p -> p > 0 } ?: SignalKUrl.DEFAULT_PORT}")
+            }
         }
     }
 }

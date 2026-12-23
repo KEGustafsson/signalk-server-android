@@ -182,13 +182,14 @@ internal class PhoneAlarm(
             Intent(app, AlarmActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION),
             flags,
         )
-        val text = head.message.ifEmpty { head.path }
+        val text = AlarmBook.text(head)
+        val subject = AlarmBook.subject(head.path)
         val more = view.alarms.size - 1
         val b = NotificationCompat.Builder(app, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(app.getString(R.string.alarm_title, stateLabel(app, head.state)))
             .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText("$text\n${head.path}"))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(if (text == subject) text else "$text\n$subject"))
             .setContentIntent(open)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_MAX)

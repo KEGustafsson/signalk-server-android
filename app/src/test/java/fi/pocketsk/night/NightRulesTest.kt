@@ -64,4 +64,16 @@ class NightRulesTest {
         assertEquals(0.01f, NightRules.brightness(-3), 1e-6f)
         assertEquals(1f, NightRules.brightness(400), 1e-6f)
     }
+
+    @Test
+    fun theTileAlwaysGivesBackAScreenThatCanBeRead() {
+        val day = NightSettings(strength = 80, brightness = 5, keepOn = true)
+        assertFalse(NightRules.lit(day))
+        assertEquals(day.copy(filter = true), NightRules.toggled(day))
+        for (night in listOf(day.copy(filter = true), day.copy(dim = true), day.copy(filter = true, dim = true))) {
+            assertTrue(NightRules.lit(night))
+            // The levels, and the screen kept on, stay as they were set.
+            assertEquals(day, NightRules.toggled(night))
+        }
+    }
 }

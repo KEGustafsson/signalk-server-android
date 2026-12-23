@@ -36,7 +36,18 @@ internal object Backup {
      * characters. Long, because the format's own key stretching is weak ([AesZip]); ASCII, so it
      * is the same bytes on every phone and in 7-Zip on a computer.
      */
-    fun passphraseOk(p: CharArray): Boolean = p.size in MIN_PASSPHRASE..MAX_PASSPHRASE && p.all { it in ' '..'~' }
+    fun passphraseOk(p: CharArray): Boolean = passphraseFault(p) == null
+
+    /** What keeps a passphrase from encrypting a backup, for the words under its field. */
+    enum class Fault { SHORT, LONG, CHARACTER }
+
+    /** Why [p] may not encrypt a backup ([passphraseOk]), or null when it may; a character it may not hold comes first, since typing on does not mend it. */
+    fun passphraseFault(p: CharArray): Fault? = when {
+        p.any { it !in ' '..'~' } -> Fault.CHARACTER
+        p.size < MIN_PASSPHRASE -> Fault.SHORT
+        p.size > MAX_PASSPHRASE -> Fault.LONG
+        else -> null
+    }
 
     /** The backup's files in [configDir], by their path under it. Throws when there is nothing to back up. */
     @Throws(IOException::class)

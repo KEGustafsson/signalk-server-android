@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -24,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import fi.pocketsk.R
@@ -60,13 +62,15 @@ internal fun SensorsPage(model: AppModel, actions: AppActions, onBack: () -> Uni
         Button(onClick = actions::levelAttitude, enabled = model.server is ServerState.Running) { Text(stringResource(R.string.dock_level)) }
         if (model.server !is ServerState.Running) Note(stringResource(R.string.level_needs_server))
     }
+    PluginSettings(model, actions, stringResource(R.string.bridge_settings_sensors))
     Explain(stringResource(R.string.dock_sensors_body))
 }
 
 /**
  * USB serial devices plugged in (docs/PLAN.md §8.1, Devices), each with how it stands and the
  * bytes read, and Allow for one waiting for the owner's permission. The baud rates are the bridge
- * plugin's settings, since the plugin is what reads the devices' sentences.
+ * plugin's settings, since the plugin is what reads the devices' sentences: a wrong one is the
+ * usual reason a receiver plugged in gives nothing, so the page says so and opens them.
  */
 @Composable
 internal fun UsbPage(model: AppModel, actions: AppActions, onBack: () -> Unit) {
@@ -88,7 +92,19 @@ internal fun UsbPage(model: AppModel, actions: AppActions, onBack: () -> Unit) {
             }
         }
     }
+    PluginSettings(model, actions, stringResource(R.string.bridge_settings_usb))
     Explain(stringResource(R.string.dock_devices_body))
+}
+
+/** What the bridge's plugin, not the app, is set for, and the way there: its settings in the admin UI. */
+@Composable
+private fun PluginSettings(model: AppModel, actions: AppActions, why: String) {
+    val answering = (model.server as? ServerState.Running)?.answering == true
+    Section(stringResource(R.string.bridge_settings_title)) {
+        Note(why)
+        OutlinedButton(onClick = actions::openBridgeSettings, enabled = answering) { Text(stringResource(R.string.bridge_settings_open)) }
+        if (!answering) Note(stringResource(R.string.bridge_settings_needs_server))
+    }
 }
 
 /**
@@ -113,6 +129,8 @@ internal fun BluetoothPage(model: AppModel, actions: AppActions, onBack: () -> U
                 // One control, so a screen reader says which device the switch is for.
                 SwitchRow(if (d.chosen) deviceText(d) else "${d.name} (${d.id})", d.chosen) { actions.chooseBluetooth(d.address, it) }
             }
+            // A new device is paired there, not here.
+            OutlinedButton(onClick = actions::openBluetoothSettings) { Text(stringResource(R.string.bluetooth_settings)) }
         }
     }
     Explain(stringResource(R.string.dock_devices_body))
@@ -188,25 +206,36 @@ internal fun MainServerPage(model: AppModel, actions: AppActions, onBack: () -> 
                     }
                 }
                 var typed by rememberSaveable { mutableStateOf("") }
-                val url = SignalKUrl.normalise(typed)?.takeIf { Satellite.target(it) != null }
+                // Judged when Follow is pressed: an address half typed is not a wrong one.
+                var refused by rememberSaveable { mutableStateOf(false) }
+                val follow = {
+                    val url = SignalKUrl.normalise(typed)?.takeIf { Satellite.target(it) != null }
+                    refused = url == null
+                    url?.let { actions.followServer(it, SignalKUrl.describe(it)) }
+                    Unit
+                }
                 // The field the block's width, so its label fits on a line; the button under it.
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = typed,
-                        onValueChange = { typed = it },
+                        onValueChange = {
+                            typed = it
+                            refused = false
+                        },
                         label = { Text(stringResource(R.string.dock_satellite_address)) },
                         placeholder = { Text(stringResource(R.string.dock_satellite_address_example)) },
-                        isError = typed.isNotBlank() && url == null,
-                        supportingText = if (typed.isNotBlank() && url == null) {
+                        isError = refused,
+                        supportingText = if (refused) {
                             { Text(stringResource(R.string.dock_satellite_bad_address)) }
                         } else {
                             null
                         },
                         singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                        keyboardActions = KeyboardActions(onGo = { follow() }),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Button(onClick = { url?.let { actions.followServer(it, SignalKUrl.describe(it)) } }, enabled = url != null, modifier = Modifier.fillMaxWidth()) {
+                    Button(onClick = follow, enabled = typed.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.dock_satellite_follow))
                     }
                 }

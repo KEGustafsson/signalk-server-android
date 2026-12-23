@@ -39,7 +39,9 @@ object SignalKUrl {
         val scheme = uri.scheme?.lowercase() ?: return null
         if (scheme != "http" && scheme != "https") return null
         val host = uri.host?.takeIf { it.isNotEmpty() } ?: return null
-        if (host.any { it.isWhitespace() }) return null
+        // A zone ("fe80::1%wlan0") names an interface of the one who dials: the bridge's plugin,
+        // which opens the link to the boat's main server, takes no such address.
+        if (host.any { it.isWhitespace() || it == '%' }) return null
         // Refused here, not at the connection, which throws IllegalArgumentException rather than an
         // IOException for it: past every catch in the client and, on a plain thread, out of the app.
         if (uri.port > MAX_PORT) return null

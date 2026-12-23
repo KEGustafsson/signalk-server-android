@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fi.pocketsk.R
+import fi.pocketsk.ServerActions
 import fi.pocketsk.install.InstallManager
 import fi.pocketsk.server.ServerState
 import kotlin.math.roundToInt
@@ -175,7 +177,7 @@ internal fun SwitchRow(label: String, checked: Boolean, detail: String? = null, 
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
             Text(label)
-            detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            detail?.let { Note(it) }
         }
         Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
@@ -192,7 +194,7 @@ internal fun ChoiceRow(label: String, selected: Boolean, detail: String? = null,
         RadioButton(selected = selected, onClick = null, enabled = enabled)
         Column(modifier = Modifier.padding(start = 12.dp)) {
             Text(label)
-            detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            detail?.let { Note(it) }
         }
     }
 }
@@ -200,7 +202,7 @@ internal fun ChoiceRow(label: String, selected: Boolean, detail: String? = null,
 /** A percentage from [min] to 100, in whole steps; the slider carries its label for a screen reader. */
 @Composable
 internal fun PercentSlider(label: String, value: Int, min: Int, onChange: (Int) -> Unit) {
-    Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.clearAndSetSemantics {})
+    Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.clearAndSetSemantics {})
     Slider(
         value = value.toFloat(),
         onValueChange = { onChange(it.roundToInt()) },
@@ -212,13 +214,33 @@ internal fun PercentSlider(label: String, value: Int, min: Int, onChange: (Int) 
 /** A quiet line under a control: what it does or what follows from it. */
 @Composable
 internal fun Note(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** A line that something went wrong, or is wrong now. */
 @Composable
 internal fun Problem(text: String) {
     Text(text, color = MaterialTheme.colorScheme.error)
+}
+
+/**
+ * A question before something that is not undone by the next tap: what it does, and the button
+ * that does it, in the words of the button that asked. [danger] colours it when it deletes.
+ */
+@Composable
+internal fun Confirm(title: String, text: String, go: String, onGo: () -> Unit, onDismiss: () -> Unit, danger: Boolean = false) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(text) },
+        confirmButton = {
+            TextButton(onClick = {
+                onDismiss()
+                onGo()
+            }) { Text(go, color = if (danger) MaterialTheme.colorScheme.error else Color.Unspecified) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.dock_storage_cancel)) } },
+    )
 }
 
 /**
@@ -298,13 +320,13 @@ internal fun PermissionRows(permissions: PermissionsView, actions: AppActions) {
     if (missing) {
         OutlinedButton(onClick = actions::askPermissions) { Text(stringResource(R.string.perm_allow)) }
     }
-    PermissionRow(stringResource(R.string.perm_location), permissions.location)
+    PermissionRow(stringResource(R.string.perm_location), permissions.location, needed = false)
     if (!permissions.location) {
         Note(stringResource(R.string.perm_location_why))
         OutlinedButton(onClick = actions::askLocation) { Text(stringResource(R.string.perm_location_allow)) }
     }
     permissions.fullScreen?.let { granted ->
-        PermissionRow(stringResource(R.string.perm_full_screen), granted)
+        PermissionRow(stringResource(R.string.perm_full_screen), granted, needed = false)
         if (!granted) {
             Note(stringResource(R.string.perm_full_screen_why))
             OutlinedButton(onClick = actions::openFullScreenSettings) { Text(stringResource(R.string.perm_full_screen_open)) }
@@ -312,19 +334,24 @@ internal fun PermissionRows(permissions: PermissionsView, actions: AppActions) {
     }
     PermissionRow(stringResource(R.string.perm_battery), permissions.batteryUnrestricted)
     if (!permissions.batteryUnrestricted) {
-        Note(stringResource(R.string.perm_battery_why))
+        Note(stringResource(if (ServerActions.batteryOnAppPage) R.string.perm_battery_why_app else R.string.perm_battery_why_list))
         OutlinedButton(onClick = actions::openBatterySettings) { Text(stringResource(R.string.perm_battery_open)) }
     }
     SwitchRow(stringResource(R.string.perm_autostart), permissions.autostart, onChange = actions::setAutostart)
 }
 
+/** A grant and its state: red only where the server is worse off without it, not for what the owner may well leave off. */
 @Composable
-private fun PermissionRow(label: String, granted: Boolean) {
+private fun PermissionRow(label: String, granted: Boolean, needed: Boolean = true) {
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, modifier = Modifier.weight(1f))
         Text(
             stringResource(if (granted) R.string.perm_granted else R.string.perm_not_granted),
-            color = if (granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+            color = when {
+                granted -> MaterialTheme.colorScheme.primary
+                needed -> MaterialTheme.colorScheme.error
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            },
         )
     }
 }

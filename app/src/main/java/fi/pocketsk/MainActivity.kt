@@ -110,6 +110,9 @@ class MainActivity : ComponentActivity() {
     /** Null until the first read of the prefs and the slots says which screen comes first. */
     private var setupDone by mutableStateOf<Boolean?>(null)
 
+    /** A server is installed already as the wizard opens, which goes on from there. Set before [setupDone]. */
+    private var setupInstalled = false
+
     /** The webapp asked for and not opened yet. Main thread only; kept across a rotation. */
     private var pendingWebapp: WebappRequest? = null
 
@@ -249,7 +252,7 @@ class MainActivity : ComponentActivity() {
                     Scaffold { padding ->
                         val inner = Modifier.padding(padding)
                         when (setupDone) {
-                            false -> SetupScreen(model, actions, inner)
+                            false -> SetupScreen(model, actions, setupInstalled, inner)
                             else -> Box(inner.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                         }
                     }
@@ -264,8 +267,12 @@ class MainActivity : ComponentActivity() {
                 serveWebapp(start = true)
             }
         }) {
-            val done = prefs.setupDone || installs.liveSlot() != null
+            val live = installs.liveSlot() != null
+            val done = prefs.setupDone || (live && !prefs.settingUp)
+            if (done) prefs.setupDone = true else prefs.newPhone()
             runOnUiThread {
+                setupInstalled = live
+                refreshPermissions()
                 setupDone = done
                 serveWebapp(start = true)
             }
@@ -305,6 +312,7 @@ class MainActivity : ComponentActivity() {
         BackupJob.observe(backupObserver)
         ResetJob.observe(resetObserver)
         SatelliteJob.observe(this, satelliteObserver)
+        showChosen()
         model.appChecks = prefs.appUpdateChecks
         model.lanAccess = prefs.lanAccess
         if (selfUpdates) AppUpdater.observe(appUpdateObserver)
@@ -577,6 +585,10 @@ class MainActivity : ComponentActivity() {
         override fun askPermissions() = this@MainActivity.askPermissions()
         override fun askLocation() = this@MainActivity.askLocation()
         override fun openBatterySettings() = this@MainActivity.openBatterySettings()
+        override fun openBluetoothSettings() {
+            open(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+        }
+        override fun openBridgeSettings() = ServerActions.openBridgeSettings(this@MainActivity)
         override fun setAutostart(on: Boolean) = this@MainActivity.setAutostart(on)
         override fun setLanAccess(on: Boolean) = this@MainActivity.setLanAccess(on)
         override fun finishSetup(startServer: Boolean) = this@MainActivity.finishSetup(startServer)
@@ -931,11 +943,13 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * The list of apps the battery optimiser leaves alone, where the user picks this one. Not the
-     * one-tap request dialog: that needs a permission Google Play allows only for a few kinds of
-     * app, and lint flags it, while the list asks for nothing.
+     * Where the owner lets the app use the battery freely: this app's own page, or the list of
+     * apps the battery optimiser leaves alone ([ServerActions.batteryOnAppPage]). Not the one-tap
+     * request dialog: that needs a permission Google Play allows only for a few kinds of app, and
+     * lint flags it, while these ask for nothing.
      */
     private fun openBatterySettings() {
+        if (ServerActions.batteryOnAppPage && openAppSettings()) return
         if (!open(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))) Toast.makeText(this, R.string.perm_battery_none, Toast.LENGTH_LONG).show()
     }
 
@@ -1132,6 +1146,12 @@ class MainActivity : ComponentActivity() {
         night.apply()
     }
 
+    /** The package picked and copied, if any: chosen before a rotation too. */
+    private fun showChosen() {
+        model.tarball = chosen?.first
+        model.tarballName = chosen?.second
+    }
+
     /**
      * Copies the picked `.tgz` into the app's cache, where npm can read it as a file: a document
      * from the system picker is a content URI, not a path. Each pick gets a directory of its own,
@@ -1186,8 +1206,8 @@ class MainActivity : ComponentActivity() {
             FileTree.deleteQuietly(dir)
             return
         }
-        model.tarball = file
-        model.tarballName = name
+        chosen = file to name
+        showChosen()
         if (!InstallJob.isRunning) {
             File(cacheDir, SIDELOAD_DIR).listFiles()
                 ?.filter { it != dir && !File(it, PARTIAL).exists() }
@@ -1226,6 +1246,9 @@ class MainActivity : ComponentActivity() {
          * and one that was recreated may still be copying for the one before.
          */
         @Volatile private var picks = 0
+
+        /** The newest pick, copied, and the name it had; the process's, so a rotation does not ask for it again. Main thread. */
+        private var chosen: Pair<File, String>? = null
 
         /** Under the cache: the sideloaded tarballs, a directory per pick. */
         private const val SIDELOAD_DIR = "sideload"

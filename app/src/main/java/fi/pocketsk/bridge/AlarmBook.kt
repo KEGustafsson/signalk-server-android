@@ -16,16 +16,31 @@ import fi.pocketsk.bridge.BridgeProtocol.Alarm
 internal class AlarmBook {
     /**
      * What to show: the [alarms], the most urgent first, whether to [ring], and the ids of those
-     * silenced on the phone ([quiet]).
+     * silenced on the phone ([quiet]), those among them the server has not taken ([untaken]).
      */
-    data class View(val alarms: List<Alarm>, val ring: Boolean, val quiet: Set<String> = emptySet()) {
+    data class View(
+        val alarms: List<Alarm>,
+        val ring: Boolean,
+        val quiet: Set<String> = emptySet(),
+        val untaken: Set<String> = emptySet(),
+    ) {
         /** The one on the screen and in the notification: the most urgent. */
         val head: Alarm? get() = alarms.firstOrNull()
+
+        /** Where [alarm] is quiet, so the owner knows whether the boat's other screens still sound. */
+        fun hush(alarm: Alarm): Hush = when (alarm.id) {
+            in untaken -> Hush.ASKED
+            in quiet -> if (alarm.sound) Hush.HERE else Hush.EVERYWHERE
+            else -> if (alarm.sound) Hush.NONE else Hush.SERVER
+        }
 
         companion object {
             val NONE = View(emptyList(), false)
         }
     }
+
+    /** Where an alarm is quiet: nowhere, on this phone alone, here with the server yet to agree, here and there, or by the server's own word. */
+    enum class Hush { NONE, HERE, ASKED, EVERYWHERE, SERVER }
 
     private var alarms: List<Alarm> = emptyList()
 
@@ -78,5 +93,20 @@ internal class AlarmBook {
         return view()
     }
 
-    fun view(): View = View(alarms, alarms.any { it.sound && it.id !in quiet }, quiet.keys.toSet())
+    fun view(): View = View(alarms, alarms.any { it.sound && it.id !in quiet }, quiet.keys.toSet(), untaken.keys.toSet())
+
+    companion object {
+        private val HUMP = Regex("(?<=[a-z0-9])[A-Z]")
+
+        /** What [alarm] says, or what it is about when it says nothing. */
+        fun text(alarm: Alarm): String = alarm.message.ifEmpty { subject(alarm.path) }
+
+        /**
+         * What a notification's path is about, in words: `notifications.propulsion.port.oilPressure`
+         * is "Propulsion, port, oil pressure". The path itself is for whoever reads the server's data.
+         */
+        fun subject(path: String): String = path.removePrefix("notifications.").split('.')
+            .joinToString(", ") { part -> part.replace(HUMP) { " " + it.value.lowercase() } }
+            .replaceFirstChar { it.uppercase() }
+    }
 }

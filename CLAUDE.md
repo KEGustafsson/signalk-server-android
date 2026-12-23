@@ -67,7 +67,7 @@ app/                 the Android app
                      rows and the pages they open), Home (the status ring, the main action, the
                      address: install, start, stop), DevicePages, ServerPages (the webapps'
                      tiles among them), PhonePages, SetupScreen, AlarmScreen, Versions (the version chooser, the wizard's and the Version
-                     page's), Common (blocks, rows, switches, the "How this works" fold,
+                     page's), Common (blocks, rows, switches, the question before an action, the "How this works" fold,
                      permission rows), AppModel, Theme; Needs (what wants the owner: the tabs' dots,
                      pure, tested)
   fi.pocketsk.install InstallManager (slots, npm, smoke test, promotion, rollback), InstallJob,

@@ -105,4 +105,11 @@ class SignalKUrlTest {
         assertEquals("http://192.168.1.9:3000/a?b=c", SignalKUrl.resolve(base, "/a?b=c"))
         assertEquals("http://192.168.1.9:3000/y", SignalKUrl.resolve(base, "/x/../y"))   // normalised, still ours
     }
+
+    @Test
+    fun anAddressWithAZoneIsNotOneTheBridgeCanDial() {
+        assertNull(SignalKUrl.normalise("http://[fe80::1%wlan0]:3000"))
+        assertNull(SignalKUrl.normalise("http://[fe80::1%25wlan0]:3000"))
+        assertEquals("http://[fe80::1]:3000", SignalKUrl.normalise("http://[fe80::1]:3000"))
+    }
 }

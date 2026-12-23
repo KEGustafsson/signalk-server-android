@@ -77,22 +77,11 @@ internal fun VersionChooser(
             Text(stringResource(R.string.versions_prereleases), modifier = Modifier.weight(1f))
             Switch(checked = prereleases, onCheckedChange = null)
         }
-        when (val available = model.available) {
-            Available.Unknown, Available.Loading -> Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(modifier = Modifier.padding(end = 12.dp))
-                Text(stringResource(R.string.setup_version_loading))
-            }
-            is Available.Failed -> {
-                Text(stringResource(R.string.setup_version_failed, available.reason), color = MaterialTheme.colorScheme.error)
-                OutlinedButton(onClick = { actions.loadVersions(refresh = true) }) { Text(stringResource(R.string.setup_retry)) }
-            }
-            is Available.Loaded -> {
-                val shown = if (all) choices else choices.take(SHOWN_VERSIONS)
-                for (c in shown) Pick(label(c), selected = choice == c.version.text, onSelect = { picked = c.version.text })
-                if (!all && choices.size > SHOWN_VERSIONS) {
-                    TextButton(onClick = { all = true }) { Text(pluralStringResource(R.plurals.versions_all, choices.size, choices.size)) }
-                }
-            }
+        AskingVersions(model, actions)
+        val shown = if (all) choices else choices.take(SHOWN_VERSIONS)
+        for (c in shown) Pick(label(c), selected = choice == c.version.text, onSelect = { picked = c.version.text })
+        if (!all && choices.size > SHOWN_VERSIONS) {
+            TextButton(onClick = { all = true }) { Text(pluralStringResource(R.plurals.versions_all, choices.size, choices.size)) }
         }
         val fileLabel = model.tarballName?.let { stringResource(R.string.setup_version_file_named, it) }
             ?: stringResource(R.string.setup_version_file)
@@ -102,7 +91,7 @@ internal fun VersionChooser(
         })
         if (choice == FROM_FILE) {
             TextButton(onClick = actions::pickTarball) { Text(stringResource(R.string.setup_version_file_pick)) }
-            Text(stringResource(R.string.setup_version_file_hint), style = MaterialTheme.typography.bodySmall)
+            Note(stringResource(R.string.setup_version_file_hint))
         }
         Pick(stringResource(R.string.versions_web), selected = choice == FROM_WEB, onSelect = { picked = FROM_WEB })
         if (choice == FROM_WEB) {
@@ -114,7 +103,7 @@ internal fun VersionChooser(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 modifier = Modifier.fillMaxWidth(),
             )
-            Text(stringResource(R.string.versions_web_hint), style = MaterialTheme.typography.bodySmall)
+            Note(stringResource(R.string.versions_web_hint))
         }
         val chosen = choices.firstOrNull { it.version.text == choice }
         val source = when (choice) {
@@ -141,6 +130,22 @@ internal fun VersionChooser(
     }
 }
 
+/** The versions being looked up, or why they could not be, with Try again; nothing once they are there. */
+@Composable
+internal fun AskingVersions(model: AppModel, actions: AppActions) {
+    when (val available = model.available) {
+        Available.Unknown, Available.Loading -> Row(verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(modifier = Modifier.padding(end = 12.dp))
+            Text(stringResource(R.string.setup_version_loading))
+        }
+        is Available.Failed -> {
+            Problem(stringResource(R.string.setup_version_failed, available.reason))
+            OutlinedButton(onClick = { actions.loadVersions(refresh = true) }) { Text(stringResource(R.string.setup_retry)) }
+        }
+        is Available.Loaded -> Unit
+    }
+}
+
 /** A version and what it is: "2.35.1 · latest release · running now". */
 @Composable
 private fun label(c: VersionChoices.Choice): String {
@@ -162,12 +167,10 @@ private fun label(c: VersionChoices.Choice): String {
 @Composable
 private fun Warnings(c: VersionChoices.Choice) {
     val v = c.version.text
-    if (Note.PRERELEASE in c.notes) Text(stringResource(R.string.versions_warn_prerelease, v), style = MaterialTheme.typography.bodySmall)
-    if (Note.ROLLED_BACK in c.notes) {
-        Text(stringResource(R.string.versions_warn_rolled_back, v), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-    }
-    if (Note.INSTALLED in c.notes) Text(stringResource(R.string.versions_warn_installed, v), style = MaterialTheme.typography.bodySmall)
-    if (Note.KEPT in c.notes) Text(stringResource(R.string.versions_warn_kept, v), style = MaterialTheme.typography.bodySmall)
+    if (Note.PRERELEASE in c.notes) Note(stringResource(R.string.versions_warn_prerelease, v))
+    if (Note.ROLLED_BACK in c.notes) Problem(stringResource(R.string.versions_warn_rolled_back, v))
+    if (Note.INSTALLED in c.notes) Note(stringResource(R.string.versions_warn_installed, v))
+    if (Note.KEPT in c.notes) Note(stringResource(R.string.versions_warn_kept, v))
 }
 
 @Composable

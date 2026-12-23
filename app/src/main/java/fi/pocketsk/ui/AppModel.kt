@@ -211,6 +211,10 @@ internal interface AppActions {
     fun askPermissions()
     fun askLocation()
     fun openBatterySettings()
+    /** The phone's Bluetooth settings, where a device is paired. */
+    fun openBluetoothSettings()
+    /** The bridge plugin's settings in the admin UI: the sensors it asks for, the USB devices' baud rates. */
+    fun openBridgeSettings()
     fun setAutostart(on: Boolean)
     /** Lets the boat's network reach the server, or this phone alone; a running server restarts. */
     fun setLanAccess(on: Boolean)

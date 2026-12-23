@@ -72,6 +72,21 @@ internal class ServerPrefs(context: Context) {
     /** Start the server when the phone has booted. */
     var autostart by flag(AUTOSTART)
 
+    /** The setup wizard has been opened: with a server installed too, it goes on until it is finished ([setupDone]). */
+    val settingUp by flag(SETTING_UP)
+
+    /**
+     * A phone being set up from new: [autostart] is on unless its owner has said otherwise, since
+     * a boat's server is expected back after a flat battery, and the wizard shows the switch. A
+     * phone set up before this keeps what it has.
+     */
+    fun newPhone() {
+        prefs.edit {
+            putBoolean(SETTING_UP, true)
+            if (!prefs.contains(AUTOSTART)) putBoolean(AUTOSTART, true)
+        }
+    }
+
     /** The version promoted last whose health gate (docs/PLAN.md §5.2 step 6) has not closed yet. */
     val gateVersion: String?
         get() = prefs.getString(GATE_VERSION, null)
@@ -109,6 +124,7 @@ internal class ServerPrefs(context: Context) {
         const val LAN_ACCESS = "lan_access"
         const val APP_UPDATE_CHECKS = "app_update_checks"
         const val SETUP_DONE = "setup_done"
+        const val SETTING_UP = "setting_up"
         const val LOCATION_ASKED = "location_asked"
         const val BLUETOOTH_ASKED = "bluetooth_asked"
         const val BLUETOOTH_SCAN_ASKED = "bluetooth_scan_asked"

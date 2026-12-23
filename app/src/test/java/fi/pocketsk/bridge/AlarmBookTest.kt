@@ -114,4 +114,32 @@ class AlarmBookTest {
         assertNull(book.view().head)
         assertTrue(book.update(listOf(anchor)).ring)
     }
+
+    @Test
+    fun anAlarmSaysWhereItIsQuiet() {
+        fun hush(id: String) = book.view().let { v -> v.hush(v.alarms.first { it.id == id }) }
+        val hornless = Alarm("h", "notifications.mob", "alarm", "", sound = true, action = null)
+        book.update(listOf(anchor, engine, hornless))
+        assertEquals(AlarmBook.Hush.NONE, hush("a"))
+        // Asked of the server, which has not answered yet.
+        book.silence("a", Alarm.SILENCE)
+        assertEquals(AlarmBook.Hush.ASKED, hush("a"))
+        // The server offers nothing for this one: quiet on the phone alone.
+        book.silence("h", null)
+        assertEquals(AlarmBook.Hush.HERE, hush("h"))
+        // Taken by the server, which shows it silent and offers Acknowledge from then on.
+        book.update(listOf(anchor.copy(sound = false, action = Alarm.ACKNOWLEDGE), engine.copy(sound = false), hornless))
+        assertEquals(AlarmBook.Hush.EVERYWHERE, hush("a"))
+        assertEquals(AlarmBook.Hush.SERVER, hush("e"))
+        assertEquals(AlarmBook.Hush.HERE, hush("h"))
+    }
+
+    @Test
+    fun anAlarmWithNoMessageSaysWhatItIsAboutRatherThanItsPath() {
+        assertEquals("Anchor dragging", AlarmBook.text(anchor))
+        assertEquals("Navigation, anchor", AlarmBook.text(anchor.copy(message = "")))
+        assertEquals("Propulsion, port, oil pressure", AlarmBook.subject("notifications.propulsion.port.oilPressure"))
+        assertEquals("Mob", AlarmBook.subject("notifications.mob"))
+        assertEquals("Tanks, fresh water, 0, current level", AlarmBook.subject("notifications.tanks.freshWater.0.currentLevel"))
+    }
 }

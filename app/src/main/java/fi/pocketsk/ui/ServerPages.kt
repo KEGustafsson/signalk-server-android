@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -143,22 +142,13 @@ internal fun VersionsPage(model: AppModel, actions: AppActions, onBack: () -> Un
     }
     if (reinstalling && slots.liveVersion != null) {
         val live = slots.liveVersion
-        AlertDialog(
-            onDismissRequest = { reinstalling = false },
-            title = { Text(stringResource(R.string.versions_reinstall_title, live)) },
-            text = {
-                Text(
-                    slots.otherVersion?.takeIf { it != live }?.let { stringResource(R.string.versions_reinstall_replaces, live, it) }
-                        ?: stringResource(R.string.versions_reinstall_text, live),
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    reinstalling = false
-                    actions.install(InstallManager.Source.Registry(live), allowBad = slots.history.isBad(live))
-                }) { Text(stringResource(R.string.versions_reinstall, live)) }
-            },
-            dismissButton = { TextButton(onClick = { reinstalling = false }) { Text(stringResource(R.string.dock_storage_cancel)) } },
+        Confirm(
+            stringResource(R.string.versions_reinstall_title, live),
+            slots.otherVersion?.takeIf { it != live }?.let { stringResource(R.string.versions_reinstall_replaces, live, it) }
+                ?: stringResource(R.string.versions_reinstall_text, live),
+            stringResource(R.string.versions_reinstall, live),
+            onGo = { actions.install(InstallManager.Source.Registry(live), allowBad = slots.history.isBad(live)) },
+            onDismiss = { reinstalling = false },
         )
     }
 }
@@ -285,22 +275,13 @@ internal fun DataPage(model: AppModel, actions: AppActions, onBack: () -> Unit) 
     }
     Explain(stringResource(R.string.dock_storage_body))
     asked?.let { choice ->
-        AlertDialog(
-            onDismissRequest = { asked = null },
-            title = { Text(stringResource(R.string.dock_storage_confirm_title)) },
-            text = {
-                Text(
-                    choice.volume?.let { stringResource(R.string.dock_storage_confirm_card, it.name) }
-                        ?: stringResource(R.string.dock_storage_confirm_phone),
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    asked = null
-                    actions.chooseStorage(choice.volume)
-                }) { Text(stringResource(R.string.dock_storage_move)) }
-            },
-            dismissButton = { TextButton(onClick = { asked = null }) { Text(stringResource(R.string.dock_storage_cancel)) } },
+        Confirm(
+            stringResource(R.string.dock_storage_confirm_title),
+            choice.volume?.let { stringResource(R.string.dock_storage_confirm_card, it.name) }
+                ?: stringResource(R.string.dock_storage_confirm_phone),
+            stringResource(R.string.dock_storage_move),
+            onGo = { actions.chooseStorage(choice.volume) },
+            onDismiss = { asked = null },
         )
     }
 }
@@ -334,51 +315,65 @@ internal fun BackupPage(model: AppModel, actions: AppActions, onBack: () -> Unit
     Section(stringResource(R.string.backup_save_title)) {
         var passphrase by remember { mutableStateOf("") }
         var again by remember { mutableStateOf("") }
-        val ok = Backup.passphraseOk(passphrase.toCharArray())
-        PassphraseField(passphrase, stringResource(R.string.dock_backup_passphrase)) { passphrase = it }
+        val fault = Backup.passphraseFault(passphrase.toCharArray())
+        PassphraseField(passphrase, stringResource(R.string.dock_backup_passphrase), faultText(fault, passphrase), wrong = fault != Backup.Fault.SHORT) { passphrase = it }
         Note(stringResource(R.string.dock_backup_rule))
-        PassphraseField(again, stringResource(R.string.backup_again)) { again = it }
+        // Wrong as soon as it cannot become the first any more, not while it is still being typed.
+        val differs = again.isNotEmpty() && !passphrase.startsWith(again)
+        PassphraseField(again, stringResource(R.string.backup_again), if (differs) stringResource(R.string.backup_differs) else null, wrong = true) { again = it }
         Button(onClick = {
             actions.saveBackup(passphrase.toCharArray())
             // Kept nowhere once handed off: the fields are empty when the file picker closes.
             passphrase = ""
             again = ""
-        }, enabled = ok && again == passphrase && !working) {
+        }, enabled = fault == null && again == passphrase && !working) {
             Text(stringResource(R.string.dock_backup_save))
         }
     }
     Section(stringResource(R.string.backup_restore_title)) {
         var passphrase by remember { mutableStateOf("") }
         var asking by remember { mutableStateOf(false) }
-        val ok = Backup.passphraseOk(passphrase.toCharArray())
-        PassphraseField(passphrase, stringResource(R.string.backup_restore_passphrase)) { passphrase = it }
+        val fault = Backup.passphraseFault(passphrase.toCharArray())
+        PassphraseField(passphrase, stringResource(R.string.backup_restore_passphrase), faultText(fault, passphrase), wrong = fault != Backup.Fault.SHORT) { passphrase = it }
         if (!stopped) Note(stringResource(R.string.dock_backup_stop_first))
-        OutlinedButton(onClick = { asking = true }, enabled = ok && stopped && !working) { Text(stringResource(R.string.dock_backup_restore)) }
+        OutlinedButton(onClick = { asking = true }, enabled = fault == null && stopped && !working) { Text(stringResource(R.string.dock_backup_restore)) }
         if (asking) {
-            AlertDialog(
-                onDismissRequest = { asking = false },
-                title = { Text(stringResource(R.string.dock_backup_confirm_title)) },
-                text = { Text(stringResource(R.string.dock_backup_confirm)) },
-                confirmButton = {
-                    TextButton(onClick = {
-                        asking = false
-                        actions.restoreBackup(passphrase.toCharArray())
-                        passphrase = ""
-                    }) { Text(stringResource(R.string.dock_backup_confirm_go)) }
+            Confirm(
+                stringResource(R.string.dock_backup_confirm_title),
+                stringResource(R.string.dock_backup_confirm),
+                stringResource(R.string.dock_backup_confirm_go),
+                onGo = {
+                    actions.restoreBackup(passphrase.toCharArray())
+                    passphrase = ""
                 },
-                dismissButton = { TextButton(onClick = { asking = false }) { Text(stringResource(R.string.dock_backup_cancel)) } },
+                onDismiss = { asking = false },
             )
         }
     }
     Explain(stringResource(R.string.dock_backup_body))
 }
 
+/**
+ * Why what is typed is no passphrase yet, under its field: the button stays off meanwhile, and a
+ * button that is off says nothing. Nothing for an empty field, which nobody has got wrong.
+ */
 @Composable
-private fun PassphraseField(value: String, label: String, onChange: (String) -> Unit) {
+private fun faultText(fault: Backup.Fault?, typed: String): String? = when (fault.takeIf { typed.isNotEmpty() }) {
+    null -> null
+    Backup.Fault.SHORT -> (Backup.MIN_PASSPHRASE - typed.length).let { pluralStringResource(R.plurals.backup_too_short, it, it) }
+    Backup.Fault.LONG -> stringResource(R.string.backup_too_long)
+    Backup.Fault.CHARACTER -> stringResource(R.string.backup_bad_character)
+}
+
+/** A passphrase's field with [says] under it, in red when it is [wrong] rather than not finished. */
+@Composable
+private fun PassphraseField(value: String, label: String, says: String?, wrong: Boolean, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         label = { Text(label) },
+        isError = says != null && wrong,
+        supportingText = says?.let { { Text(it) } },
         singleLine = true,
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -508,19 +503,13 @@ internal fun ResetPage(model: AppModel, actions: AppActions, onBack: () -> Unit)
     }
     asked?.let { kind ->
         val everything = kind == ResetJob.Kind.EVERYTHING
-        AlertDialog(
-            onDismissRequest = { asked = null },
-            title = { Text(stringResource(if (everything) R.string.reset_everything_title else R.string.reset_settings_title)) },
-            text = { Text(stringResource(if (everything) R.string.reset_everything_text else R.string.reset_settings_text)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    asked = null
-                    if (everything) actions.resetEverything() else actions.resetSettings()
-                }) {
-                    Text(stringResource(if (everything) R.string.reset_everything_go else R.string.reset_settings_go), color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = { TextButton(onClick = { asked = null }) { Text(stringResource(R.string.dock_storage_cancel)) } },
+        Confirm(
+            stringResource(if (everything) R.string.reset_everything_title else R.string.reset_settings_title),
+            stringResource(if (everything) R.string.reset_everything_text else R.string.reset_settings_text),
+            stringResource(if (everything) R.string.reset_everything_go else R.string.reset_settings_go),
+            onGo = { if (everything) actions.resetEverything() else actions.resetSettings() },
+            onDismiss = { asked = null },
+            danger = true,
         )
     }
 }
