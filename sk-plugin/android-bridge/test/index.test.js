@@ -694,7 +694,7 @@ test("satellite mode sends the phone's sensors and serial sentences to the main 
   // The main server's alarm, known here by an id of this server's own: Silence goes there by its id.
   const mainId = "194c0d6e-8a4b-4c1e-9f3a-2b7d5e6f8a90";
   const localId = "84eb1f2a-3c4d-4e5f-8a6b-7c8d9e0f1a2b";
-  made[0].onmessage({ data: JSON.stringify({ context: "vessels.urn:mrn:signalk:uuid:main", updates: [{ $source: "x.y", values: [{ path: "notifications.bilge", value: { state: "alarm", id: mainId } }] }] }) });
+  made[0].onmessage({ data: JSON.stringify({ context: "vessels.urn:mrn:signalk:uuid:main", updates: [{ $source: "x.y", values: [{ path: "notifications.bilge", value: { state: "alarm", message: "Bilge", id: mainId } }] }] }) });
   onNotice({ updates: [{ values: [{ path: "notifications.bilge", value: { id: localId, state: "alarm", message: "Bilge", status: {} } }] }] });
   conn.write(`${JSON.stringify({ t: "silence", id: localId, action: "silence" })}\n`);
   await until(() => posts.length === 1);
@@ -705,8 +705,8 @@ test("satellite mode sends the phone's sensors and serial sentences to the main 
   quiet({ silenced: true });
   await until(() => alarm()?.sound === false);
   assert.equal(alarm().main, true);
-  made[0].onmessage({ data: JSON.stringify({ context: "vessels.urn:mrn:signalk:uuid:main", updates: [{ $source: "x.y", values: [{ path: "notifications.bilge", value: { state: "alarm", method: ["visual"], id: mainId } }] }] }) });
-  quiet({ silenced: true });
+  made[0].onmessage({ data: JSON.stringify({ context: "vessels.urn:mrn:signalk:uuid:main", updates: [{ $source: "x.y", values: [{ path: "notifications.bilge", value: { state: "alarm", message: "Bilge", method: ["visual"], id: mainId } }] }] }) });
+  // Told at once, whether or not this server passes the change on to its own clients.
   await until(() => alarm()?.main === false);
   // Acknowledged meanwhile: the phone's Silence, sent before it heard, does nothing on either server.
   onNotice({ updates: [{ values: [{ path: "notifications.bilge", value: { id: localId, state: "alarm", message: "Bilge", status: { acknowledged: true } } }] }] });

@@ -82,8 +82,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * sends nothing: the main server would drop it without a word.
  *
  * Options: app (the plugin API), pluginId, WebSocket and fetch (Node's own, by default),
- * onState(state, detail, write) when the link or the right to write changes (STATES), debug, and
- * timing for tests.
+ * onState(state, detail, write) when the link or the right to write changes (STATES), onNotice()
+ * when what the main server says of an alarm may have, debug, and timing for tests.
  */
 class Satellite {
   constructor({
@@ -92,6 +92,7 @@ class Satellite {
     WebSocket = globalThis.WebSocket,
     fetch = globalThis.fetch,
     onState = () => {},
+    onNotice = () => {},
     debug = () => {},
     firstDelayMs = FIRST_DELAY_MS,
     maxDelayMs = MAX_DELAY_MS,
@@ -102,6 +103,7 @@ class Satellite {
     this.WebSocket = WebSocket;
     this.fetch = fetch;
     this.onState = onState;
+    this.onNotice = onNotice;
     this.debug = debug;
     this.firstDelayMs = firstDelayMs;
     this.maxDelayMs = maxDelayMs;
@@ -124,10 +126,13 @@ class Satellite {
     this.push = { sensors: false, serial: false };
     this.pushed = 0;
     /**
-     * Each notification of the main server's own vessel, by path: the main server's id for it
-     * ([silence]), null where it gives none or the link is down, and whether it sounds there ([sounds]).
+     * Each notification of the main server's own vessel, by path: the main server's id for it, null
+     * where it gives none or the link is down, its state and message ([silence]), and whether it
+     * sounds there, null where that is not known now ([sounds]).
      */
     this.notices = new Map();
+    /** One of them has changed since [onNotice] was last told. */
+    this.noticed = false;
   }
 
   /**
@@ -210,12 +215,19 @@ class Satellite {
    * The phone's Silence (or acknowledge) for the alarm at `path`, done on the main server too
    * through its notification API, by the main server's own id for it as its stream gave it: this
    * server gives its copy an id of its own. Only with the right to write, and only for an alarm
-   * of the main server's vessel; one the phone raised itself is not the main server's.
+   * of the main server's vessel; one the phone raised itself is not the main server's. `seen` is
+   * the alarm as the phone showed it: where the main server's says something else by now, it is
+   * another alarm, or a worse one, that nobody at the phone has seen.
    */
-  async silence(path, action) {
+  async silence(path, action, seen) {
     const target = this.target;
-    const id = this.notices.get(path)?.id;
+    const notice = this.notices.get(path);
+    const id = notice?.id;
     if (!target || this.write !== true || (action !== "silence" && action !== "acknowledge") || !id) return false;
+    if (notice.state !== seen.state || notice.message !== seen.message) {
+      this.debug(`satellite: not asked to ${action} ${path}, which is another alarm there by now`);
+      return false;
+    }
     try {
       const res = await this.fetch(`${target.url}/signalk/v2/api/notifications/${id}/${action}`, {
         method: "POST",
@@ -236,14 +248,12 @@ class Satellite {
    * undefined with no main server followed. This server silences its copy whatever the main server
    * makes of the phone's Silence, so only this tells whether the boat's other screens went quiet.
    *
-   * Quiet holds while the stream is up: with it down, the alarm may have been raised again since.
-   * Null is what this server's own alarms get too, and every alarm until a main server just named
-   * has been heard: which of them are its own is not known then.
+   * Quiet holds for the connection it was heard on ([lost]): the alarm may have been raised again
+   * since. Null is what this server's own alarms get too, and every alarm until a main server just
+   * named has been heard: which of them are its own is not known then.
    */
   sounds(path) {
-    if (!this.target) return undefined;
-    const sound = this.notices.get(path)?.sound ?? null;
-    return sound === false && this.current.state !== "connected" ? null : sound;
+    return this.target ? (this.notices.get(path)?.sound ?? null) : undefined;
   }
 
   /**
@@ -419,6 +429,11 @@ class Satellite {
     } catch (e) {
       this.debug(`satellite: the server refused a delta from ${hostPort(this.target?.url)}: ${e?.message ?? e}`);
     }
+    // Said on its own: this server need not pass on a change to an alarm it has from elsewhere too.
+    if (this.noticed) {
+      this.noticed = false;
+      this.onNotice();
+    }
   }
 
   /**
@@ -459,10 +474,12 @@ class Satellite {
     for (const v of values) {
       if (!v || typeof v.path !== "string" || !v.path.startsWith("notifications.")) continue;
       if (v.value && typeof v.value === "object") {
-        this.notices.set(v.path, { id: UUID.test(String(v.value.id)) ? v.value.id : null, sound: wantsSound(v.value) });
+        const { id, state, message } = v.value;
+        this.notices.set(v.path, { id: UUID.test(String(id)) ? id : null, state, message, sound: wantsSound(v.value) });
       } else {
         this.notices.delete(v.path);
       }
+      this.noticed = true;
     }
   }
 
@@ -481,10 +498,13 @@ class Satellite {
     if (!target) return;
     // Whether this phone may write is a connection's answer: none is open now, so none holds. The
     // alarms' ids go too: one cleared and raised again meanwhile has a new one, and the next
-    // stream's first deltas (its cached values) give them all again. Whether each sounds there
-    // stays as it was last heard, for what [sounds] makes of it.
+    // stream's first deltas (its cached values) give them all again. One that sounded may sound
+    // still; that one was quiet says nothing of now.
     this.write = null;
-    for (const n of this.notices.values()) n.id = null;
+    for (const n of this.notices.values()) {
+      n.id = null;
+      if (n.sound === false) n.sound = null;
+    }
     this.report(detail === REFUSED ? "unauthorized" : "unreachable", detail);
     if (detail !== REFUSED) {
       // A refused token fails the upgrade as any network error does: the server says which it was.

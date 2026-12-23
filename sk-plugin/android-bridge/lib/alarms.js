@@ -121,9 +121,9 @@ class Alarms {
     return null;
   }
 
-  /** The path of the alarm the phone knows as `id`, null for none it was told of. */
-  pathOf(id) {
-    for (const [path, value] of this.byPath) if (idOf(path, value) === id) return path;
+  /** The alarm the phone knows as `id`, its path and its value; null for none it was told of. */
+  find(id) {
+    for (const [path, value] of this.byPath) if (idOf(path, value) === id) return { path, value };
     return null;
   }
 

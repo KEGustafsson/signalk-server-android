@@ -262,6 +262,7 @@ class SignalKService : Service() {
     /** From the supervisor's threads. */
     private fun onState(state: ServerState) {
         ServerStatus.publish(state)
+        if (state is ServerState.Running && state.answering && !prefs.served) prefs.served = true
         if (state.isActive) postNotification() else main.post { finish() }
     }
 

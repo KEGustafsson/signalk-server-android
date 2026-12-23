@@ -7,6 +7,9 @@
   there now (its link is down, or the alarm is this server's own). This server silences its copy
   whatever the main server does with the phone's Silence (no right to write, no connection), and
   the phone took that for the word of both.
+- Satellite mode: the phone's Silence or Acknowledge is passed on to the main server only while its
+  alarm says there what it said on the phone. One that has changed since is another alarm, or a
+  worse one, that nobody at the phone has seen.
 
 ## 0.13.0
 

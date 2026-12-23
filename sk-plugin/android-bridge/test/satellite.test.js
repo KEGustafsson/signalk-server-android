@@ -70,6 +70,9 @@ function setup({ status = { status: "loggedIn", authenticationRequired: true }, 
   return { s, app, states, WebSocket, fetch };
 }
 
+/** An alarm as the phone showed it, with no message. */
+const seen = { state: "alarm" };
+
 test("it opens the main server's stream with the token in the header and says when it is connected", async (t) => {
   const { s, states, WebSocket, fetch } = setup();
   t.after(() => s.stop());
@@ -398,7 +401,7 @@ test("a reconnect sends nothing until the main server says again whether this ph
   ws.fail("gone");
   assert.equal(s.status().write, null, "a connection lost takes its answer with it");
   assert.equal(s.notices.get("notifications.mob").id, null, "and the main server's alarm ids, which may change meanwhile");
-  assert.equal(await s.silence("notifications.mob", "silence"), false);
+  assert.equal(await s.silence("notifications.mob", "silence", seen), false);
   await until(() => WebSocket.made.length === 2);
   WebSocket.made[1].hello();
   assert.equal(s.status().write, null, "the last connection's answer is not this one's");
@@ -547,17 +550,23 @@ test("the phone's Silence goes to the main server's notification API with the to
   notice("notifications.navigation.anchor", { state: "alarm", id });
   notice("notifications.odd", { state: "alarm", id: "00000000-0000-4000-8000-000000000000" });
   ws.receive({ context: "vessels.urn:mrn:imo:mmsi:230000001", updates: [{ values: [{ path: "notifications.other", value: { state: "alarm", id } }] }] });
-  assert.equal(await s.silence("notifications.navigation.anchor", "silence"), true);
+  assert.equal(await s.silence("notifications.navigation.anchor", "silence", seen), true);
   assert.deepEqual(posts[0], { url: `http://192.168.1.9:3000/signalk/v2/api/notifications/${id}/silence`, headers: { Authorization: "Bearer a.b.c" } });
-  assert.equal(await s.silence("notifications.navigation.anchor", "acknowledge"), true);
+  assert.equal(await s.silence("notifications.navigation.anchor", "acknowledge", seen), true);
   assert.equal(posts[1].url.endsWith("/acknowledge"), true);
-  assert.equal(await s.silence("notifications.odd", "silence"), false, "an id the main server answers 400 for");
-  assert.equal(await s.silence("notifications.mob", "silence"), false, "an alarm the main server never had");
-  assert.equal(await s.silence("notifications.other", "silence"), false, "another vessel's");
-  assert.equal(await s.silence("notifications.navigation.anchor", "clear"), false);
+  assert.equal(await s.silence("notifications.odd", "silence", seen), false, "an id the main server answers 400 for");
+  assert.equal(await s.silence("notifications.mob", "silence", seen), false, "an alarm the main server never had");
+  assert.equal(await s.silence("notifications.other", "silence", seen), false, "another vessel's");
+  assert.equal(await s.silence("notifications.navigation.anchor", "clear", seen), false);
   assert.equal(posts.length, 3);
+  // Another alarm at the same path by now, or a worse one: not what the phone's owner saw.
+  notice("notifications.navigation.anchor", { state: "alarm", message: "Another anchor", id });
+  assert.equal(await s.silence("notifications.navigation.anchor", "acknowledge", seen), false);
+  assert.equal(await s.silence("notifications.navigation.anchor", "acknowledge", { state: "warn", message: "Another anchor" }), false);
+  assert.equal(posts.length, 3);
+  assert.equal(await s.silence("notifications.navigation.anchor", "acknowledge", { state: "alarm", message: "Another anchor", method: [] }), true);
   notice("notifications.navigation.anchor", null);
-  assert.equal(await s.silence("notifications.navigation.anchor", "silence"), false, "an alarm gone is forgotten");
+  assert.equal(await s.silence("notifications.navigation.anchor", "silence", seen), false, "an alarm gone is forgotten");
 });
 
 test("whether an alarm still sounds on the main server is what its own stream says", async (t) => {
@@ -573,7 +582,7 @@ test("whether an alarm still sounds on the main server is what its own stream sa
   // A main server that manages no notifications gives no id: nothing can be asked of it, but it is heard.
   notice("notifications.old", { state: "alarm" });
   assert.equal(s.sounds("notifications.old"), true);
-  assert.equal(await s.silence("notifications.old", "silence"), false);
+  assert.equal(await s.silence("notifications.old", "silence", seen), false);
   notice("notifications.other", { state: "alarm", id }, "vessels.urn:mrn:imo:mmsi:230000001");
   assert.equal(s.sounds("notifications.other"), null, "another vessel's");
   // The link down: one that sounded may sound still, and there is nothing to ask by until the
@@ -583,8 +592,15 @@ test("whether an alarm still sounds on the main server is what its own stream sa
   assert.equal(s.sounds("notifications.old"), false);
   s.lost("the connection closed");
   assert.equal(s.sounds("notifications.bilge"), true);
-  assert.equal(await s.silence("notifications.bilge", "silence"), false);
+  assert.equal(await s.silence("notifications.bilge", "silence", seen), false);
   assert.equal(s.sounds("notifications.old"), null);
+  // The link up again, which alone says nothing of either, until the stream does.
+  s.message(JSON.stringify({ self: "vessels.urn:mrn:signalk:uuid:main" }));
+  assert.equal(s.current.state, "connected");
+  assert.equal(s.sounds("notifications.bilge"), true);
+  assert.equal(s.sounds("notifications.old"), null);
+  notice("notifications.old", { state: "alarm", method: ["visual"] });
+  assert.equal(s.sounds("notifications.old"), false);
   // Another main server, or this one after a restart of the plugin: not heard yet.
   s.follow("http://192.168.1.10:3000", "a.b.c");
   assert.equal(s.sounds("notifications.bilge"), null);
@@ -597,7 +613,7 @@ test("a Silence needs the right to write, and a main server that cannot be reach
   const readOnly = setup();
   readOnly.s.follow("http://192.168.1.9:3000", "a.b.c");
   readOnly.s.notices.set("notifications.mob", { id, sound: true });
-  assert.equal(await readOnly.s.silence("notifications.mob", "silence"), false);
+  assert.equal(await readOnly.s.silence("notifications.mob", "silence", seen), false);
   readOnly.s.stop();
   let calls = 0;
   const flaky = async (url, init) => {
@@ -607,8 +623,8 @@ test("a Silence needs the right to write, and a main server that cannot be reach
   };
   const { s, ws } = await writing({ fetch: flaky });
   ws.receive({ context: "vessels.urn:mrn:signalk:uuid:main", updates: [{ $source: "x.y", values: [{ path: "notifications.mob", value: { state: "emergency", id } }] }] });
-  assert.equal(await s.silence("notifications.mob", "acknowledge"), false);
+  assert.equal(await s.silence("notifications.mob", "acknowledge", { state: "emergency" }), false);
   assert.ok(calls > 0);
   s.stop();
-  assert.equal(await s.silence("notifications.mob", "acknowledge"), false, "nothing followed");
+  assert.equal(await s.silence("notifications.mob", "acknowledge", { state: "emergency" }), false, "nothing followed");
 });

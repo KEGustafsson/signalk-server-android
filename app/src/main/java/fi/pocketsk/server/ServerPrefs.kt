@@ -16,12 +16,7 @@ internal class ServerPrefs(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
     /** Started by someone and not stopped since. */
-    var running: Boolean
-        get() = prefs.getBoolean(RUNNING, false)
-        set(value) = prefs.edit {
-            putBoolean(RUNNING, value)
-            if (value) putBoolean(NEVER_STARTED, false)
-        }
+    var running by flag(RUNNING)
 
     /** The setup wizard has been finished once; the Dock comes first from then on. */
     var setupDone by flag(SETUP_DONE)
@@ -89,16 +84,19 @@ internal class ServerPrefs(context: Context) {
         prefs.edit {
             putBoolean(SETTING_UP, true)
             if (!prefs.contains(AUTOSTART)) putBoolean(AUTOSTART, true)
-            if (!prefs.contains(NEVER_STARTED)) putBoolean(NEVER_STARTED, true)
         }
     }
 
+    /** The server has run, and answered, on this phone. */
+    var served by flag(SERVED)
+
     /**
      * Whether the phone's start starts the server too: as the owner set it ([autostart]), but on a
-     * phone set up from new only once they have started it themselves ([running]). Until its admin
-     * user is made, on that first start, anyone on the boat's network could make it.
+     * phone set up from new ([settingUp]) only once the setup is finished and the server has
+     * answered a start of the owner's own. That start opens its admin UI, where they make its admin
+     * user; until it is made, anyone on the boat's network could make it.
      */
-    val startsWithPhone: Boolean get() = autostart && !prefs.getBoolean(NEVER_STARTED, false)
+    val startsWithPhone: Boolean get() = autostart && (!settingUp || (setupDone && served))
 
     /** The version promoted last whose health gate (docs/PLAN.md §5.2 step 6) has not closed yet. */
     val gateVersion: String?
@@ -138,7 +136,7 @@ internal class ServerPrefs(context: Context) {
         const val APP_UPDATE_CHECKS = "app_update_checks"
         const val SETUP_DONE = "setup_done"
         const val SETTING_UP = "setting_up"
-        const val NEVER_STARTED = "never_started"
+        const val SERVED = "served"
         const val LOCATION_ASKED = "location_asked"
         const val BLUETOOTH_ASKED = "bluetooth_asked"
         const val BLUETOOTH_SCAN_ASKED = "bluetooth_scan_asked"
