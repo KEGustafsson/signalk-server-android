@@ -2,6 +2,7 @@
 "use strict";
 
 const { performance } = require("node:perf_hooks");
+const { wantsSound } = require("./alarms");
 
 const FIRST_DELAY_MS = 1000;
 const MAX_DELAY_MS = 30000;
@@ -122,7 +123,10 @@ class Satellite {
     this.label = null;
     this.push = { sensors: false, serial: false };
     this.pushed = 0;
-    /** The main server's id of each notification of its own vessel, by path ([silence]). */
+    /**
+     * Each notification of the main server's own vessel, by path: the main server's id for it
+     * ([silence]), null where it gives none or the link is down, and whether it sounds there ([sounds]).
+     */
     this.notices = new Map();
   }
 
@@ -210,7 +214,7 @@ class Satellite {
    */
   async silence(path, action) {
     const target = this.target;
-    const id = this.notices.get(path);
+    const id = this.notices.get(path)?.id;
     if (!target || this.write !== true || (action !== "silence" && action !== "acknowledge") || !id) return false;
     try {
       const res = await this.fetch(`${target.url}/signalk/v2/api/notifications/${id}/${action}`, {
@@ -224,6 +228,15 @@ class Satellite {
       this.debug(`satellite: could not ${action} ${id} on ${hostPort(target.url)}: ${e?.message ?? e}`);
       return false;
     }
+  }
+
+  /**
+   * Whether the main server still wants the alarm at `path` heard, as its stream last said;
+   * undefined for one that is not its own. This server silences its copy whatever the main server
+   * makes of the phone's Silence, so only this tells whether the boat's other screens went quiet.
+   */
+  sounds(path) {
+    return this.notices.get(path)?.sound;
   }
 
   /**
@@ -434,12 +447,15 @@ class Satellite {
     return delta;
   }
 
-  /** The main server's ids of its own vessel's notifications in `values`, kept by path. */
+  /** What the main server says of its own vessel's notifications in `values`, kept by path. */
   remember(values) {
     for (const v of values) {
       if (!v || typeof v.path !== "string" || !v.path.startsWith("notifications.")) continue;
-      if (v.value && typeof v.value === "object" && UUID.test(String(v.value.id))) this.notices.set(v.path, v.value.id);
-      else this.notices.delete(v.path);
+      if (v.value && typeof v.value === "object") {
+        this.notices.set(v.path, { id: UUID.test(String(v.value.id)) ? v.value.id : null, sound: wantsSound(v.value) });
+      } else {
+        this.notices.delete(v.path);
+      }
     }
   }
 
@@ -458,9 +474,10 @@ class Satellite {
     if (!target) return;
     // Whether this phone may write is a connection's answer: none is open now, so none holds. The
     // alarms' ids go too: one cleared and raised again meanwhile has a new one, and the next
-    // stream's first deltas (its cached values) give them all again.
+    // stream's first deltas (its cached values) give them all again. Whether each sounds there
+    // stays as it was last heard, which is all there is to tell the phone meanwhile.
     this.write = null;
-    this.notices.clear();
+    for (const n of this.notices.values()) n.id = null;
     this.report(detail === REFUSED ? "unauthorized" : "unreachable", detail);
     if (detail !== REFUSED) {
       // A refused token fails the upgrade as any network error does: the server says which it was.

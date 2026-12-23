@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.0
+
+- Satellite mode: an alarm of the boat's main server says in the `alarms` line whether it still
+  sounds there (`main`), as that server's own stream has it. This server silences its copy
+  whatever the main server does with the phone's Silence (no right to write, no connection), and
+  the phone took that for the word of both.
+
 ## 0.13.0
 
 - Satellite mode, the push: the phone's sensors and its serial devices, as the app's Dock chose

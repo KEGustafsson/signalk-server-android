@@ -199,7 +199,9 @@ internal object BridgeProtocol {
      * [state] (one of [ALARM_STATES]), the [message] to show, whether the server still wants it
      * heard ([sound]: its method has sound, so not yet silenced), and what the server allows done
      * to it from the phone ([action]: [SILENCE], [ACKNOWLEDGE], or null when nothing, and then
-     * Silence quiets the phone alone).
+     * Silence quiets the phone alone). [main] is for an alarm of the boat's main server, in
+     * satellite mode: whether that server still wants it heard, whatever this phone's does with
+     * its copy; null for any other.
      */
     data class Alarm(
         val id: String,
@@ -208,6 +210,7 @@ internal object BridgeProtocol {
         val message: String,
         val sound: Boolean,
         val action: String?,
+        val main: Boolean? = null,
     ) {
         /** How urgent: the higher, the more. */
         val rank: Int get() = ALARM_STATES.indexOf(state)
@@ -430,7 +433,7 @@ internal object BridgeProtocol {
                 val message = (a["message"] as? String).orEmpty().map { if (it.isISOControl()) ' ' else it }
                     .joinToString("").trim().take(MAX_MESSAGE)
                 val action = (a["action"] as? String)?.takeIf { it == Alarm.SILENCE || it == Alarm.ACKNOWLEDGE }
-                Alarm(id, path, state, message, sound = a["sound"] != false, action = action)
+                Alarm(id, path, state, message, sound = a["sound"] != false, action = action, main = a["main"] as? Boolean)
             },
         )
     }

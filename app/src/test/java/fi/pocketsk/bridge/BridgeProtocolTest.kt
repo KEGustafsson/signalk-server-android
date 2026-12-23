@@ -302,6 +302,10 @@ class BridgeProtocolTest {
         assertEquals(200, message.message.length)
         assertEquals(false, message.sound)
         assertTrue(BridgeProtocol.Alarm("a", "notifications.a", "emergency", "", true, null).rank > message.rank)
+        // One of the boat's main server: whether it still sounds there. Anything but yes or no says nothing.
+        val main = """{"t":"alarms","list":[{"id":"a","path":"notifications.a","state":"alarm","sound":false,"main":true},""" +
+            """{"id":"b","path":"notifications.b","state":"alarm","main":false},{"id":"c","path":"notifications.c","state":"alarm","main":"yes"}]}"""
+        assertEquals(listOf(true, false, null), (BridgeProtocol.parse(main) as Incoming.Alarms).list.map { it.main })
     }
 
     @Test

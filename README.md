@@ -126,7 +126,7 @@ When Signal K raises an alarm or an emergency, such as the anchor dragging or th
 
 Warnings can do the same if you turn them on in the bridge plugin's settings.
 
-**Silence**, or **Acknowledge** for an emergency, quiets the phone at once and tells the server, so the boat's other screens go quiet too. The alarm screen says so if the server has not confirmed it. **Hide (keeps ringing)** only puts the screen away. On Android 14 and later, allow **Full-screen alarms** under **Phone → Permissions**. Without it the alarm still rings, but as a notification.
+**Silence**, or **Acknowledge** for an emergency, quiets the phone at once and tells the server, so the boat's other screens go quiet too. The alarm screen says so if the server, or the boat's main server, has not confirmed it. **Hide (keeps ringing)** only puts the screen away. On Android 14 and later, allow **Full-screen alarms** under **Phone → Permissions**. Without it the alarm still rings, but as a notification.
 
 <br clear="right">
 
@@ -154,7 +154,7 @@ The two servers talk over plain http, as boat servers do, so someone listening o
 
 ## More on the phone
 
-- **Quick Settings tiles.** **Signal K** starts and stops the server. **Night filter** turns the red filter on, and the filter and the dimming off again. Add them from the phone's Quick Settings editor.
+- **Quick Settings tiles.** **Signal K** starts and stops the server. **Night filter** turns the red filter on, and turns the filter and the **Helm screen**'s dimming off again. The **Passage** power profile dims on its own: choose **Harbor** to end that. Add them from the phone's Quick Settings editor.
 - **Home-screen widget.** **Boat at a glance** shows depth, speed over ground and apparent wind.
 - **Webapps on the home screen.** A pinned webapp starts the server if it is stopped, then opens.
 

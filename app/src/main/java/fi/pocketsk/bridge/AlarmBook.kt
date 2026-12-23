@@ -28,10 +28,17 @@ internal class AlarmBook {
         val head: Alarm? get() = alarms.firstOrNull()
 
         /** Where [alarm] is quiet, so the owner knows whether the boat's other screens still sound. */
-        fun hush(alarm: Alarm): Hush = when (alarm.id) {
-            in untaken -> Hush.ASKED
-            in quiet -> if (alarm.sound) Hush.HERE else Hush.EVERYWHERE
-            else -> if (alarm.sound) Hush.NONE else Hush.SERVER
+        fun hush(alarm: Alarm): Hush = when {
+            alarm.sound -> when (alarm.id) {
+                in untaken -> Hush.ASKED
+                in quiet -> Hush.HERE
+                else -> Hush.NONE
+            }
+            // Quiet on the phone's own server, which says nothing of the boat's main server: that
+            // one silences its alarm itself, if it lets this phone, and only its word counts.
+            alarm.main == true -> Hush.MAIN
+            alarm.id in quiet -> Hush.EVERYWHERE
+            else -> Hush.SERVER
         }
 
         companion object {
@@ -39,8 +46,11 @@ internal class AlarmBook {
         }
     }
 
-    /** Where an alarm is quiet: nowhere, on this phone alone, here with the server yet to agree, here and there, or by the server's own word. */
-    enum class Hush { NONE, HERE, ASKED, EVERYWHERE, SERVER }
+    /**
+     * Where an alarm is quiet: nowhere, on this phone alone, here with the server yet to agree,
+     * here while the boat's main server still sounds it, here and there, or by the server's own word.
+     */
+    enum class Hush { NONE, HERE, ASKED, MAIN, EVERYWHERE, SERVER }
 
     private var alarms: List<Alarm> = emptyList()
 
@@ -48,8 +58,9 @@ internal class AlarmBook {
     private val quiet = HashMap<String, Int>()
 
     /**
-     * Those of [quiet] the server still wants heard, with what the owner asked for ([Alarm.action])
-     * and it has offered ever since: it has not taken the Silence, or not yet.
+     * Those of [quiet] the server has not done what the owner asked for ([Alarm.action]), or not
+     * yet: it has offered the same ever since. A Silence is done with too when the server wants no
+     * sound; an Acknowledge of an alarm that was silent already is not.
      */
     private val untaken = HashMap<String, String>()
 
@@ -60,7 +71,9 @@ internal class AlarmBook {
         val now = list.associateBy { it.id }
         // Gone, or worse than when it was silenced: it rings again.
         quiet.entries.removeAll { (id, rank) -> now[id]?.let { it.rank > rank } ?: true }
-        untaken.entries.removeAll { (id, action) -> id !in quiet || now[id]?.let { it.sound && it.action == action } != true }
+        untaken.entries.removeAll { (id, action) ->
+            id !in quiet || now[id]?.let { it.action == action && (it.sound || action == Alarm.ACKNOWLEDGE) } != true
+        }
         return view()
     }
 

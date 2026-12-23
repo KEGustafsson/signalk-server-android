@@ -655,9 +655,13 @@ test("satellite mode sends the phone's sensors and serial sentences to the main 
   const server = await listen(sock, (c) => {
     conn = c;
     c.setEncoding("utf8");
+    c.on("data", (d) => {
+      received += d;
+    });
   });
   const app = fakeApp();
   app.notifications = { silence() {}, acknowledge() {} };
+  let received = "";
   let onNotice = null;
   app.subscriptionmanager = {
     subscribe(command, unsubscribes, onError, callback) {
@@ -695,9 +699,21 @@ test("satellite mode sends the phone's sensors and serial sentences to the main 
   conn.write(`${JSON.stringify({ t: "silence", id: localId, action: "silence" })}\n`);
   await until(() => posts.length === 1);
   assert.equal(posts[0], `http://192.168.1.9:3000/signalk/v2/api/notifications/${mainId}/silence`);
+  // This server's copy goes quiet at once; the phone hears that the main server's has not, until it has.
+  const alarm = () => received.split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((m) => m.t === "alarms").at(-1)?.list[0];
+  const quiet = (status) => onNotice({ updates: [{ values: [{ path: "notifications.bilge", value: { id: localId, state: "alarm", message: "Bilge", method: ["visual"], status } }] }] });
+  quiet({ silenced: true });
+  await until(() => alarm()?.sound === false);
+  assert.equal(alarm().main, true);
+  made[0].onmessage({ data: JSON.stringify({ context: "vessels.urn:mrn:signalk:uuid:main", updates: [{ $source: "x.y", values: [{ path: "notifications.bilge", value: { state: "alarm", method: ["visual"], id: mainId } }] }] }) });
+  quiet({ silenced: true });
+  await until(() => alarm()?.main === false);
   // Acknowledged meanwhile: the phone's Silence, sent before it heard, does nothing on either server.
   onNotice({ updates: [{ values: [{ path: "notifications.bilge", value: { id: localId, state: "alarm", message: "Bilge", status: { acknowledged: true } } }] }] });
   conn.write(`${JSON.stringify({ t: "silence", id: localId, action: "silence" })}\n`);
   await until(() => app.debugs.includes(`the phone silenced ${localId} on the phone alone`));
   assert.equal(posts.length, 1);
+  // Followed no more: the alarm is this server's own from here on.
+  conn.write('{"t":"satellite"}\n');
+  await until(() => alarm() && !("main" in alarm()));
 });

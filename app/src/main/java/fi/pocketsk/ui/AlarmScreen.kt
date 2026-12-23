@@ -104,6 +104,7 @@ private fun SilenceControl(view: AlarmBook.View, alarm: Alarm, onSilence: (Alarm
             }
             AlarmBook.Hush.HERE -> R.string.alarm_quiet_here
             AlarmBook.Hush.ASKED -> R.string.alarm_quiet_asked
+            AlarmBook.Hush.MAIN -> R.string.alarm_quiet_main
             AlarmBook.Hush.EVERYWHERE -> R.string.alarm_quiet_everywhere
             AlarmBook.Hush.SERVER -> R.string.alarm_quiet_server
         }

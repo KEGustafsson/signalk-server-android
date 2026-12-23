@@ -135,6 +135,42 @@ class AlarmBookTest {
     }
 
     @Test
+    fun anAlarmOfTheBoatsMainServerIsNotQuietThereUntilThatServerSaysSo() {
+        fun hush() = book.view().let { v -> v.hush(v.alarms.single()) }
+        book.update(listOf(anchor.copy(main = true)))
+        assertEquals(AlarmBook.Hush.NONE, hush())
+        book.silence("a", Alarm.SILENCE)
+        assertEquals(AlarmBook.Hush.ASKED, hush())
+        // The phone's own server has silenced its copy; the boat's screens hang on the other one.
+        val here = anchor.copy(sound = false, action = Alarm.ACKNOWLEDGE)
+        book.update(listOf(here.copy(main = true)))
+        assertEquals(AlarmBook.Hush.MAIN, hush())
+        assertFalse(book.view().ring)
+        book.update(listOf(here.copy(main = false)))
+        assertEquals(AlarmBook.Hush.EVERYWHERE, hush())
+        // Silenced on the phone's server by someone else: the main server goes on all the same.
+        book.clear()
+        book.update(listOf(here.copy(main = true)))
+        assertEquals(AlarmBook.Hush.MAIN, hush())
+        book.update(listOf(here.copy(main = false)))
+        assertEquals(AlarmBook.Hush.SERVER, hush())
+    }
+
+    @Test
+    fun anAcknowledgeOfASilentAlarmIsSaidAgainUntilTheServerTakesIt() {
+        val silent = anchor.copy(sound = false, action = Alarm.ACKNOWLEDGE)
+        book.update(listOf(silent))
+        book.silence("a", Alarm.ACKNOWLEDGE)
+        // The plugin was away when it was pressed, and says what it knew: silent, and not acknowledged.
+        book.update(listOf(silent))
+        assertEquals(listOf(silent), book.untaken())
+        // Not that it still sounds: it does not.
+        assertEquals(AlarmBook.Hush.EVERYWHERE, book.view().hush(silent))
+        book.update(listOf(silent.copy(action = null)))
+        assertTrue(book.untaken().isEmpty())
+    }
+
+    @Test
     fun anAlarmWithNoMessageSaysWhatItIsAboutRatherThanItsPath() {
         assertEquals("Anchor dragging", AlarmBook.text(anchor))
         assertEquals("Navigation, anchor", AlarmBook.text(anchor.copy(message = "")))

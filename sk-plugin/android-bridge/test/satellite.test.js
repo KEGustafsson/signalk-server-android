@@ -397,7 +397,7 @@ test("a reconnect sends nothing until the main server says again whether this ph
   level = "readonly";
   ws.fail("gone");
   assert.equal(s.status().write, null, "a connection lost takes its answer with it");
-  assert.equal(s.notices.size, 0, "and the main server's alarm ids, which may change meanwhile");
+  assert.equal(s.notices.get("notifications.mob").id, null, "and the main server's alarm ids, which may change meanwhile");
   assert.equal(await s.silence("notifications.mob", "silence"), false);
   await until(() => WebSocket.made.length === 2);
   WebSocket.made[1].hello();
@@ -560,11 +560,37 @@ test("the phone's Silence goes to the main server's notification API with the to
   assert.equal(await s.silence("notifications.navigation.anchor", "silence"), false, "an alarm gone is forgotten");
 });
 
+test("whether an alarm still sounds on the main server is what its own stream says", async (t) => {
+  const { s, ws } = await writing();
+  t.after(() => s.stop());
+  const id = "c52ef7ac-7c16-481d-9dc1-db72f5f2b281";
+  const notice = (path, value, context = "vessels.urn:mrn:signalk:uuid:main") => ws.receive({ context, updates: [{ $source: "x.y", values: [{ path, value }] }] });
+  assert.equal(s.sounds("notifications.bilge"), undefined, "an alarm the main server never had");
+  notice("notifications.bilge", { state: "alarm", method: ["visual", "sound"], id });
+  assert.equal(s.sounds("notifications.bilge"), true);
+  notice("notifications.bilge", { state: "alarm", method: ["visual"], id });
+  assert.equal(s.sounds("notifications.bilge"), false);
+  // A main server that manages no notifications gives no id: nothing can be asked of it, but it is heard.
+  notice("notifications.old", { state: "alarm" });
+  assert.equal(s.sounds("notifications.old"), true);
+  assert.equal(await s.silence("notifications.old", "silence"), false);
+  notice("notifications.other", { state: "alarm", id }, "vessels.urn:mrn:imo:mmsi:230000001");
+  assert.equal(s.sounds("notifications.other"), undefined, "another vessel's");
+  // The link down: as it was last heard, and nothing to ask by until the stream names it again.
+  notice("notifications.bilge", { state: "alarm", method: ["visual", "sound"], id });
+  s.lost("the connection closed");
+  assert.equal(s.sounds("notifications.bilge"), true);
+  assert.equal(await s.silence("notifications.bilge", "silence"), false);
+  notice("notifications.bilge", null);
+  s.follow(null);
+  assert.equal(s.sounds("notifications.old"), undefined, "nothing followed");
+});
+
 test("a Silence needs the right to write, and a main server that cannot be reached costs nothing", async () => {
   const id = "c52ef7ac-7c16-481d-9dc1-db72f5f2b281";
   const readOnly = setup();
   readOnly.s.follow("http://192.168.1.9:3000", "a.b.c");
-  readOnly.s.notices.set("notifications.mob", id);
+  readOnly.s.notices.set("notifications.mob", { id, sound: true });
   assert.equal(await readOnly.s.silence("notifications.mob", "silence"), false);
   readOnly.s.stop();
   let calls = 0;

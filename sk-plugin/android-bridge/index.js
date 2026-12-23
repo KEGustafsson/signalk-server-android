@@ -263,6 +263,7 @@ module.exports = function androidBridge(app, deps = {}) {
         },
         api: options.alarms === false ? null : (app.notifications ?? null),
         level: options.alarmLevel,
+        main: (path) => satellite?.sounds(path),
         debug: (s) => app.debug(s),
       });
       ble = new Ble({
@@ -526,7 +527,10 @@ module.exports = function androidBridge(app, deps = {}) {
       app.debug(`dropped a line from the phone: ${parsed.reason}`);
       // The owner chose another main server, or none: whatever the line said, the one followed
       // until now must not go on getting this phone's data.
-      if (parsed.t === "satellite") satellite?.refuse(parsed.detail);
+      if (parsed.t === "satellite") {
+        satellite?.refuse(parsed.detail);
+        alarms?.publish();
+      }
       return;
     }
     const msg = parsed.msg;
@@ -556,6 +560,8 @@ module.exports = function androidBridge(app, deps = {}) {
     }
     if (msg.t === "satellite") {
       satellite?.follow(msg.url, msg.token, { label: msg.label, push: msg.push });
+      // Whose alarms the phone shows changes with the server followed.
+      alarms?.publish();
       return;
     }
     if (msg.t === "silence") {

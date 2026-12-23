@@ -43,11 +43,13 @@ function rank(state) {
  * The alarms: `update(path, value)` for every notification delta, `resend()` once the phone is
  * connected, `silence(id)` for the phone's Silence. `send(msg)` gives the phone a message, `api` is
  * the server's notification API (`app.notifications`; null where there is none), `level` the
- * lowest state the phone hears of.
+ * lowest state the phone hears of. `main(path)` says whether an alarm of the boat's main server
+ * still sounds there, undefined for any other (lib/satellite.js).
  */
 class Alarms {
-  constructor({ send, api = null, level = "alarm", debug = () => {} }) {
+  constructor({ send, api = null, level = "alarm", main = () => undefined, debug = () => {} }) {
     this.send = send;
+    this.main = main;
     this.api = api && typeof api.silence === "function" && typeof api.acknowledge === "function" ? api : null;
     this.level = LEVELS.includes(level) ? level : "alarm";
     this.debug = debug;
@@ -71,15 +73,18 @@ class Alarms {
   /** The list as the phone is sent it: the most urgent first, then by path. */
   list() {
     return [...this.byPath.entries()]
-      .map(([path, value]) => ({
-        id: idOf(path, value),
-        path,
-        state: value.state,
-        message: text(value.message, MAX_MESSAGE),
-        // A notification without a method says nothing about how to alert: an alarm rings.
-        sound: !Array.isArray(value.method) || value.method.includes("sound"),
-        action: this.actionOf(value),
-      }))
+      .map(([path, value]) => {
+        const main = this.main(path);
+        return {
+          id: idOf(path, value),
+          path,
+          state: value.state,
+          message: text(value.message, MAX_MESSAGE),
+          sound: wantsSound(value),
+          action: this.actionOf(value),
+          ...(main === undefined ? {} : { main }),
+        };
+      })
       .sort((a, b) => rank(b.state) - rank(a.state) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
       .slice(0, MAX_ALARMS);
   }
@@ -149,6 +154,11 @@ class Alarms {
   }
 }
 
+/** Whether a notification wants to be heard. One without a method says nothing about how to alert: an alarm rings. */
+function wantsSound(value) {
+  return !Array.isArray(value.method) || value.method.includes("sound");
+}
+
 /** The id the phone knows an alarm by: the server's, or its path when the server gives none. */
 function idOf(path, value) {
   return typeof value.id === "string" && UUID.test(value.id) ? value.id : path;
@@ -160,4 +170,4 @@ function text(value, max) {
   return value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 }
 
-module.exports = { Alarms, LEVELS, MAX_ALARMS, rank };
+module.exports = { Alarms, LEVELS, MAX_ALARMS, rank, wantsSound };
