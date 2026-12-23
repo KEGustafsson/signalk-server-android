@@ -164,14 +164,17 @@ object Tar {
         return if (prefix.isEmpty()) name else "$prefix/$name"
     }
 
-    /** The `path` record of a pax extended header (`<len> path=<value>\n`), if it has one. */
+    /**
+     * The `path` record of a pax extended header (`<len> path=<value>\n`), if it has one. A record
+     * that is not one is damage: passed over, the entry would go by another name than its own.
+     */
     internal fun paxPath(body: ByteArray): String? {
         var i = 0
         while (i < body.size) {
-            val space = (i until body.size).firstOrNull { body[it] == ' '.code.toByte() } ?: break
-            val len = String(body, i, space - i, Charsets.US_ASCII).toIntOrNull() ?: break
-            // A length that ends before its own record does, or beyond the body, is no length.
-            if (i + len <= space || i + len > body.size) break
+            val space = (i until body.size).firstOrNull { body[it] == ' '.code.toByte() } ?: body.size
+            val len = String(body, i, space - i, Charsets.US_ASCII).toIntOrNull()
+            // It counts the whole record, itself included, so it reaches past the space, and not past the body.
+            if (len == null || len <= space - i || len > body.size - i) throw TarException("a name record is damaged")
             val record = String(body, space + 1, i + len - space - 1, Charsets.UTF_8).removeSuffix("\n")
             val eq = record.indexOf('=')
             if (eq > 0 && record.substring(0, eq) == "path") return record.substring(eq + 1)

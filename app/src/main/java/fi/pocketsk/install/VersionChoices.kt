@@ -3,6 +3,7 @@ package fi.pocketsk.install
 import fi.pocketsk.bridge.Json
 import fi.pocketsk.node.NodeRuntime
 import fi.pocketsk.node.Tar
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -120,13 +121,16 @@ internal object VersionChoices {
     }
 
     /**
-     * Whether the `.tgz` read from [input] is a whole signalk-server that can start: no other
-     * package can run here, nor one packed from its sources before they were built.
+     * Whether [tgz] is there and is a whole signalk-server that can start: no other package can run
+     * here, nor one packed from its sources before they were built, and npm installs none without a
+     * version.
      */
-    fun isServer(input: InputStream): Boolean = try {
-        val found = Tar.look(input, BUILT + NodeRuntime.SERVER_MAIN)
-        val name = (found.json?.let(Json::parse) as? Map<*, *>)?.get("name")
-        name == InstallManager.PACKAGE && NodeRuntime.SERVER_MAIN in found.files && BUILT.any { it in found.files }
+    fun isServer(tgz: File): Boolean = try {
+        val found = tgz.inputStream().use { Tar.look(it, BUILT + NodeRuntime.SERVER_MAIN) }
+        val json = found.json?.let(Json::parse) as? Map<*, *>
+        json?.get("name") == InstallManager.PACKAGE &&
+            (json["version"] as? String)?.let(ServerVersion::parse) != null &&
+            NodeRuntime.SERVER_MAIN in found.files && BUILT.any { it in found.files }
     } catch (_: IOException) {
         false
     } catch (_: Json.ParseException) {

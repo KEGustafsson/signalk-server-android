@@ -3,6 +3,7 @@ package fi.pocketsk.install
 import android.content.Context
 import android.system.ErrnoException
 import android.system.Os
+import fi.pocketsk.R
 import fi.pocketsk.net.Failure
 import fi.pocketsk.node.NodeProcess
 import fi.pocketsk.node.NodeRuntime
@@ -282,6 +283,9 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
             (source as? Source.Registry)?.version?.let { if (!allowBad && readHistory().isBad(it)) return refused(it) }
             runtime.ensureExtracted()
             checkOldRun()
+            // Looked at when it was picked, and again now that the kept version is about to go: it
+            // lies in the cache, which Android may have cleared since.
+            if (source is Source.Tarball && !VersionChoices.isServer(source.file)) return fail(app.getString(R.string.install_file_gone))
             val dir = slotDir(slot)
             // Before the wipe: from here until the trial run passes, the slot is no version.
             val marker = installingMarker(slot)

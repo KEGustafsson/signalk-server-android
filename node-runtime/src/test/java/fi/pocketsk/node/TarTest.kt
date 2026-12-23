@@ -175,9 +175,18 @@ class TarTest {
     }
 
     @Test
-    fun aPaxRecordWhoseLengthIsNoLengthNamesNothing() {
-        for (length in listOf("1", "2", "0", "-5", "99", "${Int.MAX_VALUE}", "x")) assertNull(length, Tar.paxPath("$length path=a\n".toByteArray()))
-        assertNull("after a good one", Tar.paxPath("20 mtime=1700000000\n1 path=a\n".toByteArray()))
+    fun aPaxRecordWhoseLengthIsNoLengthIsDamage() {
+        assertEquals("a", Tar.paxPath("9 path=a\n".toByteArray()))
+        val good = "20 mtime=1700000000\n"
+        for (length in listOf("1", "0", "-5", "11", "99", "${Int.MAX_VALUE}", "x", "")) {
+            for (before in listOf("", good)) {
+                assertThrows("$before$length", Tar.TarException::class.java) { Tar.paxPath("$before$length path=a\n".toByteArray()) }
+            }
+        }
+        assertThrows("no space at all", Tar.TarException::class.java) { Tar.paxPath("9".toByteArray()) }
+        // Not by the name in the entry's own header, which would do.
+        val tgz = TarBuilder().entry("PaxHeader", "1 path=bad\n".toByteArray(), type = 'x').file("package/package.json", "own").tgz()
+        assertThrows(Tar.TarException::class.java) { packageJson(tgz) }
     }
 
     @Test

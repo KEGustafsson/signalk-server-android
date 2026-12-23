@@ -19,6 +19,7 @@
     <string name="setup_version_file_pick">Choose another file</string>
     <string name="setup_version_file_hint">A file made with npm pack. It holds the server alone: the phone still downloads the packages the server needs, so it must be on the internet.</string>
     <string name="setup_version_file_bad">it is not a whole signalk-server .tgz, built and then made with npm pack</string>
+    <string name="install_file_gone">the file picked is no longer there; pick it again</string>
     <string name="setup_version_file_failed">The file could not be used: %1$s</string>
     <string name="setup_install">Install</string>
     <string name="setup_install_title">Installing</string>

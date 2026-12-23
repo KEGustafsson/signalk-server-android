@@ -108,9 +108,6 @@ class MainActivity : ComponentActivity() {
     /** A restartWithLocation stop is on its way; the start follows once the server has stopped. Main thread. */
     private var restartPending = false
 
-    /** Counts the sideload picks, main thread only, so a slow copy cannot replace a newer one. */
-    private var picks = 0
-
     /** Null until the first read of the prefs and the slots says which screen comes first. */
     private var setupDone by mutableStateOf<Boolean?>(null)
 
@@ -1212,7 +1209,7 @@ class MainActivity : ComponentActivity() {
                 val copied = input.use { i -> partial.outputStream().use { o -> VersionChoices.copyPackage(i, o) } }
                 // An install makes room for it where the version kept for going back is: only for a
                 // whole server.
-                if (!copied || !partial.inputStream().use(VersionChoices::isServer)) {
+                if (!copied || !VersionChoices.isServer(partial)) {
                     throw IOException(getString(R.string.setup_version_file_bad))
                 }
                 if (!partial.renameTo(target)) throw IOException("cannot rename $PARTIAL to $name")
@@ -1226,14 +1223,14 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * A copy is whole: the choice if it is the newest pick, else dropped. The picks before it are
-     * deleted unless an install is running, which may be reading one of them, and except those
-     * still being copied; one left behind that way goes with the next pick made while nothing
-     * installs, or with the cache.
+     * A copy is whole: the choice if it is the newest pick and this screen is still there to offer
+     * it, else dropped. The picks before it are deleted unless an install is running, which may be
+     * reading one of them, and except those still being copied; one left behind that way goes with
+     * the next pick made while nothing installs, or with the cache.
      */
     private fun pickCopied(pick: Int, file: File, name: String) {
         val dir = file.parentFile ?: return
-        if (pick != picks) {
+        if (pick != picks || isDestroyed) {
             FileTree.deleteQuietly(dir)
             return
         }
@@ -1270,6 +1267,13 @@ class MainActivity : ComponentActivity() {
         /** Saved across a rotation: when that webapp was asked for ([WebappRequest]). */
         private const val STATE_WEBAPP_RESTS = "webapp_rests"
         private const val STATE_WEBAPP_STOPPING = "webapp_stopping"
+
+        /**
+         * Counts the sideload picks, main thread only, so a slow copy cannot replace a newer one:
+         * of every screen, since they share [SIDELOAD_DIR], and one that was recreated may still be
+         * copying for the one before.
+         */
+        private var picks = 0
 
         /** Under the cache: the sideloaded tarballs, a directory per pick. */
         private const val SIDELOAD_DIR = "sideload"

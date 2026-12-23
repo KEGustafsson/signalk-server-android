@@ -8,13 +8,18 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.zip.GZIPOutputStream
 
 /** The versions the Updates card and the wizard list, and what each says. */
 class VersionChoicesTest {
+    @get:Rule val tmp = TemporaryFolder()
+
     private val available = listOf("2.33.0", "2.35.1", "2.36.0-beta.1", "2.34.0", "2.3.0-canboatv2.1")
         .mapNotNull(ServerVersion::parse)
     private val none = InstallHistory()
@@ -189,7 +194,7 @@ class VersionChoicesTest {
         return out.toByteArray()
     }
 
-    private fun isServer(bytes: ByteArray) = VersionChoices.isServer(ByteArrayInputStream(bytes))
+    private fun isServer(bytes: ByteArray) = VersionChoices.isServer(tmp.newFile().apply { writeBytes(bytes) })
 
     @Test
     fun onlyAWholeSignalkServerThatWasBuiltIsTaken() {
@@ -202,11 +207,17 @@ class VersionChoicesTest {
         assertFalse("packed before it was built", isServer(tgz(json, start, "package/src/index.ts" to "x")))
         assertFalse("nothing to start", isServer(tgz(json, built)))
         assertFalse("no package.json", isServer(tgz(start, built)))
-        for (other in listOf("", "{", "[]", "{}", """{"name":"signalk-charts"}""", """{"name":["signalk-server"]}""")) {
+        for (
+            other in listOf(
+                "", "{", "[]", "{}", """{"name":"signalk-charts","version":"2.38.2"}""", """{"name":["signalk-server"],"version":"2.38.2"}""",
+                """{"name":"signalk-server"}""", """{"name":"signalk-server","version":""}""", """{"name":"signalk-server","version":2}""",
+            )
+        ) {
             assertFalse(other, isServer(tgz("package/package.json" to other, start, built)))
         }
         val whole = tgz(json, start, built)
         assertFalse("cut off", isServer(whole.copyOf(whole.size - 1)))
         assertFalse("no archive", isServer("a letter".toByteArray()))
+        assertFalse("gone since it was picked", VersionChoices.isServer(File(tmp.root, "gone.tgz")))
     }
 }
