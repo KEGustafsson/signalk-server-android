@@ -127,7 +127,7 @@ app/                 the Android app
 node-runtime/        Android library: nodejs-mobile's libnode.so per ABI, the launcher, npm, the
                      preload and npm's launcher as assets
   fi.pocketsk.node   NodeRuntime (paths, environment, spawn, npm), NodeProcess (a spawn and its
-                     process group), Tar (unpacks npm)
+                     process group), Tar (unpacks npm, looks into a picked package)
 runtime-tools/preload/ every node loads these (NODE_OPTIONS --require, written to files/runtime,
                      NodeRuntime.PRELOAD_ASSETS): loopback.js, every TCP listener on 127.0.0.1
                      and no mDNS advertisement when POCKETSK_LOOPBACK=1 (the Dock's LAN access

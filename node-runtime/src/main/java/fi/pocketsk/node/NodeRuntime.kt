@@ -97,7 +97,7 @@ class NodeRuntime(context: Context) {
     val groups = File(app.noBackupFilesDir, "groups")
 
     /** signalk-server's own start script in [slot], where a global install puts it (PLAN §5.1). */
-    fun serverMain(slot: File): File = File(slot, "lib/node_modules/signalk-server/bin/signalk-server")
+    fun serverMain(slot: File): File = File(slot, "lib/node_modules/signalk-server/$SERVER_MAIN")
 
     /** npm's entry point, once [ensureExtracted] has unpacked it. */
     val npmCli = File(npmDir, "bin/npm-cli.js")
@@ -302,6 +302,9 @@ class NodeRuntime(context: Context) {
     companion object {
         /** Named like a library so the build packages it in lib/<abi>/ and the installer extracts it. */
         const val EXEC_NAME = "libnodeexec.so"
+
+        /** That script in signalk-server's own package. */
+        const val SERVER_MAIN = "bin/signalk-server"
 
         /** What `files/bin/npm` (the executable started under that name) runs: [npmLauncher]. */
         const val NPM_CLI_ENV = "POCKETSK_NPM_CLI"

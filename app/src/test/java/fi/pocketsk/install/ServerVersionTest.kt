@@ -11,6 +11,14 @@ class ServerVersionTest {
     private fun v(text: String) = requireNotNull(ServerVersion.parse(text)) { text }
 
     @Test
+    fun noPartOfAVersionIsEmpty() {
+        for (good in listOf("2.38.2+a.b", "2.38.2-beta.1+a-b.0", "2.38.2-a-b", "2.38.2--", "2.38.2-0.10.0a.00a", "2.38.2+01")) assertEquals(good, ServerVersion.parse(good)?.toString())
+        for (bad in listOf("2.38.2+a..b", "2.38.2+", "2.38.2+.a", "2.38.2+a.", "2.38.2-a..b", "2.38.2-", "2.38.2-.a", "2.38.2-a.", "2.38.2-+a", "2.38.2-01", "2.38.2-a.00")) {
+            assertNull(bad, ServerVersion.parse(bad))
+        }
+    }
+
+    @Test
     fun parsesReleasesAndPrereleases() {
         val release = v("2.33.0")
         assertEquals(listOf(2, 33, 0), listOf(release.major, release.minor, release.patch))
@@ -48,6 +56,41 @@ class ServerVersionTest {
     @Test
     fun buildMetadataDoesNotOrder() {
         assertEquals(0, v("1.0.0+build.5").compareTo(v("1.0.0+other")))
+    }
+
+    @Test
+    fun publishedReadsNpmsListWhateverIsPrintedAroundIt() {
+        val list = listOf("0.1.24", "2.38.0", "2.39.0-beta.1")
+        assertEquals(list, ServerVersion.published("""["0.1.24","2.38.0","2.39.0-beta.1"]"""))
+        val npm = "[\n  \"0.1.24\",\n  \"2.38.0\",\n  \"2.39.0-beta.1\"\n]\n"
+        assertEquals(list, ServerVersion.published(npm))
+        assertEquals(list, ServerVersion.published("WARNING: linker: libnode.so has [an] unused entry\n$npm(node:1) [DEP0040] DeprecationWarning: \"x\"\n"))
+        assertEquals("a line among the versions", list, ServerVersion.published(npm.replace("\"2.38.0\",\n", "\"2.38.0\",\nnpm warn using --force\n")))
+        assertEquals("Windows line ends", list, ServerVersion.published("x\n" + npm.replace("\n", "\r\n")))
+    }
+
+    @Test
+    fun publishedRefusesAListThatIsNotWhole() {
+        for (output in listOf("", "\n", "npm warn nothing", "[]", "[\n]", "{}", "\"2.38.0\"", "x\n[\n  \"0.1.24\",\n  \"2.38.0\",\n", "]\n  \"2.38.0\"\n[")) {
+            assertNull(output, ServerVersion.published(output))
+        }
+        // A version lost to a warning printed into its line: the list would be short of it.
+        for (broken in listOf("\"2.38.0\"npm warn", "npm warn\"2.38.0\"", "\"2.3\nnpm warn8.0\"", "npm warn", "[\n\"2.38.0\"", "\"2.38.0\",")) {
+            val output = "x\n[\n  \"0.1.24\",\n  \"2.37.0\",\n  $broken\n]\n"
+            assertNull(output, ServerVersion.published(output))
+        }
+        assertNull("a comma missing in between", ServerVersion.published("x\n[\n\"2.37.0\"\n\"2.38.0\"\n]"))
+        // Entries that are no text, and what is left of a version that lost its quotes.
+        for (entry in listOf("null", "5", "2.37.0", "true", "5 ", "[1, 2]", "[ 1 ]")) {
+            assertNull(entry, ServerVersion.published("[\"0.1.24\", $entry, \"2.38.0\"]"))
+            assertNull(entry, ServerVersion.published("x\n[\n  \"0.1.24\",\n  $entry,\n  \"2.38.0\"\n]"))
+            assertNull(entry, ServerVersion.published("x\n[\n  \"0.1.24\",\n  $entry\n]"))
+        }
+        for (damaged in listOf("2.38\u0001.0", "2.38.", "junk")) {
+            assertNull(damaged, ServerVersion.published("x\n[\n  \"0.1.24\",\n  \"$damaged\"\n]"))
+        }
+        assertNull("what is left of a line", ServerVersion.published("x\n[\n  \"0.1.24\"\n  2.38.0\n]"))
+        for (noVersion in listOf("[\"junk\"]", "x\n[\n\"junk\"\n]")) assertNull(noVersion, ServerVersion.published(noVersion))
     }
 
     @Test

@@ -56,6 +56,15 @@ const MARKER = ".pocketsk-prebuild";
 const MISSING_DIR = "missing";
 const MISSING_FORMAT = 1;
 
+/**
+ * Packages that build an addon no phone can use, and load without it: no build is looked for, and
+ * none is missed. MissingBuilds names them too, for the records made before.
+ *
+ * - @canboat/canboatjs, one of signalk-server's own packages: its addon opens SocketCAN interfaces,
+ *   which Android keeps from apps; everything else in it works without.
+ */
+const NOT_NEEDED = ["@canboat/canboatjs"];
+
 /** The only files a build may hold: addons straight under build/Release. */
 const ADDON_FILE = /^build\/Release\/[A-Za-z0-9_.+-]+\.node$/;
 
@@ -417,7 +426,7 @@ async function place(root, options = {}) {
       result.failed.push(`the list of packages without a build could not be written: ${e.message}`);
     }
   };
-  const wanting = findAddons(root).filter((a) => !hasOwnBuild(a.dir, o));
+  const wanting = findAddons(root).filter((a) => !NOT_NEEDED.includes(a.name) && !hasOwnBuild(a.dir, o));
   if (wanting.length === 0) {
     record();
     return result;

@@ -75,6 +75,17 @@ class MissingBuildsTest {
     }
 
     @Test
+    fun aPackageNoPhoneNeedsABuildOfIsNotMissing() {
+        val usb = pkg("usb", "2.9.0")
+        val dir = File(tmp.root, MissingBuilds.DIR).apply { mkdirs() }
+        File(dir, "a.json").writeText(record("/a", listOf(pkg("@canboat/canboatjs", "3.20.0"), usb)))
+        assertEquals(listOf(usb), MissingBuilds.read(dir))
+        val js = File(System.getProperty("pocketsk.npmToolsDir") ?: error("pocketsk.npmToolsDir not set by the build"), "prebuilds.js").readText()
+        val names = MissingBuilds.NOT_NEEDED.joinToString(", ") { "\"$it\"" }
+        assertTrue(js.contains("const NOT_NEEDED = [$names];"))
+    }
+
+    @Test
     fun theRequestIsANewIssueHereWithItsTitleAndText() {
         val url = MissingBuilds.requestUrl(MissingBuilds.Missing("@canboat/socketcan", "1.0.0", "/d"), "1.250", "24.20.0-0")
         assertTrue(url, url.startsWith("https://github.com/KEGustafsson/signalk-server-android/issues/new?title="))

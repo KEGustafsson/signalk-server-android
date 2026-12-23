@@ -3,6 +3,7 @@ package fi.pocketsk.node
 import java.io.DataInputStream
 import java.io.EOFException
 import java.io.File
+import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -19,6 +20,8 @@ import java.util.zip.GZIPInputStream
  * loudly instead of unpacking into something half there. Every path is checked to stay inside
  * the destination, because an entry named `../../shared_prefs/x.xml` would otherwise write over
  * the app's own state.
+ *
+ * It also looks into a package the owner picked, before anything makes room for it ([look]).
  */
 object Tar {
 
@@ -39,13 +42,83 @@ object Tar {
     fun extract(input: InputStream, dest: File, stripComponents: Int = 0): Int {
         require(stripComponents >= 0) { "stripComponents must not be negative" }
         val root = dest.canonicalFile.apply { mkdirs() }
-        val data = DataInputStream(input)
+        var files = 0
+        entries(DataInputStream(input)) { data, type, name, size, header ->
+            if (type != FILE && type != FILE_OLD && type != DIRECTORY) throw TarException("$name: entry type '$type' is not supported")
+            val target = resolve(root, name, stripComponents)
+            if (type == DIRECTORY) {
+                target?.mkdirs()
+                skip(data, size)
+            } else if (target == null) {
+                skip(data, size)
+            } else {
+                target.parentFile?.mkdirs()
+                target.outputStream().use { out -> copy(data, out, size) }
+                skipPadding(data, size)
+                val mode = octal(header, MODE_OFFSET, MODE_LENGTH, "mode")
+                if ((mode and EXEC_BITS) != 0L) target.setExecutable(true)
+                files++
+            }
+        }
+        return files
+    }
+
+    /**
+     * Looks into the package in the gzip-compressed tar read from [input] for the files at [paths]
+     * in it: those it holds, with their text, which is left empty for one over a megabyte, and for
+     * all without [text], when it only matters that they are there. As npm does, the first part of every name is dropped, whatever it is (`package/` in npm's own). Reads
+     * [input] to its end and writes nothing, so an archive that is cut off or damaged throws an
+     * [IOException] here, before anyone counts on it, and so does one that unpacks to more than
+     * [limit] bytes, which no package does.
+     */
+    fun look(input: InputStream, paths: Set<String>, text: Boolean = true, limit: Long = MAX_UNPACKED): Map<String, String> {
+        val unzipped = Limited(GZIPInputStream(input, BUFFER), limit)
+        val found = mutableMapOf<String, String>()
+        entries(DataInputStream(unzipped)) { data, type, name, size, _ ->
+            val path = name.split('/').drop(1).filter { it.isNotEmpty() && it != "." }.joinToString("/")
+            val asked = (type == FILE || type == FILE_OLD) && path in paths
+            if (asked && text && size <= MAX_TEXT) {
+                found[path] = String(ByteArray(size.toInt()).also { data.readFully(it) }, Charsets.UTF_8)
+                skipPadding(data, size)
+            } else {
+                if (asked) found[path] = ""
+                skip(data, size)
+            }
+        }
+        // The checksum of it all comes last.
+        val rest = ByteArray(BUFFER)
+        do {
+            val n = unzipped.read(rest)
+        } while (n >= 0)
+        return found
+    }
+
+    /** [input], which fails once more than [limit] bytes came out of it: a small gzip file can unpack without end. */
+    private class Limited(input: InputStream, private val limit: Long) : FilterInputStream(input) {
+        private var count = 0L
+
+        override fun read(): Int = super.read().also { if (it >= 0) counted(1) }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { if (it > 0) counted(it) }
+
+        private fun counted(n: Int) {
+            count += n
+            if (count > limit) throw TarException("archive unpacks to more than $limit bytes")
+        }
+    }
+
+    /**
+     * Goes through the archive in [data], handing [onEntry] each entry's type, its whole name, its
+     * size and its header, with [data] at its contents, which it reads or skips, padding included.
+     * The records that carry a long name, or the size again, are read here.
+     */
+    private fun entries(data: DataInputStream, onEntry: (DataInputStream, Char, String, Long, ByteArray) -> Unit) {
         val header = ByteArray(BLOCK)
         var longName: String? = null
-        var files = 0
+        var longSize: Long? = null
         while (true) {
             if (!readBlock(data, header)) throw TarException("archive ends without an end-of-archive block")
-            if (header.all { it == 0.toByte() }) return files
+            if (header.all { it == 0.toByte() }) return
             verifyChecksum(header)
             val type = header[TYPE_OFFSET].toInt().toChar()
             val size = octal(header, SIZE_OFFSET, SIZE_LENGTH, "size")
@@ -55,28 +128,22 @@ object Tar {
                     if (size > MAX_METADATA) throw TarException("$headerName: a ${size}-byte name record is not a name")
                     val body = ByteArray(size.toInt()).also { data.readFully(it) }
                     skipPadding(data, size)
-                    longName = if (type == PAX) paxPath(body) ?: longName else cString(body, 0, body.size)
-                }
-                PAX_GLOBAL -> skip(data, size)
-                FILE, FILE_OLD, DIRECTORY -> {
-                    val name = longName ?: headerName
-                    longName = null
-                    val target = resolve(root, name, stripComponents)
-                    if (type == DIRECTORY) {
-                        target?.mkdirs()
-                        skip(data, size)
-                    } else if (target == null) {
-                        skip(data, size)
+                    if (type == PAX) {
+                        val records = pax(body)
+                        records["path"]?.let { longName = it }
+                        records["size"]?.let { longSize = it.toLongOrNull()?.takeIf { n -> n >= 0 } ?: throw TarException("$headerName: size '$it' is no size") }
                     } else {
-                        target.parentFile?.mkdirs()
-                        target.outputStream().use { out -> copy(data, out, size) }
-                        skipPadding(data, size)
-                        val mode = octal(header, MODE_OFFSET, MODE_LENGTH, "mode")
-                        if ((mode and EXEC_BITS) != 0L) target.setExecutable(true)
-                        files++
+                        longName = cString(body, 0, body.size)
                     }
                 }
-                else -> throw TarException("${longName ?: headerName}: entry type '$type' is not supported")
+                PAX_GLOBAL -> skip(data, size)
+                else -> {
+                    val name = longName ?: headerName
+                    val realSize = longSize ?: size
+                    longName = null
+                    longSize = null
+                    onEntry(data, type, name, realSize, header)
+                }
             }
         }
     }
@@ -103,19 +170,27 @@ object Tar {
         return if (prefix.isEmpty()) name else "$prefix/$name"
     }
 
-    /** The `path` record of a pax extended header (`<len> path=<value>\n`), if it has one. */
-    internal fun paxPath(body: ByteArray): String? {
+    /**
+     * The records of a pax extended header (`<len> <key>=<value>\n` each), the last of a key
+     * counting. npm's packer writes the size among them with every name too long for the header. A
+     * record that is not one is damage: passed over, the entry would go by another name than its
+     * own.
+     */
+    internal fun pax(body: ByteArray): Map<String, String> {
+        val records = mutableMapOf<String, String>()
         var i = 0
         while (i < body.size) {
-            val space = (i until body.size).firstOrNull { body[it] == ' '.code.toByte() } ?: break
-            val len = String(body, i, space - i, Charsets.US_ASCII).toIntOrNull() ?: break
-            if (len <= 0 || i + len > body.size) break
-            val record = String(body, space + 1, i + len - space - 1, Charsets.UTF_8).removeSuffix("\n")
+            val space = (i until body.size).firstOrNull { body[it] == ' '.code.toByte() } ?: body.size
+            val len = String(body, i, space - i, Charsets.US_ASCII).toIntOrNull()
+            // It counts the whole record, itself included, so it reaches past the space, and not past the body.
+            if (len == null || len <= space - i || len > body.size - i) throw TarException("a name record is damaged")
+            val record = String(body, space + 1, i + len - space - 1, Charsets.UTF_8)
             val eq = record.indexOf('=')
-            if (eq > 0 && record.substring(0, eq) == "path") return record.substring(eq + 1)
+            if (eq <= 0 || !record.endsWith('\n')) throw TarException("a name record is damaged")
+            records[record.substring(0, eq)] = record.substring(eq + 1).removeSuffix("\n")
             i += len
         }
-        return null
+        return records
     }
 
     /** The header checksum: the byte sum with the checksum field counted as spaces. */
@@ -132,7 +207,8 @@ object Tar {
     private fun octal(header: ByteArray, offset: Int, length: Int, field: String): Long {
         val text = cString(header, offset, length).trim()
         if (text.isEmpty()) return 0
-        return text.toLongOrNull(8) ?: throw TarException("${cString(header, 0, NAME_LENGTH)}: $field '$text' is not octal")
+        // A sign is a digit to Kotlin, and none here: a size below nothing is no size.
+        return text.toLongOrNull(8)?.takeIf { it >= 0 } ?: throw TarException("${cString(header, 0, NAME_LENGTH)}: $field '$text' is not octal")
     }
 
     private fun cString(bytes: ByteArray, offset: Int, length: Int): String {
@@ -185,6 +261,10 @@ object Tar {
     private const val BUFFER = 1 shl 16
     /** Larger than any path a pax or GNU name record would hold; anything bigger is not one. */
     private const val MAX_METADATA = 1L shl 16
+    /** Far larger than any file whose text is asked for: signalk-server's package.json is 8 KB. */
+    private const val MAX_TEXT = 1L shl 20
+    /** Signalk-server unpacks to 24 MB; one with all its dependencies in it to some hundreds. */
+    private const val MAX_UNPACKED = 1L shl 30
     private const val EXEC_BITS = 0b001_001_001L
     private const val NAME_LENGTH = 100
     private const val MODE_OFFSET = 100

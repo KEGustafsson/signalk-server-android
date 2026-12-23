@@ -1,5 +1,12 @@
 package fi.pocketsk.install
 
+import fi.pocketsk.bridge.Json
+import fi.pocketsk.node.NodeRuntime
+import fi.pocketsk.node.Tar
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.net.URI
 import java.net.URISyntaxException
 
@@ -81,6 +88,82 @@ internal object VersionChoices {
         if (!uri.scheme.equals("https", ignoreCase = true) || uri.host.isNullOrEmpty()) return null
         return t
     }
+
+    /**
+     * The name a picked file called [shown] is kept and given to npm under: nothing that means
+     * something in a path or an argument, and an ending npm takes for a package's (a path without
+     * one it takes for a directory), which a browser or a file manager may have changed.
+     */
+    fun fileName(shown: String?): String {
+        val name = shown.orEmpty().replace(UNSAFE_NAME, "_").trim('.', '_').ifEmpty { "signalk-server" }
+        return if (PACKAGE_NAME.containsMatchIn(name)) name else "$name.tgz"
+    }
+
+    /**
+     * Copies a picked file, as long as it can be a server's `.tgz`: false, with the rest of it left
+     * unread, once it is seen not to begin like one or to be larger than any, or is no longer
+     * [wanted]. Any file can be picked, a film of some gigabytes too.
+     */
+    fun copyPackage(from: InputStream, to: OutputStream, limit: Long = MAX_PACKAGE, wanted: () -> Boolean = { true }): Boolean {
+        // An end is -1, no gzip either.
+        val head = ByteArray(2) { from.read().toByte() }
+        if (head[0] != 0x1f.toByte() || head[1] != 0x8b.toByte()) return false
+        to.write(head)
+        var size = head.size.toLong()
+        val buffer = ByteArray(1 shl 16)
+        while (true) {
+            val n = from.read(buffer)
+            if (n < 0) return true
+            size += n
+            if (size > limit || !wanted()) return false
+            to.write(buffer, 0, n)
+        }
+    }
+
+    /**
+     * Whether [tgz] is there and is a whole signalk-server that can start: no other package can run
+     * here, nor one packed from its sources before they were built, and npm installs none without a
+     * version.
+     */
+    fun isServer(tgz: File): Boolean = try {
+        fun look(paths: Set<String>, text: Boolean) = tgz.inputStream().use { Tar.look(it, paths, text) }
+        val own = look(setOf(PACKAGE_JSON, NodeRuntime.SERVER_MAIN), text = true)
+        val json = own[PACKAGE_JSON]?.let(Json::parse) as? Map<*, *>
+        val loaded = own[NodeRuntime.SERVER_MAIN]?.let(::loadedBy)
+        json?.get("name") == InstallManager.PACKAGE &&
+            (json["version"] as? String)?.let(ServerVersion::parse) != null &&
+            !loaded.isNullOrEmpty() && look(loaded.flatten().toSet(), text = false).keys.let { there -> loaded.all { places -> places.any(there::contains) } }
+    } catch (_: IOException) {
+        false
+    } catch (_: Json.ParseException) {
+        false
+    }
+
+    /**
+     * What signalk-server's start script, [script], loads of its own package, which is what building
+     * it makes: `../dist`, `../lib` in older versions. For each, the places Node looks for it. The
+     * script is asked, not the version, since a test build may keep it elsewhere. Every version's
+     * loads something: a script that does not is no start script, or not one that can be told.
+     */
+    internal fun loadedBy(script: String): List<List<String>> {
+        val code = script.lines().filterNot { it.trimStart().startsWith("//") }.joinToString("\n")
+        return LOADS.findAll(code).toList().map { load ->
+            val path = File(NodeRuntime.SERVER_MAIN).resolveSibling(load.groupValues[1]).normalize().invariantSeparatorsPath
+            listOf(path, "$path.js", "$path.json", "$path/index.js")
+        }
+    }
+
+    private const val PACKAGE_JSON = "package.json"
+
+    /** A file of the package's own that a script loads: `require('../dist')`, or `from '../dist/index.js'`. */
+    private val LOADS = Regex("""\b(?:require|import|from)\s*(?:\(\s*)?['"](\.\.?/[^'"]+)['"]""")
+
+    /** Signalk-server is 8 MB; one packed with all its dependencies in it is some tens. */
+    private const val MAX_PACKAGE = 256L shl 20
+
+    /** What a picked file's name may not carry into a path or an npm argument. */
+    private val UNSAFE_NAME = Regex("[^A-Za-z0-9._-]")
+    private val PACKAGE_NAME = Regex("""(?i)\.(tgz|tar\.gz)$""")
 
     /**
      * [url] as the install history and the install log may keep it: scheme, host and path, without

@@ -11,6 +11,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.util.zip.GZIPOutputStream
 
 /** Unpacking npm-style tarballs, and refusing the archives that would write outside the destination. */
@@ -21,13 +22,13 @@ class TarTest {
     private class TarBuilder {
         private val out = ByteArrayOutputStream()
 
-        fun entry(name: String, body: ByteArray = ByteArray(0), type: Char = '0', mode: Int = 420, prefix: String = "") = apply {
+        fun entry(name: String, body: ByteArray = ByteArray(0), type: Char = '0', mode: Int = 420, prefix: String = "", size: String = "%011o".format(body.size)) = apply {
             val h = ByteArray(512)
             name.toByteArray().copyInto(h, 0)
             "%07o\u0000".format(mode).toByteArray().copyInto(h, 100)
             "%07o\u0000".format(0).toByteArray().copyInto(h, 108)
             "%07o\u0000".format(0).toByteArray().copyInto(h, 116)
-            "%011o\u0000".format(body.size).toByteArray().copyInto(h, 124)
+            "$size\u0000".toByteArray().copyInto(h, 124)
             "%011o\u0000".format(0).toByteArray().copyInto(h, 136)
             h[156] = type.code.toByte()
             "ustar\u000000".toByteArray().copyInto(h, 257)
@@ -166,10 +167,103 @@ class TarTest {
         assertTrue(File(dest, "node_modules/semver/package.json").isFile)   // the bundled dependencies came along
     }
 
+    private fun pax(body: String) = Tar.pax(body.toByteArray())
+
     @Test
-    fun paxPathIsFoundAmongOtherRecords() {
-        val body = "20 mtime=1700000000\n17 path=a/b/c.js\n".toByteArray()
-        assertEquals("a/b/c.js", Tar.paxPath(body))
-        assertNull(Tar.paxPath("20 mtime=1700000000\n".toByteArray()))
+    fun paxRecordsAreReadTheLastOfAKeyCounting() {
+        assertEquals(mapOf("mtime" to "1700000000", "path" to "a/b/c.js"), pax("20 mtime=1700000000\n17 path=a/b/c.js\n"))
+        assertEquals(mapOf("path" to "b=c"), pax("10 path=a\n12 path=b=c\n"))
+        assertEquals(emptyMap<String, String>(), pax(""))
+    }
+
+    @Test
+    fun aPaxRecordThatIsNotOneIsDamage() {
+        assertEquals(mapOf("path" to "a"), pax("10 path=a\n"))
+        val damaged = listOf("1", "0", "-5", "11", "99", "${Int.MAX_VALUE}", "x", "").map { "$it path=a\n" } +
+            listOf("9", "10 pathxa\n", "10 =path=\n", "9 path=a", "3 \n")
+        for (record in damaged) {
+            for (before in listOf("", "20 mtime=1700000000\n", "10 path=a\n")) {
+                assertThrows("$before$record", Tar.TarException::class.java) { pax(before + record) }
+            }
+        }
+        // Not by the name in the entry's own header, which would do.
+        val tgz = TarBuilder().entry("PaxHeader", "1 path=bad\n".toByteArray(), type = 'x').file("package/package.json", "own").tgz()
+        assertThrows(Tar.TarException::class.java) { packageJson(tgz) }
+    }
+
+    @Test
+    fun aPaxSizeCountsOverTheHeadersOwn() {
+        fun packed(record: String) = TarBuilder().entry("PaxHeader", record.toByteArray(), type = 'x')
+            .entry("package/package.json", "own".toByteArray(), size = "00000000000").file("package/next", "x").tgz()
+        assertEquals("own", packageJson(packed("10 size=3\n")))
+        for (size in listOf("11 size=-3\n", "10 size=x\n", "9 size=\n")) {
+            assertThrows(size, Tar.TarException::class.java) { packageJson(packed(size)) }
+        }
+    }
+
+    @Test
+    fun aSizeBelowNothingIsRefusedLikeAnyDamage() {
+        for (type in listOf('0', '5', 'x', 'g', 'L')) {
+            val tgz = TarBuilder().entry("package/package.json", type = type, size = "-0000000001").tgz()
+            assertThrows("$type", Tar.TarException::class.java) { packageJson(tgz) }
+        }
+    }
+
+    private fun packageJson(bytes: ByteArray) = Tar.look(ByteArrayInputStream(bytes), setOf("package.json"))["package.json"]
+
+    @Test
+    fun findsThePackagesOwnPackageJsonWhateverItsDirectoryIsCalled() {
+        val long = "package/" + "d/".repeat(60) + "package.json"
+        val npm = TarBuilder()
+            .file("package/examples/one/package.json", "example")
+            .pax(long).file("cut", "long")
+            .entry("package/link", type = '2')
+            .file("package/package.json", "own")
+            .file("package/test/package.json", "test")
+        assertEquals("own", packageJson(npm.tgz()))
+        assertEquals("built", packageJson(TarBuilder().file("signalk-server-abc123/package.json", "built").tgz()))
+        assertNull(packageJson(TarBuilder().file("package.json", "bare").file("package/index.js", "x").tgz()))
+        // Packed as `tar czf x.tgz .` does: npm drops the first part of a name, here the dot.
+        assertEquals("dotted", packageJson(TarBuilder().file("./package.json", "dotted").tgz()))
+        assertNull(packageJson(TarBuilder().file("./package/package.json", "too deep").tgz()))
+        assertNull(packageJson(TarBuilder().tgz()))
+    }
+
+    @Test
+    fun tellsWhichOfTheFilesAskedAboutThePackageHolds() {
+        val tgz = TarBuilder()
+            .file("package/bin/run", "go").file("package/other", "x").entry("package/lib", type = '5')
+            .file("package/large.js", "x".repeat((1 shl 20) + 1))
+            .entry("package/link", type = '2').file("package/deep/dist/index.js", "x").file("package/package.json", "own")
+            .tgz()
+        val found = Tar.look(ByteArrayInputStream(tgz), setOf("bin/run", "large.js", "lib", "link", "dist/index.js", "package.json"))
+        assertEquals(mapOf("bin/run" to "go", "large.js" to "", "package.json" to "own"), found)
+        assertEquals(mapOf("bin/run" to "", "large.js" to ""), Tar.look(ByteArrayInputStream(tgz), setOf("bin/run", "large.js", "gone"), text = false))
+    }
+
+    @Test
+    fun aPackageThatUnpacksToMoreThanAnyDoesIsRefusedBeforeItsEnd() {
+        val tar = TarBuilder().file("package/package.json", "own").file("package/zeros", "0".repeat(100_000))
+        val size = tar.tar().size.toLong()
+        assertEquals(emptyMap<String, String>(), Tar.look(ByteArrayInputStream(tar.tgz()), emptySet(), limit = size))
+        assertThrows(Tar.TarException::class.java) { Tar.look(ByteArrayInputStream(tar.tgz()), emptySet(), limit = size - 1) }
+        // One that never ends, too: what follows the archive counts.
+        val endless = tar.tar() + ByteArray(1 shl 20)
+        val tgz = ByteArrayOutputStream().also { b -> GZIPOutputStream(b).use { it.write(endless) } }.toByteArray()
+        assertThrows(Tar.TarException::class.java) { Tar.look(ByteArrayInputStream(tgz), emptySet(), limit = size + 1000) }
+    }
+
+    @Test
+    fun aPackageCutOffOrDamagedIsNoPackage() {
+        val whole = TarBuilder().file("package/package.json", "own").file("package/data", "0123456789".repeat(2000)).tgz()
+        for (length in listOf(2, 40, whole.size / 2, whole.size - 9, whole.size - 1)) {
+            assertThrows("$length of ${whole.size}", IOException::class.java) { packageJson(whole.copyOf(length)) }
+        }
+        // Its checksum, eight bytes from the end, no longer fits what is in it.
+        val damaged = whole.copyOf().also { it[whole.size - 8] = (it[whole.size - 8] + 1).toByte() }
+        assertThrows(IOException::class.java) { packageJson(damaged) }
+        assertThrows("gzip, but no tar", IOException::class.java) {
+            packageJson(ByteArrayOutputStream().also { b -> GZIPOutputStream(b).use { it.write("a letter, not a package".toByteArray()) } }.toByteArray())
+        }
     }
 }

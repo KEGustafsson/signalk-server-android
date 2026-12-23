@@ -1,5 +1,7 @@
 package fi.pocketsk.install
 
+import fi.pocketsk.bridge.Json
+
 /**
  * A signalk-server version as npm publishes it, `MAJOR.MINOR.PATCH[-PRERELEASE][+BUILD]`, ordered
  * the way semver orders it, so the installer can offer the newest stable release first and keep
@@ -35,14 +37,16 @@ internal data class ServerVersion(
     override fun toString(): String = text
 
     companion object {
-        private val PATTERN = Regex("""^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$""")
+        /** A part of what a prerelease adds to the numbers: a number, as strict as theirs, or a word. */
+        private const val PRE = """(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)"""
+
+        private val PATTERN = Regex("""^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-($PRE(?:\.$PRE)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$""")
 
         /** Null for anything npm would not call a version. */
         fun parse(text: String): ServerVersion? {
             val m = PATTERN.matchEntire(text.trim()) ?: return null
             val (major, minor, patch, pre) = m.destructured
             val ids = if (pre.isEmpty()) emptyList() else pre.split('.')
-            if (ids.any { it.isEmpty() }) return null
             return ServerVersion(
                 major.toIntOrNull() ?: return null,
                 minor.toIntOrNull() ?: return null,
@@ -51,6 +55,47 @@ internal data class ServerVersion(
                 text.trim(),
             )
         }
+
+        /**
+         * The versions in [output], all that `npm view signalk-server versions --json` printed, or
+         * null when it holds no whole list, or none with a version in it. Warnings are printed
+         * among it (npm's own, Node's, Android's linker's), and one line of those must not cost the
+         * owner the list ([listed]).
+         */
+        fun published(output: String): List<String>? {
+            val whole = try {
+                Json.parse(output)
+            } catch (_: Json.ParseException) {
+                null
+            }
+            val versions = if (whole is List<*>) whole.map { it as? String ?: return null } else listed(output.lines().map { it.trim() })
+            return versions?.takeIf { list -> list.any { parse(it) != null } }
+        }
+
+        /**
+         * npm's array out of the [lines] of its output, or null unless every line of it is there
+         * and whole: npm writes it with a version on each line, a comma after all but the last. A line among
+         * them that is not one is passed over only when nothing of the array can be in it: a
+         * warning is a sentence, while an entry of any kind has a comma at its end (all but the
+         * last, without which the one before it has one too many), and one word alone may be what is
+         * left of a version. A list short of a version would be kept as the newest news, and say
+         * that an old server is up to date.
+         */
+        private fun listed(lines: List<String>): List<String>? {
+            val first = lines.indexOf("[")
+            val last = lines.lastIndexOf("]")
+            if (first < 0 || last < first) return null
+            val (own, others) = lines.subList(first + 1, last).partition { LISTED.matches(it) }
+            if (others.any { '"' in it || ENTRY.matches(it) }) return null
+            val inOrder = own.indices.all { own[it].endsWith(',') == (it < own.lastIndex) }
+            return own.map { it.removeSuffix(",").trim('"') }.takeIf { list -> inOrder && list.all { parse(it) != null } }
+        }
+
+        /** What may be an entry of an array, or what is left of one. */
+        private val ENTRY = Regex("\\S+|.*,")
+
+        /** A version on a line of its own in npm's array. */
+        private val LISTED = Regex("\"[^\"\\\\]+\",?")
 
         /**
          * What `npm view signalk-server versions --json` lists, parsed, newest first; betas only

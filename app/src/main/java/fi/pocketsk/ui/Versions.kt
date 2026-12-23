@@ -43,8 +43,8 @@ private const val FROM_WEB = "\u0000web"
 /**
  * Which version to install, for the setup wizard and the Updates card's "Other versions" (docs/PLAN.md
  * §5.3, §8.1, §16 15): npm's releases newest first, the beta and test releases too when asked for,
- * each saying what it is ([VersionChoices]); a `.tgz` made by `npm pack` on any computer, for a boat
- * with no internet; or the web address of a `.tgz` build. Before the button, what the pick means:
+ * each saying what it is ([VersionChoices]); a `.tgz` made by `npm pack` on any computer, a test
+ * build say; or the web address of a `.tgz` build. Before the button, what the pick means:
  * a beta is for trying out, the version running is installed again, the kept one is a rollback
  * away, and one rolled back on this phone is installed only when asked twice.
  *
@@ -102,6 +102,7 @@ internal fun VersionChooser(
         })
         if (choice == FROM_FILE) {
             TextButton(onClick = actions::pickTarball) { Text(stringResource(R.string.setup_version_file_pick)) }
+            Text(stringResource(R.string.setup_version_file_hint), style = MaterialTheme.typography.bodySmall)
         }
         Pick(stringResource(R.string.versions_web), selected = choice == FROM_WEB, onSelect = { picked = FROM_WEB })
         if (choice == FROM_WEB) {

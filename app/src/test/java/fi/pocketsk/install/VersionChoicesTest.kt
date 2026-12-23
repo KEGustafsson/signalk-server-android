@@ -3,12 +3,23 @@ package fi.pocketsk.install
 import fi.pocketsk.install.InstallHistory.Entry
 import fi.pocketsk.install.InstallHistory.Outcome
 import fi.pocketsk.install.VersionChoices.Note
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.zip.GZIPOutputStream
 
 /** The versions the Updates card and the wizard list, and what each says. */
 class VersionChoicesTest {
+    @get:Rule val tmp = TemporaryFolder()
+
     private val available = listOf("2.33.0", "2.35.1", "2.36.0-beta.1", "2.34.0", "2.3.0-canboatv2.1")
         .mapNotNull(ServerVersion::parse)
     private val none = InstallHistory()
@@ -133,5 +144,110 @@ class VersionChoicesTest {
             "fetch failed: \"https://example.org:8443/a.tgz (redirected)",
             VersionChoices.redact("fetch failed: \"https://example.org:8443/a.tgz#frag\" (redirected)"),
         )
+    }
+
+    @Test
+    fun aPickedFileKeepsItsNameAndEndsAsNpmExpects() {
+        assertEquals("signalk-server-2.38.0.tgz", VersionChoices.fileName("signalk-server-2.38.0.tgz"))
+        assertEquals("signalk-server.TAR.GZ", VersionChoices.fileName("signalk-server.TAR.GZ"))
+        assertEquals("signalk-server-2.38.0__1.tgz", VersionChoices.fileName("signalk-server-2.38.0 (1.tgz"))
+        assertEquals("signalk-server-2.38.0.tgz.bin.tgz", VersionChoices.fileName("signalk-server-2.38.0.tgz.bin"))
+        assertEquals("etc_passwd.tgz", VersionChoices.fileName("../etc/passwd"))
+        for (nameless in listOf(null, "", "..", "___")) assertEquals("signalk-server.tgz", VersionChoices.fileName(nameless))
+    }
+
+    private fun copied(picked: ByteArray, limit: Long = 1000): ByteArray? {
+        val out = ByteArrayOutputStream()
+        return if (VersionChoices.copyPackage(ByteArrayInputStream(picked), out, limit)) out.toByteArray() else null
+    }
+
+    @Test
+    fun aPickedFileIsCopiedOnlyWhileItCanBeAPackage() {
+        val tgz = byteArrayOf(0x1f, 0x8b.toByte()) + ByteArray(200_000) { it.toByte() }
+        assertArrayEquals(tgz, copied(tgz, limit = tgz.size.toLong()))
+        assertNull("larger than any", copied(tgz, limit = tgz.size - 1L))
+        for (other in listOf("PK and the rest of a zip".toByteArray(), ByteArray(2), byteArrayOf(0x1f), ByteArray(0))) {
+            assertNull(copied(other))
+        }
+        val film = ByteArrayInputStream(ByteArray(1000))
+        assertFalse(VersionChoices.copyPackage(film, ByteArrayOutputStream()))
+        assertEquals("the rest of it is not read", 998, film.available())
+        var asked = 0
+        val replaced = ByteArrayInputStream(tgz)
+        assertFalse(VersionChoices.copyPackage(replaced, ByteArrayOutputStream()) { ++asked < 2 })
+        assertTrue("nor that of one no longer wanted", replaced.available() > 0)
+    }
+
+    /** A `.tgz` with [files], a name in the archive to its text each. */
+    private fun tgz(vararg files: Pair<String, String>): ByteArray {
+        val out = ByteArrayOutputStream()
+        GZIPOutputStream(out).use { gz ->
+            for ((name, text) in files) {
+                val body = text.toByteArray()
+                val header = ByteArray(512)
+                name.toByteArray().copyInto(header, 0)
+                "%011o".format(body.size).toByteArray().copyInto(header, 124)
+                header[156] = '0'.code.toByte()
+                // The checksum counts its own eight bytes as spaces.
+                "%06o".format(header.sumOf { it.toInt() and 0xff } + 8 * ' '.code).toByteArray().copyInto(header, 148)
+                gz.write(header)
+                gz.write(body.copyOf((body.size + 511) / 512 * 512))
+            }
+            gz.write(ByteArray(1024))
+        }
+        return out.toByteArray()
+    }
+
+    private fun isServer(bytes: ByteArray) = VersionChoices.isServer(tmp.newFile().apply { writeBytes(bytes) })
+
+    @Test
+    fun onlyAWholeSignalkServerThatWasBuiltIsTaken() {
+        val json = "package/package.json" to """{ "name": "signalk-server", "version": "2.38.2", "dependencies": { "a": "1" } }"""
+        val start = "package/bin/signalk-server" to "#!/usr/bin/env node\nconst Server = require('../dist')\nnew Server().start()\n"
+        val built = "package/dist/index.js" to "x"
+        assertTrue(isServer(tgz(json, start, built)))
+        val older = "package/bin/signalk-server" to "const Server = require('../lib')"
+        assertTrue("built as versions before `dist` are", isServer(tgz(json, older, "package/lib/index.js" to "x")))
+        assertFalse("another version's build", isServer(tgz(json, start, "package/lib/index.js" to "x")))
+        assertTrue("a test build's own place", isServer(tgz(json, "package/bin/signalk-server" to "require(\"./../out/main\")", "package/out/main.js" to "x")))
+        assertFalse("loads nothing", isServer(tgz(json, "package/bin/signalk-server" to "require('http')", built)))
+        assertFalse("does not say what", isServer(tgz(json, "package/bin/signalk-server" to "require(path.join(root, 'dist'))", built)))
+        assertFalse("its name alone", isServer(tgz(json)))
+        assertFalse("packed before it was built", isServer(tgz(json, start, "package/src/index.ts" to "x")))
+        assertFalse("nothing to start", isServer(tgz(json, built)))
+        assertFalse("an empty start script", isServer(tgz(json, "package/bin/signalk-server" to " \n", built)))
+        assertFalse("one too large to be one", isServer(tgz(json, "package/bin/signalk-server" to "//" + "x".repeat(1 shl 20), built)))
+        assertFalse("a package.json alone", isServer(tgz(json, start, "package/dist/package.json" to """{"main":"server.js"}""")))
+        assertFalse("no package.json", isServer(tgz(start, built)))
+        for (
+            other in listOf(
+                "", "{", "[]", "{}", """{"name":"signalk-charts","version":"2.38.2"}""", """{"name":["signalk-server"],"version":"2.38.2"}""",
+                """{"name":"signalk-server"}""", """{"name":"signalk-server","version":""}""", """{"name":"signalk-server","version":2}""",
+            )
+        ) {
+            assertFalse(other, isServer(tgz("package/package.json" to other, start, built)))
+        }
+        val whole = tgz(json, start, built)
+        assertFalse("cut off", isServer(whole.copyOf(whole.size - 1)))
+        assertFalse("no archive", isServer("a letter".toByteArray()))
+        assertFalse("gone since it was picked", VersionChoices.isServer(File(tmp.root, "gone.tgz")))
+    }
+
+    /** A script may be a megabyte: a pattern with two ways through the same spaces would take an hour. */
+    @Test(timeout = 10_000)
+    fun aStartScriptOfSpacesIsReadAtOnce() {
+        assertEquals(emptyList<List<String>>(), VersionChoices.loadedBy("require" + " ".repeat(1 shl 20)))
+        assertEquals(1, VersionChoices.loadedBy("require" + "\n".repeat(1 shl 19) + "(" + " ".repeat(1 shl 19) + "'../dist')").size)
+    }
+
+    @Test
+    fun aStartScriptSaysWhatItLoads() {
+        fun first(script: String) = VersionChoices.loadedBy(script).map { it.first() }
+        assertEquals(listOf("dist"), first("const Server = require('../dist')"))
+        assertEquals(listOf("dist/index.js", "bin/env"), first("import Server from \"../dist/index.js\"\nawait import( './env' )"))
+        assertEquals(listOf("a", "b"), first("require('../a'); require('../b/')"))
+        assertEquals("over more than a line", listOf("dist"), first("require(\n  // built\n  '../dist'\n)"))
+        assertEquals(emptyList<String>(), first("require('http')\n  // require('../lib')\nconst from = '../x'"))
+        assertEquals(listOf("dist", "dist.js", "dist.json", "dist/index.js"), VersionChoices.loadedBy("require('../dist')").single())
     }
 }

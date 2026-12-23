@@ -76,6 +76,15 @@ internal object Failure {
         else -> null
     }
 
+    /** npm ended well, but its answer, all of it in [said], could not be read. */
+    fun npmUnreadable(said: String): String = say(npmUnreadablePhrase(said))
+
+    /** Which sentence an unreadable answer gets, with as much of [said] as a screen has room for, on one line. */
+    fun npmUnreadablePhrase(said: String): Phrase {
+        val text = said.trim().replace(SPACES, " ").take(MAX_SAID)
+        return if (text.isEmpty()) Phrase.Words(R.string.failure_npm_silent) else Phrase.Words(R.string.failure_npm_unreadable, text)
+    }
+
     /** For an exception that carries no message at all. */
     val UNKNOWN: String get() = say(Phrase.Words(R.string.failure_unknown))
 
@@ -99,6 +108,8 @@ internal object Failure {
     /** The host Android's resolver names in quotes: `Unable to resolve host "registry.npmjs.org": …`. */
     private fun host(message: String?): String? = message?.let { QUOTED.find(it)?.groupValues?.get(1) }
 
+    private const val MAX_SAID = 200
+    private val SPACES = Regex("\\s+")
     private val QUOTED = Regex("\"([^\"]+)\"")
     private val NPM_CODE = Regex("""^npm (?:error|ERR!) code (E[A-Z_]+)\b""")
 }

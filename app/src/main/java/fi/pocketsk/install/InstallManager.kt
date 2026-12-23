@@ -3,6 +3,7 @@ package fi.pocketsk.install
 import android.content.Context
 import android.system.ErrnoException
 import android.system.Os
+import fi.pocketsk.R
 import fi.pocketsk.net.Failure
 import fi.pocketsk.node.NodeProcess
 import fi.pocketsk.node.NodeRuntime
@@ -62,7 +63,10 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
         /** The npm registry: [version], or the latest release when null. */
         data class Registry(val version: String? = null) : Source
 
-        /** A `.tgz` made by `npm pack` on any machine, for a boat with no internet (sideload). */
+        /**
+         * A `.tgz` made by `npm pack` on any machine (sideload): the server without the packages it
+         * depends on, which npm still downloads.
+         */
         data class Tarball(val file: File) : Source
 
         /**
@@ -279,6 +283,9 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
             (source as? Source.Registry)?.version?.let { if (!allowBad && readHistory().isBad(it)) return refused(it) }
             runtime.ensureExtracted()
             checkOldRun()
+            // Looked at when it was picked, and again now that the kept version is about to go: it
+            // lies in the cache, which Android may have cleared since.
+            if (source is Source.Tarball && !VersionChoices.isServer(source.file)) return fail(app.getString(R.string.install_file_gone))
             val dir = slotDir(slot)
             // Before the wipe: from here until the trial run passes, the slot is no version.
             val marker = installingMarker(slot)
@@ -553,11 +560,9 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
         if (code != 0) {
             throw IOException(if (code == null) "npm view ran out of time" else npmError ?: "npm view failed with exit code $code")
         }
-        return try {
-            JSONArray(out.toString()).let { a -> List(a.length()) { a.getString(it) } }
-        } catch (e: JSONException) {
-            throw IOException("npm view gave no version list", e)
-        }
+        // With what npm said instead, which is all there is to find the reason by.
+        return ServerVersion.published(out.toString())
+            ?: throw IOException(Failure.npmUnreadable(VersionChoices.redact(out.toString())))
     }
 
     private fun readVersions(): Pair<Long, List<String>>? = try {

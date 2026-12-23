@@ -6,6 +6,7 @@
     { "name": "sqlite3", "versions": ["5.x"] },
     { "name": "bufferutil", "versions": ["4.x"] },
     { "name": "utf-8-validate", "versions": ["6.x"] },
+    { "name": "@canboat/canboatjs", "skip": "its addon is for SocketCAN, which Android keeps from apps; the package loads without it (NOT_NEEDED in runtime-tools/npm/prebuilds.js)" },
     { "name": "@abandonware/noble", "versions": ["1.9.x"], "skip": "needs BlueZ; the preload's node-ble stand-in serves Bluetooth LE instead" }
   ]
 }

@@ -181,7 +181,7 @@ Order of preference, all producing the same slot layout:
 
 1. **npm registry** (default): `npm install -g --prefix <slot> signalk-server@<version> --omit=dev`. Global, as on a Pi, not a local install into the slot: a local install hoists signalk-server's dependencies to `<slot>/node_modules`, and the server looks for `@signalk/server-admin-ui` under its own `node_modules`, so the admin UI answers 500 (seen on desktop, 2026-10-17). Global keeps them nested, in `<slot>/lib/node_modules/signalk-server`.
 2. **GitHub release tarball** mirror (if registry unreachable or rate-limited).
-3. **Sideload** via Storage Access Framework: user picks a `.tgz` produced by `npm pack` on any machine. Important for boats with no internet at install time.
+3. **Sideload** via Storage Access Framework: user picks a `.tgz` produced by `npm pack` on any machine: a test build, or a version the registry no longer has. It holds the server without its dependencies, which npm still downloads, so it is no way to install with no internet (issue #59). Any file can be picked, since Android's own type for a `.tgz` varies, so the app looks into it first: it must be a whole signalk-server that was built, because the install takes the room of the slot kept for going back.
 
 ### 5.2 `InstallManager`
 
@@ -397,7 +397,7 @@ The index's checks are `prebuilds/lib.js`'s, which refuses to publish an index t
 |---|---|---|
 | M0 Spikes | §3 | All R1–R6 green on 3 devices |
 | M1 Runtime | §4 | `node-runtime` AAR, `node -v` from a test app |
-| M2 Installer | §5 | Fresh phone → running Signal K from npm in <5 min on Wi-Fi; sideload works offline |
+| M2 Installer | §5 | Fresh phone → running Signal K from npm in <5 min on Wi-Fi; a sideloaded `.tgz` installs |
 | M3 Service | §6 | 48 h soak with sample data, no restarts; App Store install + restart loop works |
 | M4 Bridge | §7 | USB CH340 NMEA 0183 → data in Signal K; phone GNSS shows in Freeboard; anchor alarm wakes a locked phone |
 | M5 UI | §8.1–8.3 | Dock complete, kiosk mode, 1 widget |
