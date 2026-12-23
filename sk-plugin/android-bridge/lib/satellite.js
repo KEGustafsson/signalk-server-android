@@ -435,8 +435,8 @@ class Satellite {
       this.app.handleMessage(this.pluginId, delta);
     } catch (e) {
       this.debug(`satellite: the server refused a delta from ${hostPort(this.target?.url)}: ${e?.message ?? e}`);
-      // It keeps the alarm it had, of which the main server says nothing any more.
-      for (const path of this.changed) this.notices.delete(path);
+      // It keeps the alarm it had, and the main server's may be another one by now.
+      for (const path of this.changed) doubt(this.notices.get(path));
     }
     // Said on its own: this server need not pass on a change to an alarm it has from elsewhere too.
     if (this.changed.length > 0) {
@@ -518,7 +518,7 @@ class Satellite {
     this.write = null;
     for (const n of this.notices.values()) {
       n.id = null;
-      if (n.sound === false) n.sound = null;
+      doubt(n);
     }
     this.report(detail === REFUSED ? "unauthorized" : "unreachable", detail);
     if (detail !== REFUSED) {
@@ -585,6 +585,11 @@ class Satellite {
 /** Whether the main server's `notice` is the alarm `value` to whoever looks at the phone: in the same state, with the same words. */
 function sameAlarm(notice, value) {
   return notice.state === value?.state && notice.message === value?.message;
+}
+
+/** Whether the main server's `notice` is quiet there is not known any more; that it sounds may still hold. */
+function doubt(notice) {
+  if (notice?.sound === false) notice.sound = null;
 }
 
 /** Whether an update says where it comes from, as signalk-server's remote-deltas reads it. */

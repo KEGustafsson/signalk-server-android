@@ -596,7 +596,8 @@ test("whether an alarm still sounds on the main server is what its own stream sa
   // Back to normal there, with no word on how it alerts, which an alarm would sound without.
   notice("notifications.bilge", { state: "normal", message: "", id });
   assert.equal(says("notifications.bilge"), null);
-  // This server did not take it, and keeps the alarm it had: nothing is known of that one there.
+  // This server did not take it, and keeps the alarm it had: whether that one is quiet there is
+  // not known, and what the phone asks for it goes there all the same.
   notice("notifications.bilge", { state: "alarm", method: ["visual"], id });
   assert.equal(says("notifications.bilge"), false);
   const handleMessage = s.app.handleMessage;
@@ -604,8 +605,11 @@ test("whether an alarm still sounds on the main server is what its own stream sa
     throw new Error("a shape it does not take");
   };
   notice("notifications.bilge", { state: "alarm", method: [], id, status: { acknowledged: true } });
-  s.app.handleMessage = handleMessage;
   assert.equal(says("notifications.bilge", here), null);
+  assert.equal(await s.silence("notifications.bilge", "silence", seen), true);
+  notice("notifications.bilge", { state: "alarm", method: ["visual", "sound"], id });
+  assert.equal(says("notifications.bilge", here), true, "one that sounds there is told whatever this server made of it");
+  s.app.handleMessage = handleMessage;
   // A main server that manages no notifications gives no id: nothing can be asked of it, but it is heard.
   notice("notifications.old", { state: "alarm" });
   assert.equal(says("notifications.old"), true);

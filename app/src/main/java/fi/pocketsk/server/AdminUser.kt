@@ -28,8 +28,8 @@ internal object AdminUser {
 
     /**
      * Whether the phone's start starts the server too: as its owner [chose]; while they have not,
-     * on a phone set up from new ([fresh]), once the server has its admin user ([exists]), or at
-     * once while nobody but the phone reaches it ([lan] off).
+     * on a phone set up from new ([fresh], the setup finished), once the server has its admin user
+     * ([exists]), or at once while nobody but the phone reaches it ([lan] off).
      */
     fun startsWithPhone(chose: Boolean?, fresh: Boolean, lan: Boolean, exists: () -> Boolean): Boolean =
         chose ?: (fresh && (!lan || exists()))

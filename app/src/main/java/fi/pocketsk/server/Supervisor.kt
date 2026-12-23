@@ -104,6 +104,13 @@ internal class Supervisor(
     private var gateRan = false
 
     private var rollbackFirst = false
+
+    /**
+     * The phone started this run by itself, and nobody has asked for it since ([start], [restart]):
+     * unless its owner said that it starts so ([ServerPrefs.autostart]), it needs its admin user
+     * ([ServerPrefs.startsWithPhone]) every time the server starts in it.
+     */
+    private var unasked = false
     private var gateFailure: String? = null
 
     /** The slot of the run in progress, set with [node]. */
@@ -139,9 +146,11 @@ internal class Supervisor(
     /**
      * Starts the server unless it runs; one waiting out a backoff starts at once. [rollbackFirst]
      * makes the other slot live before the start (the "Roll back" of a server that gave up).
+     * [unasked] is the phone's own start ([BootReceiver]), which any other outweighs.
      */
     @Synchronized
-    fun start(rollbackFirst: Boolean = false) {
+    fun start(rollbackFirst: Boolean = false, unasked: Boolean = false) {
+        this.unasked = unasked && (loop == null || this.unasked)
         wanted = true
         if (rollbackFirst) this.rollbackFirst = true
         if (loop != null) {
@@ -163,6 +172,7 @@ internal class Supervisor(
     @Synchronized
     fun restart() {
         if (loop == null) return start()
+        unasked = false
         wanted = true
         end(Ask.RESTART)
     }
@@ -271,10 +281,18 @@ internal class Supervisor(
             if (synchronized(this) { !wanted || ask == Ask.RESTART }) continue
             // The card went while its data was being placed: back to waiting for it, not a start without it.
             if (dataCardGone()) continue
-            val trial = armGate(version)
-            val endpoint = readEndpoint()
             // Read once per run: a change in the Dock restarts the server to take effect.
             val lan = prefs.lanAccess
+            // The computer's changes to the settings are in by now, and may have taken away the admin
+            // user that a run nobody asked for needs. Decided in one hold of the lock [start] takes,
+            // so a start asked for a moment later is honoured ([finished]). No roll back is offered:
+            // the version before has the same settings.
+            val open = lan && prefs.autostart != true && !AdminUser.exists(runtime.configDir)
+            if (synchronized(this) { (unasked && open).also { if (it) wanted = false } }) {
+                return failed(app.getString(R.string.server_no_admin), clearWanted = false).copy(rollbackTo = null)
+            }
+            val trial = armGate(version)
+            val endpoint = readEndpoint()
             // A restore of a backup writes .signalk's files and then has npm put the plugins back
             // (BackupJob), and a reset empties them (ResetJob): a server started meanwhile would
             // read half of it. Decided under the lock the restore looks at the state under, so
@@ -730,7 +748,7 @@ internal class Supervisor(
      * hold of the lock as its decision: cleared again here, a start asked for in between would be
      * lost.
      */
-    private fun failed(reason: String, clearWanted: Boolean = true): ServerState {
+    private fun failed(reason: String, clearWanted: Boolean = true): ServerState.Failed {
         log.note("giving up: $reason")
         if (clearWanted) synchronized(this) { wanted = false }
         return ServerState.Failed(reason, rollbackTarget())

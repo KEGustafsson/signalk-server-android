@@ -151,6 +151,7 @@ class SignalKService : Service() {
             // Restarted by the system after it killed the process.
             null -> if (prefs.running) begin() else stopIfIdle()
             ACTION_START -> begin()
+            ACTION_BOOT -> begin(unasked = true)
             ACTION_ROLLBACK -> begin(rollbackFirst = true)
             ACTION_STOP -> {
                 prefs.running = false
@@ -192,7 +193,7 @@ class SignalKService : Service() {
      * Into the foreground and the server started. A start the platform refuses (started from the
      * background where no exemption applies) leaves the service stopped and says why in the log.
      */
-    private fun begin(rollbackFirst: Boolean = false) {
+    private fun begin(rollbackFirst: Boolean = false, unasked: Boolean = false) {
         try {
             enterForeground()
         } catch (e: Exception) {
@@ -210,7 +211,7 @@ class SignalKService : Service() {
         acquireLocks()
         address = LanAddress.ofThisPhone()
         bridge.start()
-        supervisor.start(rollbackFirst)
+        supervisor.start(rollbackFirst, unasked)
     }
 
     /**
@@ -452,6 +453,7 @@ class SignalKService : Service() {
 
     companion object {
         private const val ACTION_START = "fi.pocketsk.action.START"
+        private const val ACTION_BOOT = "fi.pocketsk.action.BOOT"
         private const val ACTION_STOP = "fi.pocketsk.action.STOP"
         private const val ACTION_RESTART = "fi.pocketsk.action.RESTART"
         private const val ACTION_ROLLBACK = "fi.pocketsk.action.ROLLBACK"
@@ -479,9 +481,10 @@ class SignalKService : Service() {
         /**
          * Starts the server. From the screen in front, a notification action or [BootReceiver]:
          * a start from the background without one of those is refused by Android 12 and later.
+         * [unasked] for the phone's own ([Supervisor.start]).
          */
-        fun start(context: Context) {
-            ContextCompat.startForegroundService(context, intent(context, ACTION_START))
+        fun start(context: Context, unasked: Boolean = false) {
+            ContextCompat.startForegroundService(context, intent(context, if (unasked) ACTION_BOOT else ACTION_START))
         }
 
         /**

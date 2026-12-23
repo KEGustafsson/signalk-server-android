@@ -209,9 +209,10 @@ class MainActivity : ComponentActivity() {
     private val resetObserver = ResetJob.Observer { state ->
         runOnUiThread {
             model.reset = state
-            // The plugins, the webapps and the server's users went with the settings.
+            // The server's users went with the settings, also where a reset failed on the way.
+            if (state is ResetJob.State.Done || state is ResetJob.State.Failed) refreshAdmin()
+            // So did the plugins and the webapps.
             if (state is ResetJob.State.Done) {
-                refreshAdmin()
                 refreshWebapps()
                 refreshMissingBuilds()
             }
@@ -989,6 +990,8 @@ class MainActivity : ComponentActivity() {
     private fun finishSetup(startServer: Boolean) {
         prefs.setupDone = true
         setupDone = true
+        // The server starts with the phone only from here on.
+        refreshPermissions()
         if (startServer) startServer()
     }
 
@@ -1099,18 +1102,23 @@ class MainActivity : ComponentActivity() {
         if (!open(Intent.createChooser(send, getString(R.string.dock_log_share)))) Toast.makeText(this, R.string.dock_log_share_none, Toast.LENGTH_LONG).show()
     }
 
-    /** The cards and their room: Android makes its folders on them as it lists them, so off the main thread. */
+    /** The number of the latest [refreshAdmin], main thread: like [webappScan], a resume and a reset can overlap. */
+    private var adminScan = 0
+
     /** Whether the server has its admin user by now, which its start with the phone waits for ([ServerPrefs.startsWithPhone]). */
     private fun refreshAdmin() {
+        val scan = ++adminScan
         transportThread("dock-admin", onError = {}) {
             val has = AdminUser.exists(runtime.configDir)
             runOnUiThread {
+                if (scan != adminScan) return@runOnUiThread
                 hasAdmin = has
                 refreshPermissions()
             }
         }
     }
 
+    /** The cards and their room: Android makes its folders on them as it lists them, so off the main thread. */
     private fun refreshStorage() {
         transportThread("dock-storage", onError = {}) {
             val files = filesDir
@@ -1165,7 +1173,7 @@ class MainActivity : ComponentActivity() {
             },
             batteryUnrestricted = getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(packageName) == true,
             autostart = prefs.startsWithPhone { hasAdmin },
-            autostartWaits = prefs.autostart == null && prefs.settingUp && !prefs.startsWithPhone { hasAdmin },
+            autostartWaits = prefs.autostart == null && prefs.settingUp && prefs.lanAccess && !hasAdmin,
         )
         // Allowed to draw over other apps, or not, in the settings opened from here: the overlay follows.
         val night = NightFilter.of(this)

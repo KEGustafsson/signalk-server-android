@@ -321,6 +321,7 @@
     <string name="server_wait_restore">a backup is being restored</string>
     <string name="server_not_installed">Signal K Server is not installed</string>
     <string name="server_no_start">it could not be started: %1$s</string>
+    <string name="server_no_admin">it has no admin user any more, so it did not start by itself. Start it, then create your admin user in the admin UI.</string>
     <string name="server_no_move">its data could not be moved: %1$s</string>
     <string name="server_gave_up">it crashed %1$d× in %2$d min. The log says more.</string>
     <string name="server_rolled_back">Signal K Server %1$s did not work after the update, so the app went back to %2$s.</string>
@@ -374,7 +375,7 @@
     <string name="alarm_quiet_here">Silenced on this phone only: the server still sounds it on the boat\'s other screens.</string>
     <string name="alarm_quiet_asked">Silenced on this phone. The server has not confirmed it, so the boat\'s other screens may still sound.</string>
     <string name="alarm_quiet_main">Silenced on this phone. The boat\'s main server has not confirmed it, so the boat\'s other screens may still sound. If they do, quiet the alarm there.</string>
-    <string name="alarm_quiet_own">Silenced on this phone and its own server. Nothing is heard about it from the boat\'s main server now.</string>
+    <string name="alarm_quiet_own">Silenced on this phone and its own server. Nothing is heard about it from the boat\'s main server now: if the boat\'s other screens still sound, quiet the alarm there.</string>
     <string name="alarm_quiet_everywhere">Silenced, on the server too.</string>
     <string name="alarm_quiet_server">The server asks for no sound.</string>
     <string name="alarm_quiet_unseen">The server has not confirmed yet that it has been seen.</string>

@@ -13,6 +13,7 @@ import fi.pocketsk.install.InstallJob
 import fi.pocketsk.install.InstallManager
 import fi.pocketsk.node.NodeProcess
 import fi.pocketsk.node.NodeRuntime
+import fi.pocketsk.server.AdminUser
 import fi.pocketsk.server.ServerPrefs
 import fi.pocketsk.server.ServerState
 import fi.pocketsk.server.ServerStatus
@@ -169,7 +170,7 @@ class SpikeActivity : AppCompatActivity() {
         }
         admin.setOnClickListener { ServerActions.openAdmin(this) }
         val prefs = ServerPrefs(this)
-        autostart.isChecked = prefs.autostart == true
+        autostart.isChecked = prefs.startsWithPhone { AdminUser.exists(NodeRuntime(this).configDir) }
         autostart.setOnCheckedChangeListener { _, on -> prefs.autostart = on }
         // An install or a server outlives the activity that started it (a rotation); this one
         // takes it over, its output and its end. A running server's output wins; else an
