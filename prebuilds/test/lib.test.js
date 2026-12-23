@@ -171,4 +171,12 @@ test("admitted: a run's builds are taken only when each is a new build of the li
   refused(good, /not the file/, new Map([[good.file, { sha256: "4".repeat(64), size: 7 }]]));
   refused(good, /in no entry/, new Map([...left(good), ["extra.tar.gz", { sha256: sum, size: 7 }]]));
   assert.throws(() => lib.admitted(published, [good, good], left(good), packages, view), /published already/);
+
+  // The phone takes an N-API build first, so one must not come beside a C++ API build, nor the other way.
+  const as = (abi) => built("sqlite3", "5.1.7", { abi, file: lib.assetName("sqlite3", "5.1.7", "android", "arm64", abi) });
+  const has = (abi) => ({ ...published, entries: [as(abi)] });
+  refused(as("napi"), /stand in for/, left(as("napi")), has("node-137"));
+  refused(as("node-137"), /stand in for/, left(as("node-137")), has("napi"));
+  assert.throws(() => lib.admitted(null, [as("node-137"), as("napi")], left(as("node-137"), as("napi")), packages, view), /stand in for/);
+  assert.deepEqual(lib.admitted(has("node-137"), [as("node-147")], left(as("node-147")), packages, view), [as("node-147")], "a new runtime's");
 });
