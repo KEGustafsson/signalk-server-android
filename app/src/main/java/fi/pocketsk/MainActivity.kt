@@ -1206,7 +1206,7 @@ class MainActivity : ComponentActivity() {
             val target = File(dir, name)
             try {
                 val input = contentResolver.openInputStream(uri) ?: throw IOException("it cannot be opened")
-                val copied = input.use { i -> partial.outputStream().use { o -> VersionChoices.copyPackage(i, o) } }
+                val copied = input.use { i -> partial.outputStream().use { o -> VersionChoices.copyPackage(i, o) { pick == picks } } }
                 // An install makes room for it where the version kept for going back is: only for a
                 // whole server.
                 if (!copied || !VersionChoices.isServer(partial)) {
@@ -1269,11 +1269,11 @@ class MainActivity : ComponentActivity() {
         private const val STATE_WEBAPP_STOPPING = "webapp_stopping"
 
         /**
-         * Counts the sideload picks, main thread only, so a slow copy cannot replace a newer one:
-         * of every screen, since they share [SIDELOAD_DIR], and one that was recreated may still be
-         * copying for the one before.
+         * Counts the sideload picks, on the main thread only, so a slow copy cannot replace a newer
+         * one, and stops when there is one. Those of every screen, since they share [SIDELOAD_DIR],
+         * and one that was recreated may still be copying for the one before.
          */
-        private var picks = 0
+        @Volatile private var picks = 0
 
         /** Under the cache: the sideloaded tarballs, a directory per pick. */
         private const val SIDELOAD_DIR = "sideload"

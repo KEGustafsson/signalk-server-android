@@ -167,27 +167,38 @@ class TarTest {
         assertTrue(File(dest, "node_modules/semver/package.json").isFile)   // the bundled dependencies came along
     }
 
+    private fun pax(body: String) = Tar.pax(body.toByteArray())
+
     @Test
-    fun paxPathIsFoundAmongOtherRecords() {
-        val body = "20 mtime=1700000000\n17 path=a/b/c.js\n".toByteArray()
-        assertEquals("a/b/c.js", Tar.paxPath(body))
-        assertNull(Tar.paxPath("20 mtime=1700000000\n".toByteArray()))
+    fun paxRecordsAreReadTheLastOfAKeyCounting() {
+        assertEquals(mapOf("mtime" to "1700000000", "path" to "a/b/c.js"), pax("20 mtime=1700000000\n17 path=a/b/c.js\n"))
+        assertEquals(mapOf("path" to "b=c"), pax("10 path=a\n12 path=b=c\n"))
+        assertEquals(emptyMap<String, String>(), pax(""))
     }
 
     @Test
-    fun aPaxRecordWhoseLengthIsNoLengthIsDamage() {
-        assertEquals("a", Tar.paxPath("9 path=a\n".toByteArray()))
-        val good = "20 mtime=1700000000\n"
-        for (length in listOf("1", "0", "-5", "11", "99", "${Int.MAX_VALUE}", "x", "")) {
-            for (before in listOf("", good)) {
-                assertThrows("$before$length", Tar.TarException::class.java) { Tar.paxPath("$before$length path=a\n".toByteArray()) }
+    fun aPaxRecordThatIsNotOneIsDamage() {
+        assertEquals(mapOf("path" to "a"), pax("10 path=a\n"))
+        val damaged = listOf("1", "0", "-5", "11", "99", "${Int.MAX_VALUE}", "x", "").map { "$it path=a\n" } +
+            listOf("9", "10 pathxa\n", "10 =path=\n", "9 path=a", "3 \n")
+        for (record in damaged) {
+            for (before in listOf("", "20 mtime=1700000000\n", "10 path=a\n")) {
+                assertThrows("$before$record", Tar.TarException::class.java) { pax(before + record) }
             }
         }
-        assertThrows("after the path", Tar.TarException::class.java) { Tar.paxPath("10 path=a\nbad\n".toByteArray().copyOfRange(0, 14)) }
-        assertThrows("no space at all", Tar.TarException::class.java) { Tar.paxPath("9".toByteArray()) }
         // Not by the name in the entry's own header, which would do.
         val tgz = TarBuilder().entry("PaxHeader", "1 path=bad\n".toByteArray(), type = 'x').file("package/package.json", "own").tgz()
         assertThrows(Tar.TarException::class.java) { packageJson(tgz) }
+    }
+
+    @Test
+    fun aPaxSizeCountsOverTheHeadersOwn() {
+        fun packed(record: String) = TarBuilder().entry("PaxHeader", record.toByteArray(), type = 'x')
+            .entry("package/package.json", "own".toByteArray(), size = "00000000000").file("package/next", "x").tgz()
+        assertEquals("own", packageJson(packed("10 size=3\n")))
+        for (size in listOf("11 size=-3\n", "10 size=x\n", "9 size=\n")) {
+            assertThrows(size, Tar.TarException::class.java) { packageJson(packed(size)) }
+        }
     }
 
     @Test

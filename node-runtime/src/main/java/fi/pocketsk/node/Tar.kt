@@ -110,11 +110,12 @@ object Tar {
     /**
      * Goes through the archive in [data], handing [onEntry] each entry's type, its whole name, its
      * size and its header, with [data] at its contents, which it reads or skips, padding included.
-     * The records that carry a long name are read here.
+     * The records that carry a long name, or the size again, are read here.
      */
     private fun entries(data: DataInputStream, onEntry: (DataInputStream, Char, String, Long, ByteArray) -> Unit) {
         val header = ByteArray(BLOCK)
         var longName: String? = null
+        var longSize: Long? = null
         while (true) {
             if (!readBlock(data, header)) throw TarException("archive ends without an end-of-archive block")
             if (header.all { it == 0.toByte() }) return
@@ -127,13 +128,21 @@ object Tar {
                     if (size > MAX_METADATA) throw TarException("$headerName: a ${size}-byte name record is not a name")
                     val body = ByteArray(size.toInt()).also { data.readFully(it) }
                     skipPadding(data, size)
-                    longName = if (type == PAX) paxPath(body) ?: longName else cString(body, 0, body.size)
+                    if (type == PAX) {
+                        val records = pax(body)
+                        records["path"]?.let { longName = it }
+                        records["size"]?.let { longSize = it.toLongOrNull()?.takeIf { n -> n >= 0 } ?: throw TarException("$headerName: size '$it' is no size") }
+                    } else {
+                        longName = cString(body, 0, body.size)
+                    }
                 }
                 PAX_GLOBAL -> skip(data, size)
                 else -> {
                     val name = longName ?: headerName
+                    val realSize = longSize ?: size
                     longName = null
-                    onEntry(data, type, name, size, header)
+                    longSize = null
+                    onEntry(data, type, name, realSize, header)
                 }
             }
         }
@@ -162,23 +171,26 @@ object Tar {
     }
 
     /**
-     * The `path` record of a pax extended header (`<len> path=<value>\n`), if it has one. A record
-     * that is not one is damage: passed over, the entry would go by another name than its own.
+     * The records of a pax extended header (`<len> <key>=<value>\n` each), the last of a key
+     * counting. npm's packer writes the size among them with every name too long for the header. A
+     * record that is not one is damage: passed over, the entry would go by another name than its
+     * own.
      */
-    internal fun paxPath(body: ByteArray): String? {
+    internal fun pax(body: ByteArray): Map<String, String> {
+        val records = mutableMapOf<String, String>()
         var i = 0
-        var path: String? = null
         while (i < body.size) {
             val space = (i until body.size).firstOrNull { body[it] == ' '.code.toByte() } ?: body.size
             val len = String(body, i, space - i, Charsets.US_ASCII).toIntOrNull()
             // It counts the whole record, itself included, so it reaches past the space, and not past the body.
             if (len == null || len <= space - i || len > body.size - i) throw TarException("a name record is damaged")
-            val record = String(body, space + 1, i + len - space - 1, Charsets.UTF_8).removeSuffix("\n")
+            val record = String(body, space + 1, i + len - space - 1, Charsets.UTF_8)
             val eq = record.indexOf('=')
-            if (eq > 0 && record.substring(0, eq) == "path") path = record.substring(eq + 1)
+            if (eq <= 0 || !record.endsWith('\n')) throw TarException("a name record is damaged")
+            records[record.substring(0, eq)] = record.substring(eq + 1).removeSuffix("\n")
             i += len
         }
-        return path
+        return records
     }
 
     /** The header checksum: the byte sum with the checksum field counted as spaces. */

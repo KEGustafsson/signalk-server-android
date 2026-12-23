@@ -101,10 +101,10 @@ internal object VersionChoices {
 
     /**
      * Copies a picked file, as long as it can be a server's `.tgz`: false, with the rest of it left
-     * unread, once it is seen not to begin like one or to be larger than any. Any file can be
-     * picked, a film of some gigabytes too.
+     * unread, once it is seen not to begin like one or to be larger than any, or is no longer
+     * [wanted]. Any file can be picked, a film of some gigabytes too.
      */
-    fun copyPackage(from: InputStream, to: OutputStream, limit: Long = MAX_PACKAGE): Boolean {
+    fun copyPackage(from: InputStream, to: OutputStream, limit: Long = MAX_PACKAGE, wanted: () -> Boolean = { true }): Boolean {
         // An end is -1, no gzip either.
         val head = ByteArray(2) { from.read().toByte() }
         if (head[0] != 0x1f.toByte() || head[1] != 0x8b.toByte()) return false
@@ -115,7 +115,7 @@ internal object VersionChoices {
             val n = from.read(buffer)
             if (n < 0) return true
             size += n
-            if (size > limit) return false
+            if (size > limit || !wanted()) return false
             to.write(buffer, 0, n)
         }
     }
@@ -129,11 +129,10 @@ internal object VersionChoices {
         fun look(paths: Set<String>, text: Boolean) = tgz.inputStream().use { Tar.look(it, paths, text) }
         val own = look(setOf(PACKAGE_JSON, NodeRuntime.SERVER_MAIN), text = true)
         val json = own[PACKAGE_JSON]?.let(Json::parse) as? Map<*, *>
-        // An empty one starts nothing, and one too large to be read is no start script.
-        val loaded = own[NodeRuntime.SERVER_MAIN]?.ifBlank { null }?.let(::loadedBy)
+        val loaded = own[NodeRuntime.SERVER_MAIN]?.let(::loadedBy)
         json?.get("name") == InstallManager.PACKAGE &&
             (json["version"] as? String)?.let(ServerVersion::parse) != null &&
-            loaded != null && look(loaded.flatten().toSet(), text = false).keys.let { there -> loaded.all { places -> places.any(there::contains) } }
+            !loaded.isNullOrEmpty() && look(loaded.flatten().toSet(), text = false).keys.let { there -> loaded.all { places -> places.any(there::contains) } }
     } catch (_: IOException) {
         false
     } catch (_: Json.ParseException) {
@@ -143,7 +142,8 @@ internal object VersionChoices {
     /**
      * What signalk-server's start script, [script], loads of its own package, which is what building
      * it makes: `../dist`, `../lib` in older versions. For each, the places Node looks for it. The
-     * script is asked, not the version, since a test build may keep it elsewhere.
+     * script is asked, not the version, since a test build may keep it elsewhere. Every version's
+     * loads something: a script that does not is no start script, or not one that can be told.
      */
     internal fun loadedBy(script: String): List<List<String>> {
         val code = script.lines().filterNot { it.trimStart().startsWith("//") }.joinToString("\n")
@@ -156,7 +156,7 @@ internal object VersionChoices {
     private const val PACKAGE_JSON = "package.json"
 
     /** A file of the package's own that a script loads: `require('../dist')`, or `from '../dist/index.js'`. */
-    private val LOADS = Regex("""\b(?:require|import|from)\s*\(?\s*['"](\.\.?/[^'"]+)['"]""")
+    private val LOADS = Regex("""\b(?:require|import|from)\s*(?:\(\s*)?['"](\.\.?/[^'"]+)['"]""")
 
     /** Signalk-server is 8 MB; one packed with all its dependencies in it is some tens. */
     private const val MAX_PACKAGE = 256L shl 20

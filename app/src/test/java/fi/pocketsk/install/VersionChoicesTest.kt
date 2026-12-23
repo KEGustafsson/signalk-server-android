@@ -172,6 +172,10 @@ class VersionChoicesTest {
         val film = ByteArrayInputStream(ByteArray(1000))
         assertFalse(VersionChoices.copyPackage(film, ByteArrayOutputStream()))
         assertEquals("the rest of it is not read", 998, film.available())
+        var asked = 0
+        val replaced = ByteArrayInputStream(tgz)
+        assertFalse(VersionChoices.copyPackage(replaced, ByteArrayOutputStream()) { ++asked < 2 })
+        assertTrue("nor that of one no longer wanted", replaced.available() > 0)
     }
 
     /** A `.tgz` with [files], a name in the archive to its text each. */
@@ -206,7 +210,8 @@ class VersionChoicesTest {
         assertTrue("built as versions before `dist` are", isServer(tgz(json, older, "package/lib/index.js" to "x")))
         assertFalse("another version's build", isServer(tgz(json, start, "package/lib/index.js" to "x")))
         assertTrue("a test build's own place", isServer(tgz(json, "package/bin/signalk-server" to "require(\"./../out/main\")", "package/out/main.js" to "x")))
-        assertTrue("all in the script itself", isServer(tgz(json, "package/bin/signalk-server" to "require('http')")))
+        assertFalse("loads nothing", isServer(tgz(json, "package/bin/signalk-server" to "require('http')", built)))
+        assertFalse("does not say what", isServer(tgz(json, "package/bin/signalk-server" to "require(path.join(root, 'dist'))", built)))
         assertFalse("its name alone", isServer(tgz(json)))
         assertFalse("packed before it was built", isServer(tgz(json, start, "package/src/index.ts" to "x")))
         assertFalse("nothing to start", isServer(tgz(json, built)))
@@ -226,6 +231,13 @@ class VersionChoicesTest {
         assertFalse("cut off", isServer(whole.copyOf(whole.size - 1)))
         assertFalse("no archive", isServer("a letter".toByteArray()))
         assertFalse("gone since it was picked", VersionChoices.isServer(File(tmp.root, "gone.tgz")))
+    }
+
+    /** A script may be a megabyte: a pattern with two ways through the same spaces would take an hour. */
+    @Test(timeout = 10_000)
+    fun aStartScriptOfSpacesIsReadAtOnce() {
+        assertEquals(emptyList<List<String>>(), VersionChoices.loadedBy("require" + " ".repeat(1 shl 20)))
+        assertEquals(1, VersionChoices.loadedBy("require" + "\n".repeat(1 shl 19) + "(" + " ".repeat(1 shl 19) + "'../dist')").size)
     }
 
     @Test

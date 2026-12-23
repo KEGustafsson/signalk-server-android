@@ -12,8 +12,8 @@ class ServerVersionTest {
 
     @Test
     fun noPartOfAVersionIsEmpty() {
-        for (good in listOf("2.38.2+a.b", "2.38.2-beta.1+a-b.0", "2.38.2-a-b", "2.38.2--")) assertEquals(good, ServerVersion.parse(good)?.toString())
-        for (bad in listOf("2.38.2+a..b", "2.38.2+", "2.38.2+.a", "2.38.2+a.", "2.38.2-a..b", "2.38.2-", "2.38.2-.a", "2.38.2-a.", "2.38.2-+a")) {
+        for (good in listOf("2.38.2+a.b", "2.38.2-beta.1+a-b.0", "2.38.2-a-b", "2.38.2--", "2.38.2-0.10.0a.00a", "2.38.2+01")) assertEquals(good, ServerVersion.parse(good)?.toString())
+        for (bad in listOf("2.38.2+a..b", "2.38.2+", "2.38.2+.a", "2.38.2+a.", "2.38.2-a..b", "2.38.2-", "2.38.2-.a", "2.38.2-a.", "2.38.2-+a", "2.38.2-01", "2.38.2-a.00")) {
             assertNull(bad, ServerVersion.parse(bad))
         }
     }
@@ -85,6 +85,9 @@ class ServerVersionTest {
             assertNull(entry, ServerVersion.published("[\"0.1.24\", $entry, \"2.38.0\"]"))
             assertNull(entry, ServerVersion.published("x\n[\n  \"0.1.24\",\n  $entry,\n  \"2.38.0\"\n]"))
             assertNull(entry, ServerVersion.published("x\n[\n  \"0.1.24\",\n  $entry\n]"))
+        }
+        for (damaged in listOf("2.38\u0001.0", "2.38.", "junk")) {
+            assertNull(damaged, ServerVersion.published("x\n[\n  \"0.1.24\",\n  \"$damaged\"\n]"))
         }
         assertNull("what is left of a line", ServerVersion.published("x\n[\n  \"0.1.24\"\n  2.38.0\n]"))
         for (noVersion in listOf("[\"junk\"]", "x\n[\n\"junk\"\n]")) assertNull(noVersion, ServerVersion.published(noVersion))

@@ -37,10 +37,10 @@ internal data class ServerVersion(
     override fun toString(): String = text
 
     companion object {
-        /** What follows the numbers: parts with a dot between them, none of them empty. */
-        private const val IDS = """[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*"""
+        /** A part of what a prerelease adds to the numbers: a number, as strict as theirs, or a word. */
+        private const val PRE = """(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)"""
 
-        private val PATTERN = Regex("""^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-($IDS))?(?:\+$IDS)?$""")
+        private val PATTERN = Regex("""^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-($PRE(?:\.$PRE)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$""")
 
         /** Null for anything npm would not call a version. */
         fun parse(text: String): ServerVersion? {
@@ -73,8 +73,8 @@ internal data class ServerVersion(
         }
 
         /**
-         * npm's array out of the [lines] of its output, or null unless every line of it is there:
-         * npm writes it with a version on each line, a comma after all but the last. A line among
+         * npm's array out of the [lines] of its output, or null unless every line of it is there
+         * and whole: npm writes it with a version on each line, a comma after all but the last. A line among
          * them that is not one is passed over only when nothing of the array can be in it: a
          * warning is a sentence, while an entry of any kind has a comma at its end (all but the
          * last, without which the one before it has one too many), and one word alone may be what is
@@ -88,7 +88,7 @@ internal data class ServerVersion(
             val (own, others) = lines.subList(first + 1, last).partition { LISTED.matches(it) }
             if (others.any { '"' in it || ENTRY.matches(it) }) return null
             val inOrder = own.indices.all { own[it].endsWith(',') == (it < own.lastIndex) }
-            return if (inOrder) own.map { it.removeSuffix(",").trim('"') } else null
+            return own.map { it.removeSuffix(",").trim('"') }.takeIf { list -> inOrder && list.all { parse(it) != null } }
         }
 
         /** What may be an entry of an array, or what is left of one. */
