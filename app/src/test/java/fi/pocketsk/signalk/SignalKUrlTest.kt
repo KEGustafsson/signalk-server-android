@@ -5,6 +5,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.Inet6Address
+import java.net.InetAddress
 
 /** What a user may type as a server address, and what it turns into. */
 class SignalKUrlTest {
@@ -111,5 +113,18 @@ class SignalKUrlTest {
         assertNull(SignalKUrl.normalise("http://[fe80::1%wlan0]:3000"))
         assertNull(SignalKUrl.normalise("http://[fe80::1%25wlan0]:3000"))
         assertEquals("http://[fe80::1]:3000", SignalKUrl.normalise("http://[fe80::1]:3000"))
+    }
+
+    @Test
+    fun aServerFoundIsListedByTheFirstOfItsAddressesThatCanBeDialled() {
+        val v4 = InetAddress.getByName("192.168.1.9")
+        val v6 = InetAddress.getByName("fd00::9")
+        // As Android hands it over: with the interface it was heard on.
+        val linkLocal = Inet6Address.getByAddress(null, InetAddress.getByName("fe80::9").address, 2)
+        assertEquals("http://192.168.1.9:3000", SignalKUrl.of(listOf(linkLocal, v6, v4), 3000))
+        assertEquals("http://[fd00:0:0:0:0:0:0:9]:4000", SignalKUrl.of(listOf(linkLocal, v6), 4000))
+        assertEquals("http://192.168.1.9:3000", SignalKUrl.of(listOf(v4), 0))
+        assertNull(SignalKUrl.of(listOf(linkLocal), 3000))
+        assertNull(SignalKUrl.of(emptyList(), 3000))
     }
 }
