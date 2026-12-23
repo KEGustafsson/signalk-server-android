@@ -259,7 +259,7 @@ module.exports = function androidBridge(app, deps = {}) {
       });
       alarms = new Alarms({
         send: (msg) => {
-          if (link?.connected) link.send(msg);
+          link?.send(msg);
         },
         api: options.alarms === false ? null : (app.notifications ?? null),
         level: options.alarmLevel,
@@ -271,7 +271,7 @@ module.exports = function androidBridge(app, deps = {}) {
         ...("bleHub" in deps ? { hub: deps.bleHub } : {}),
         // A Bluetooth LE plugin started or stopped a scan, or was set up for other devices.
         onDemand: () => {
-          if (link?.connected) link.send(subscribeMessage(options, ble?.demand()));
+          link?.send(subscribeMessage(options, ble?.demand()));
         },
         debug: (s) => app.debug(s),
       });
@@ -281,7 +281,7 @@ module.exports = function androidBridge(app, deps = {}) {
         ...("WebSocket" in deps ? { WebSocket: deps.WebSocket } : {}),
         ...("fetch" in deps ? { fetch: deps.fetch } : {}),
         onState: (state, detail, write) => {
-          if (link?.connected) link.send(satelliteMessage(state, detail, write));
+          link?.send(satelliteMessage(state, detail, write));
           showStatus();
         },
         debug: (s) => app.debug(s),
@@ -408,7 +408,7 @@ module.exports = function androidBridge(app, deps = {}) {
   /** The server's delta rate to the app, while connected and once the server has counted. */
   function sendStats() {
     const msg = statsMessage(app.lastServerEvents);
-    if (msg && link?.connected) link.send(msg);
+    if (msg) link?.send(msg);
   }
 
   /**

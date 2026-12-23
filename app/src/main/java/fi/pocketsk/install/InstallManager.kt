@@ -12,6 +12,7 @@ import fi.pocketsk.server.DataVolumes
 import fi.pocketsk.server.FileTree
 import fi.pocketsk.server.ServerState
 import fi.pocketsk.server.ServerStatus
+import fi.pocketsk.server.WholeFile
 import fi.pocketsk.signalk.SignalKClient
 import org.json.JSONArray
 import org.json.JSONException
@@ -631,17 +632,8 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
         writeAtomically(historyFile, a.toString(2))
     }
 
-    /**
-     * Written beside and renamed over, so a killed app leaves the old file or the new one; one
-     * writer at a time, since two would share the `.part` file (two screens reading the
-     * versions at once).
-     */
-    private fun writeAtomically(file: File, text: String) = synchronized(WRITE_LOCK) {
-        file.parentFile?.mkdirs()
-        val part = File(file.parentFile, "${file.name}.part")
-        part.writeText(text)
-        if (!part.renameTo(file)) throw IOException("could not write $file")
-    }
+    /** One writer at a time: two screens may be reading the versions at once. */
+    private fun writeAtomically(file: File, text: String) = synchronized(WRITE_LOCK) { WholeFile.write(file, text) }
 
     companion object {
         const val PACKAGE = "signalk-server"

@@ -29,7 +29,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import fi.pocketsk.bridge.BleScanner
@@ -47,11 +46,11 @@ import fi.pocketsk.net.Failure
 import fi.pocketsk.net.transportThread
 import fi.pocketsk.night.NightFilter
 import fi.pocketsk.night.NightSettings
+import fi.pocketsk.node.NodeRuntime
 import fi.pocketsk.power.PowerPrefs
 import fi.pocketsk.power.PowerProfile
 import fi.pocketsk.satellite.Satellite
 import fi.pocketsk.satellite.SatelliteJob
-import fi.pocketsk.node.NodeRuntime
 import fi.pocketsk.server.Backup
 import fi.pocketsk.server.BackupJob
 import fi.pocketsk.server.DataStore
@@ -533,14 +532,8 @@ class MainActivity : ComponentActivity() {
     }
 
     /** A new issue on GitHub asking for [missing]'s Android build, in the browser. */
-    private fun requestBuild(missing: MissingBuilds.Missing) {
-        val url = MissingBuilds.requestUrl(missing, BuildConfig.VERSION_NAME, fi.pocketsk.node.BuildConfig.NODEJS_MOBILE_VERSION)
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
-        } catch (_: ActivityNotFoundException) {
-            Toast.makeText(this, getString(R.string.no_browser, url), Toast.LENGTH_LONG).show()
-        }
-    }
+    private fun requestBuild(missing: MissingBuilds.Missing) =
+        browse(MissingBuilds.requestUrl(missing, BuildConfig.VERSION_NAME, fi.pocketsk.node.BuildConfig.NODEJS_MOBILE_VERSION))
 
     /** Pins [name] to the home screen; its icon, a file of up to 2 MB, is read and decoded on a worker thread. */
     private fun pinWebapp(name: String) {
@@ -823,11 +816,7 @@ class MainActivity : ComponentActivity() {
      */
     private fun updateApp() {
         if (!packageManager.canRequestPackageInstalls()) {
-            try {
-                startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.fromParts("package", packageName, null)))
-            } catch (_: ActivityNotFoundException) {
-                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
-            }
+            open(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, thisApp), Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, thisApp))
             return
         }
         AppUpdater.update(this)
@@ -841,11 +830,7 @@ class MainActivity : ComponentActivity() {
             is AppUpdater.State.Refused -> s.release.page
             else -> null
         }?.takeIf { it.startsWith("https://") } ?: AppUpdater.URL_RELEASES
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW, page.toUri()))
-        } catch (_: ActivityNotFoundException) {
-            Toast.makeText(this, getString(R.string.no_browser, page), Toast.LENGTH_LONG).show()
-        }
+        browse(page)
     }
 
     private fun setAppChecks(on: Boolean) {
@@ -854,13 +839,7 @@ class MainActivity : ComponentActivity() {
         refreshAppUpdate()
     }
 
-    private fun openReleases() {
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW, ReleaseNotesSource.URL_PAGE.toUri()))
-        } catch (_: ActivityNotFoundException) {
-            Toast.makeText(this, getString(R.string.no_browser, ReleaseNotesSource.URL_PAGE), Toast.LENGTH_LONG).show()
-        }
-    }
+    private fun openReleases() = browse(ReleaseNotesSource.URL_PAGE)
 
     private fun install(source: InstallManager.Source, allowBad: Boolean) {
         model.install = null
@@ -902,12 +881,10 @@ class MainActivity : ComponentActivity() {
     }
 
     /** This app's page in the system settings; false where the build has none. */
-    private fun openAppSettings(): Boolean = try {
-        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
-        true
-    } catch (_: ActivityNotFoundException) {
-        false
-    }
+    private fun openAppSettings(): Boolean = open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, thisApp))
+
+    /** This app, as the system settings' pages name it. */
+    private val thisApp: Uri get() = Uri.fromParts("package", packageName, null)
 
     /**
      * Asks for precise location, or, once Android has stopped showing the dialog (refused twice,
@@ -950,16 +927,7 @@ class MainActivity : ComponentActivity() {
      */
     private fun openFullScreenSettings() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
-        val app = Uri.fromParts("package", packageName, null)
-        try {
-            startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, app))
-        } catch (_: ActivityNotFoundException) {
-            try {
-                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app))
-            } catch (_: ActivityNotFoundException) {
-                // Nothing to open on this build.
-            }
-        }
+        open(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, thisApp), Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, thisApp))
     }
 
     /**
@@ -968,11 +936,7 @@ class MainActivity : ComponentActivity() {
      * app, and lint flags it, while the list asks for nothing.
      */
     private fun openBatterySettings() {
-        try {
-            startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-        } catch (_: ActivityNotFoundException) {
-            Toast.makeText(this, R.string.perm_battery_none, Toast.LENGTH_LONG).show()
-        }
+        if (!open(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))) Toast.makeText(this, R.string.perm_battery_none, Toast.LENGTH_LONG).show()
     }
 
     private fun setAutostart(on: Boolean) {
@@ -1101,11 +1065,7 @@ class MainActivity : ComponentActivity() {
             .putExtra(Intent.EXTRA_SUBJECT, getString(R.string.dock_log_share_subject, BuildConfig.VERSION_NAME))
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         send.clipData = ClipData.newRawUri(file.name, uri)
-        try {
-            startActivity(Intent.createChooser(send, getString(R.string.dock_log_share)))
-        } catch (_: ActivityNotFoundException) {
-            Toast.makeText(this, R.string.dock_log_share_none, Toast.LENGTH_LONG).show()
-        }
+        if (!open(Intent.createChooser(send, getString(R.string.dock_log_share)))) Toast.makeText(this, R.string.dock_log_share_none, Toast.LENGTH_LONG).show()
     }
 
     /** The cards and their room: Android makes its folders on them as it lists them, so off the main thread. */
@@ -1136,16 +1096,8 @@ class MainActivity : ComponentActivity() {
      * list of all apps where the phone has no page of its own for one.
      */
     private fun openOverlaySettings() {
-        val one = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.fromParts("package", packageName, null))
-        try {
-            startActivity(one)
-        } catch (_: ActivityNotFoundException) {
-            try {
-                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
-            } catch (_: ActivityNotFoundException) {
-                Toast.makeText(this, R.string.dock_helm_overlay_none, Toast.LENGTH_LONG).show()
-            }
-        }
+        val opened = open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, thisApp), Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
+        if (!opened) Toast.makeText(this, R.string.dock_helm_overlay_none, Toast.LENGTH_LONG).show()
     }
 
     private fun refreshPermissions() {
@@ -1156,7 +1108,7 @@ class MainActivity : ComponentActivity() {
             } else {
                 null
             },
-            localNetwork = if (LocalNetwork.forServer(Build.VERSION.SDK_INT, lanAccess = true) == LocalNetwork.Need.REQUIRED) {
+            localNetwork = if (LocalNetwork.forServer(Build.VERSION.SDK_INT, lanAccess = true)) {
                 granted(LocalNetwork.PERMISSION)
             } else {
                 null

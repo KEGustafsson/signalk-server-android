@@ -5,12 +5,14 @@ import android.system.ErrnoException
 import android.system.Os
 import fi.pocketsk.node.NodeRuntime
 import fi.pocketsk.node.Tar
+import fi.pocketsk.server.DataStore
+import fi.pocketsk.server.FileTree
+import fi.pocketsk.server.WholeFile
+import fi.pocketsk.server.sha256
 import org.json.JSONException
 import org.json.JSONObject
-import fi.pocketsk.server.FileTree
 import java.io.File
 import java.io.IOException
-import java.security.MessageDigest
 
 /**
  * Puts the server's half of the bridge, `@pocketsk/android-bridge` (sk-plugin/android-bridge in
@@ -39,21 +41,16 @@ internal object BridgePlugin {
         val home = File(files, "plugins/android-bridge")
         unpack(context, home)
         link(home, File(runtime.configDir, "node_modules/$PACKAGE"))
-        declare(File(runtime.configDir, "package.json"), home)
-        enableOnce(File(runtime.configDir, "plugin-config-data/$PLUGIN_ID.json"))
+        // Among the server's settings: the last run's copying of them may still be ending, and sweeps
+        // away what it takes for a write that never finished.
+        synchronized(DataStore.LOCK) {
+            declare(File(runtime.configDir, "package.json"), home)
+            enableOnce(File(runtime.configDir, "plugin-config-data/$PLUGIN_ID.json"))
+        }
     }
 
     private fun unpack(context: Context, home: File) {
-        val sha = context.assets.open(ASSET).use { input ->
-            val digest = MessageDigest.getInstance("SHA-256")
-            val buf = ByteArray(8192)
-            while (true) {
-                val n = input.read(buf)
-                if (n < 0) break
-                digest.update(buf, 0, n)
-            }
-            digest.digest().joinToString("") { "%02x".format(it) }
-        }
+        val sha = context.assets.open(ASSET).use { it.sha256() }
         val stamp = File(home, STAMP)
         if (stamp.isFile && stamp.readText() == sha) return
         val staging = File(home.parentFile, "android-bridge.new")
@@ -92,24 +89,16 @@ internal object BridgePlugin {
         val deps = json.optJSONObject("dependencies") ?: JSONObject().also { json.put("dependencies", it) }
         if (deps.optString(PACKAGE) == spec) return
         deps.put(PACKAGE, spec)
-        write(packageJson, json.toString(2))
+        WholeFile.write(packageJson, json.toString(2) + "\n")
     }
 
     private fun enableOnce(config: File) {
         if (config.exists()) return
-        config.parentFile?.mkdirs()
         val json = JSONObject()
             .put("enabled", true)
             .put("enableLogging", false)
             .put("enableDebug", false)
             .put("configuration", JSONObject().put("battery", true).put("barometer", true).put("barometerSeconds", 10))
-        write(config, json.toString(2))
-    }
-
-    /** Written beside and renamed over, so a crash never leaves the server half a file. */
-    private fun write(file: File, text: String) {
-        val part = File(file.parentFile, file.name + ".part")
-        part.writeText(text + "\n")
-        if (!part.renameTo(file)) throw IOException("could not write $file")
+        WholeFile.write(config, json.toString(2) + "\n")
     }
 }

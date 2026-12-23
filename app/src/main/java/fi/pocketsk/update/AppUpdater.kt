@@ -13,16 +13,14 @@ import fi.pocketsk.LegacyPlatform
 import fi.pocketsk.bridge.Json
 import fi.pocketsk.install.InstallJob
 import fi.pocketsk.net.Failure
+import fi.pocketsk.net.GitHub
 import fi.pocketsk.net.transportThread
-import fi.pocketsk.server.BackupJob
-import fi.pocketsk.server.ResetJob
-import fi.pocketsk.server.ServerStatus
-import java.io.ByteArrayOutputStream
 import fi.pocketsk.server.FileTree
+import fi.pocketsk.server.ServerJobs
+import fi.pocketsk.server.ServerStatus
+import fi.pocketsk.server.hex
 import java.io.File
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 import java.security.MessageDigest
 import java.util.concurrent.CopyOnWriteArraySet
 
@@ -172,7 +170,7 @@ internal object AppUpdater {
     fun update(context: Context) {
         // The installer ends this process, and with it an install, backup, restore or reset
         // running in it: those finish first.
-        if (InstallJob.isRunning || BackupJob.isRunning || ResetJob.isRunning) return
+        if (ServerJobs.running) return
         // An earlier run's session still with the installer is that update; this one waits for it to go.
         if (staleLeft && !clean(context.applicationContext)) return
         val release = when (val s = state) {
@@ -283,18 +281,11 @@ internal object AppUpdater {
     private fun latestRelease(cache: File, maxAgeMs: Long): String = synchronized(CACHE_LOCK) {
         if (cache.isFile && System.currentTimeMillis() - cache.lastModified() < maxAgeMs) return cache.readText()
         val text = try {
-            get(URL_LATEST)
+            GitHub.get(URL_LATEST)
         } catch (e: IOException) {
             if (cache.isFile) return cache.readText() else throw e
         }
-        val tmp = File(cache.path + ".tmp")
-        try {
-            tmp.writeText(text)
-            if (!tmp.renameTo(cache)) tmp.delete()
-        } catch (_: IOException) {
-            // Only a cache: the next look asks GitHub again.
-            tmp.delete()
-        }
+        GitHub.keep(cache, text)
         text
     }
 
@@ -306,14 +297,14 @@ internal object AppUpdater {
      * arrived; the caller compares them. The file is written beside its name and renamed once whole.
      */
     private fun download(context: Context, release: AppRelease.Release): Download {
-        val expected = AppRelease.checksumOf(get(release.checksum.url), release.apk.name)
+        val expected = AppRelease.checksumOf(GitHub.get(release.checksum.url), release.apk.name)
             ?: throw IOException("${release.checksum.name} does not give the APK's checksum")
         val dir = File(context.cacheDir, DOWNLOADS).apply { mkdirs() }
         val partial = File(dir, "${release.apk.name}.part")
         val apk = File(dir, release.apk.name)
         val limit = if (release.apk.size > 0) release.apk.size else MAX_APK_BYTES
         val digest = MessageDigest.getInstance("SHA-256")
-        open(release.apk.url).let { c ->
+        GitHub.open(release.apk.url).let { c ->
             try {
                 c.inputStream.use { input ->
                     partial.outputStream().use { out ->
@@ -339,7 +330,7 @@ internal object AppUpdater {
             }
         }
         if (!partial.renameTo(apk)) throw IOException("could not move $partial to $apk")
-        return Download(apk, expected, digest.digest().joinToString("") { "%02x".format(it) })
+        return Download(apk, expected, digest.hex())
     }
 
     /** Why the download may not be installed, or null: [AppRelease.refusal] over what Android reads of it. */
@@ -437,47 +428,8 @@ internal object AppUpdater {
         null
     }
 
-    private fun open(url: String): HttpURLConnection {
-        val c = URL(url).openConnection() as HttpURLConnection
-        c.connectTimeout = TIMEOUT_MS
-        c.readTimeout = TIMEOUT_MS
-        c.setRequestProperty("User-Agent", "PocketSK")
-        if (url.startsWith(API)) {
-            c.setRequestProperty("Accept", "application/vnd.github+json")
-            c.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
-        }
-        val code = c.responseCode
-        if (code != HttpURLConnection.HTTP_OK) {
-            c.disconnect()
-            throw IOException("GitHub answered $code for $url")
-        }
-        return c
-    }
-
-    /** A small answer from GitHub as text, blocking. */
-    private fun get(url: String): String {
-        val c = open(url)
-        try {
-            val out = ByteArrayOutputStream()
-            c.inputStream.use { input ->
-                val buffer = ByteArray(BUFFER)
-                while (true) {
-                    val n = input.read(buffer)
-                    if (n < 0) break
-                    out.write(buffer, 0, n)
-                    if (out.size() > MAX_TEXT_BYTES) throw IOException("GitHub's answer is too long")
-                }
-            }
-            return out.toString(Charsets.UTF_8.name())
-        } finally {
-            c.disconnect()
-        }
-    }
-
-    private const val API = "https://api.github.com/"
-
     /** This repository's latest release; the `prebuilds` Release is never marked latest. */
-    const val URL_LATEST = "${API}repos/KEGustafsson/signalk-server-android/releases/latest"
+    const val URL_LATEST = "${GitHub.API}repos/KEGustafsson/signalk-server-android/releases/latest"
 
     /** Where a person reads the app's releases. */
     const val URL_RELEASES = "https://github.com/KEGustafsson/signalk-server-android/releases"
@@ -491,9 +443,7 @@ internal object AppUpdater {
     /** How long the Dock's look keeps GitHub's answer: a day, as for the server's versions. */
     const val CHECK_MAX_AGE_MS = 24L * 60 * 60 * 1000
 
-    private const val TIMEOUT_MS = 30_000
     private const val BUFFER = 64 * 1024
-    private const val MAX_TEXT_BYTES = 1024 * 1024
     /** A release that says no size: the universal APK is 75 MB. */
     private const val MAX_APK_BYTES = 300L * 1024 * 1024
     private const val PROGRESS_STEP = 512L * 1024

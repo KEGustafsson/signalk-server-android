@@ -6,7 +6,6 @@ import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.PosixFilePermissions
-import java.security.MessageDigest
 
 /**
  * The files that stay in `.signalk` on the phone, shown in the folder a computer sees over USB
@@ -197,16 +196,7 @@ internal class ConfigMirror(
     /** [f]'s SHA-256 in hex, or null when it is not there. */
     private fun digest(f: File): String? {
         if (!Files.isRegularFile(f.toPath(), LinkOption.NOFOLLOW_LINKS)) return null
-        val md = MessageDigest.getInstance("SHA-256")
-        f.inputStream().use { input ->
-            val buf = ByteArray(BUFFER)
-            while (true) {
-                val n = input.read(buf)
-                if (n < 0) break
-                md.update(buf, 0, n)
-            }
-        }
-        return md.digest().joinToString("") { "%02x".format(it) }
+        return f.inputStream().use { it.sha256() }
     }
 
     /** The manifest: a line per file, its digest, a tab and its path. */
@@ -255,6 +245,5 @@ internal class ConfigMirror(
         /** A file bigger than this directly in `.signalk` is no settings file, and is not copied every 30 s. */
         internal const val MAX_BYTES = 16 * MB
 
-        private const val BUFFER = 64 * 1024
     }
 }

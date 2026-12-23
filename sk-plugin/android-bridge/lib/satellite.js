@@ -568,4 +568,4 @@ function hostPort(url) {
   return String(url ?? "").replace(/^https?:\/\//, "");
 }
 
-module.exports = { Satellite, STATES, LABEL, FIRST_DELAY_MS, MAX_DELAY_MS, SILENT_MS };
+module.exports = { Satellite, STATES, LABEL, FIRST_DELAY_MS, MAX_DELAY_MS };

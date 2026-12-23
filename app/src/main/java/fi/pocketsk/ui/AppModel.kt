@@ -19,7 +19,6 @@ import fi.pocketsk.server.DataVolumes
 import fi.pocketsk.server.Inbox
 import fi.pocketsk.server.LogFilter
 import fi.pocketsk.server.ResetJob
-import fi.pocketsk.server.ServerState
 import fi.pocketsk.server.ServerStatus
 import fi.pocketsk.server.ServerUsage
 import fi.pocketsk.signalk.SignalKDiscovery
@@ -106,7 +105,10 @@ internal class AppModel {
      * the app's own update. One at a time, as the jobs themselves enforce; the screens disable
      * what would be refused rather than let it fail.
      */
-    val busy: Boolean get() = installing || resetting || backup is BackupJob.State.Working || appUpdating || installerStuck
+    val busy: Boolean get() = serverJob || appUpdating || installerStuck
+
+    /** An install, a backup, a restore or a reset runs, which the app's update waits for. */
+    val serverJob: Boolean get() = installing || resetting || backup is BackupJob.State.Working
 
     /**
      * An earlier run's app update may still be with Android's installer, which could not be

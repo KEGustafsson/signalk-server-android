@@ -278,4 +278,4 @@ if (process.env[ENV] === "1") {
   }
 }
 
-module.exports = { isLoopback, loopbackAddress, boundBeyond, kept, keptPairs, install, ENV, LOOPBACK };
+module.exports = { isLoopback, loopbackAddress, boundBeyond, kept, keptPairs, install, ENV };

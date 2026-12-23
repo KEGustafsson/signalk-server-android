@@ -448,6 +448,6 @@ try {
 }
 
 module.exports = {
-  hub, makeState, createBluetooth, Bluetooth, Adapter, Device, Variant, install, wrap,
+  hub, makeState, createBluetooth, Bluetooth, Device, Variant, install, wrap,
   NO_GATT, DEVICE_TTL_MS, MAX_DEVICES, MAX_WATCH, MODULES,
 };

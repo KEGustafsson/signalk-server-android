@@ -2,13 +2,8 @@ package fi.pocketsk.server
 
 import java.io.File
 import java.io.IOException
-import java.nio.file.FileVisitResult
 import java.nio.file.Files
 import java.nio.file.LinkOption
-import java.nio.file.Path
-import java.nio.file.SimpleFileVisitor
-import java.nio.file.StandardCopyOption
-import java.nio.file.attribute.BasicFileAttributes
 
 /**
  * The Reset card's "Reset the server's settings" (docs/PLAN.md §16 15): `.signalk` back to what a
@@ -42,10 +37,7 @@ internal object ServerReset {
         val files = settingsFiles(configDir)
         val modules = File(configDir, NODE_MODULES)
         if (files.isNotEmpty()) {
-            marker.parentFile?.let { Files.createDirectories(it.toPath()) }
-            val part = File(marker.path + ConfigMirror.PART)
-            part.writeText((Backup.restored(marker) + files).toSortedSet().joinToString("") { "$it\n" })
-            Files.move(part.toPath(), marker.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            WholeFile.write(marker, (Backup.restored(marker) + files).toSortedSet().joinToString("") { "$it\n" })
         }
         val removed = mutableListOf<String>()
         if (Files.exists(modules.toPath(), LinkOption.NOFOLLOW_LINKS)) {

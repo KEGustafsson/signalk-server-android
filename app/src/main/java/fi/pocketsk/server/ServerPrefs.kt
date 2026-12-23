@@ -2,6 +2,8 @@ package fi.pocketsk.server
 
 import android.content.Context
 import androidx.core.content.edit
+import kotlin.properties.ReadWriteProperty
+import kotlin.reflect.KProperty
 
 /**
  * The supervisor's few settings and its memory across processes, in their own preferences file
@@ -14,36 +16,26 @@ internal class ServerPrefs(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
     /** Started by someone and not stopped since. */
-    var running: Boolean
-        get() = prefs.getBoolean(RUNNING, false)
-        set(value) = prefs.edit { putBoolean(RUNNING, value) }
+    var running by flag(RUNNING)
 
     /** The setup wizard has been finished once; the Dock comes first from then on. */
-    var setupDone: Boolean
-        get() = prefs.getBoolean(SETUP_DONE, false)
-        set(value) = prefs.edit { putBoolean(SETUP_DONE, value) }
+    var setupDone by flag(SETUP_DONE)
 
     /**
      * Precise location has been asked for once. Android shows no rationale both before the first
      * request and after a refusal it will not ask again, so only this tells the two apart.
      */
-    var locationAsked: Boolean
-        get() = prefs.getBoolean(LOCATION_ASKED, false)
-        set(value) = prefs.edit { putBoolean(LOCATION_ASKED, value) }
+    var locationAsked by flag(LOCATION_ASKED)
 
     /** Bluetooth (Nearby devices) has been asked for once, for the same reason as [locationAsked]. */
-    var bluetoothAsked: Boolean
-        get() = prefs.getBoolean(BLUETOOTH_ASKED, false)
-        set(value) = prefs.edit { putBoolean(BLUETOOTH_ASKED, value) }
+    var bluetoothAsked by flag(BLUETOOTH_ASKED)
 
     /**
      * Bluetooth LE scanning (BLUETOOTH_SCAN) has been asked for once, apart from [bluetoothAsked]:
      * a phone set up before the app scanned has asked for BLUETOOTH_CONNECT alone, and must get
      * the dialog for this one rather than the settings page.
      */
-    var bluetoothScanAsked: Boolean
-        get() = prefs.getBoolean(BLUETOOTH_SCAN_ASKED, false)
-        set(value) = prefs.edit { putBoolean(BLUETOOTH_SCAN_ASKED, value) }
+    var bluetoothScanAsked by flag(BLUETOOTH_SCAN_ASKED)
 
     /**
      * The permissions the server needs (notifications, local network) that have been asked for,
@@ -68,23 +60,17 @@ internal class ServerPrefs(context: Context) {
         set(value) = prefs.edit { if (value == null) remove(DATA_VOLUME_NAME) else putString(DATA_VOLUME_NAME, value) }
 
     /** The Dock looks for a newer build of the app once a day ([fi.pocketsk.update.AppUpdater]). */
-    var appUpdateChecks: Boolean
-        get() = prefs.getBoolean(APP_UPDATE_CHECKS, true)
-        set(value) = prefs.edit { putBoolean(APP_UPDATE_CHECKS, value) }
+    var appUpdateChecks by flag(APP_UPDATE_CHECKS, default = true)
 
     /**
      * Other devices on the boat's network reach the server (docs/PLAN.md §11): on by default, a
      * server is a hub. Off, every node the supervisor starts listens on 127.0.0.1 alone
      * ([fi.pocketsk.node.NodeRuntime.LOOPBACK_ENV]), from the next start.
      */
-    var lanAccess: Boolean
-        get() = prefs.getBoolean(LAN_ACCESS, true)
-        set(value) = prefs.edit { putBoolean(LAN_ACCESS, value) }
+    var lanAccess by flag(LAN_ACCESS, default = true)
 
     /** Start the server when the phone has booted. */
-    var autostart: Boolean
-        get() = prefs.getBoolean(AUTOSTART, false)
-        set(value) = prefs.edit { putBoolean(AUTOSTART, value) }
+    var autostart by flag(AUTOSTART)
 
     /** The version promoted last whose health gate (docs/PLAN.md §5.2 step 6) has not closed yet. */
     val gateVersion: String?
@@ -105,6 +91,12 @@ internal class ServerPrefs(context: Context) {
      */
     fun settle(version: String) = synchronized(GATE_LOCK) {
         if (prefs.getString(GATE_VERSION, null) == version) prefs.edit { remove(GATE_VERSION) }
+    }
+
+    /** A setting that is on or off, kept under [key]. */
+    private fun flag(key: String, default: Boolean = false) = object : ReadWriteProperty<ServerPrefs, Boolean> {
+        override fun getValue(thisRef: ServerPrefs, property: KProperty<*>): Boolean = prefs.getBoolean(key, default)
+        override fun setValue(thisRef: ServerPrefs, property: KProperty<*>, value: Boolean) = prefs.edit { putBoolean(key, value) }
     }
 
     private companion object {

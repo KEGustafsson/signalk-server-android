@@ -140,4 +140,4 @@ class SerialInput {
   }
 }
 
-module.exports = { SerialInput, loadNmeaParser, MAX_SENTENCE, NMEA_PARSER };
+module.exports = { SerialInput, loadNmeaParser, MAX_SENTENCE };
