@@ -55,6 +55,18 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
 
+      # Gradle reports a plugin repository that did not answer as "plugin not found", without a
+      # retry of its own, and a runner's first request now and then gets no answer. A real mistake
+      # in the build fails all three times.
+      - name: Gradle and its plugins
+        run: |
+          set -o pipefail
+          for wait in 15 45 0; do
+            ./gradlew --no-daemon --quiet help 2>&1 | tee gradle.log && exit 0
+            sleep "$wait"
+          done
+          exit 1
+
       # The preload every node on the phone loads and npm's launcher there (runtime-tools/preload and
       # runtime-tools/npm, assets of node-runtime): plain JavaScript with no dependencies, tested
       # with the runner's own Node.
@@ -148,6 +160,17 @@ jobs:
           java-version: "17"
 
       - uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
+
+      # Gradle reports a plugin repository that did not answer as "plugin not found", without a
+      # retry of its own, and a runner's first request now and then gets no answer. A real mistake
+      # in the build fails all three times.
+      - name: Gradle and its plugins
+        run: |
+          for wait in 15 45 0; do
+            ./gradlew --no-daemon --quiet help && exit 0
+            sleep "$wait"
+          done
+          exit 1
 
       - name: Release keystore from secrets
         env:

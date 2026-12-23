@@ -46,6 +46,18 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      # Gradle reports a plugin repository that did not answer as "plugin not found", without a
+      # retry of its own, and a runner's first request now and then gets no answer. A real mistake
+      # in the build fails all three times.
+      - name: Gradle and its plugins
+        if: matrix.build-mode == 'manual'
+        run: |
+          for wait in 15 45 0; do
+            ./gradlew --no-daemon --quiet help && exit 0
+            sleep "$wait"
+          done
+          exit 1
+
       - uses: github/codeql-action/init@b96794f015dfd88f77b49b1c93e0fa7110f94c63 # v4.38.0
         with:
           languages: ${{ matrix.language }}
