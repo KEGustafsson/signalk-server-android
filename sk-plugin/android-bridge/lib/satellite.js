@@ -231,12 +231,19 @@ class Satellite {
   }
 
   /**
-   * Whether the main server still wants the alarm at `path` heard, as its stream last said;
-   * undefined for one that is not its own. This server silences its copy whatever the main server
+   * What the main server says of the alarm at `path`: true for one that sounded there when last
+   * heard, false for one that is quiet there, null when nothing is heard of it from there now, and
+   * undefined with no main server followed. This server silences its copy whatever the main server
    * makes of the phone's Silence, so only this tells whether the boat's other screens went quiet.
+   *
+   * Quiet holds while the stream is up: with it down, the alarm may have been raised again since.
+   * Null is what this server's own alarms get too, and every alarm until a main server just named
+   * has been heard: which of them are its own is not known then.
    */
   sounds(path) {
-    return this.notices.get(path)?.sound;
+    if (!this.target) return undefined;
+    const sound = this.notices.get(path)?.sound ?? null;
+    return sound === false && this.current.state !== "connected" ? null : sound;
   }
 
   /**
@@ -475,7 +482,7 @@ class Satellite {
     // Whether this phone may write is a connection's answer: none is open now, so none holds. The
     // alarms' ids go too: one cleared and raised again meanwhile has a new one, and the next
     // stream's first deltas (its cached values) give them all again. Whether each sounds there
-    // stays as it was last heard, which is all there is to tell the phone meanwhile.
+    // stays as it was last heard, for what [sounds] makes of it.
     this.write = null;
     for (const n of this.notices.values()) n.id = null;
     this.report(detail === REFUSED ? "unauthorized" : "unreachable", detail);

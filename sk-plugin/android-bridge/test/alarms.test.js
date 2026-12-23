@@ -204,12 +204,12 @@ test("an alarm's path is found by the id the phone knows it by", () => {
 });
 
 test("an alarm of the boat's main server says whether it still sounds there", () => {
-  const there = new Map([["notifications.navigation.anchor", true]]);
+  const there = new Map([["notifications.navigation.anchor", true], ["notifications.bilge", null]]);
   const { a, sent } = alarms({ api: fakeApi(), main: (path) => there.get(path) });
   a.update("notifications.navigation.anchor", anchor());
   a.update("notifications.bilge", anchor({ id: ID2, message: "Bilge" }));
   assert.equal(sent.at(-1).list.find((x) => x.id === ID).main, true);
-  assert.equal("main" in sent.at(-1).list.find((x) => x.id === ID2), false, "this server's own alarm");
+  assert.equal(sent.at(-1).list.find((x) => x.id === ID2).main, null, "this server's own alarm");
   // Silenced here, and not there: the list says both.
   a.update("notifications.navigation.anchor", anchor({ method: ["visual"], status: { silenced: true } }));
   assert.deepEqual(sent.at(-1).list.find((x) => x.id === ID), {
@@ -223,4 +223,8 @@ test("an alarm of the boat's main server says whether it still sounds there", ()
   assert.equal(sent.at(-1).list.find((x) => x.id === ID).main, false);
   a.publish();
   assert.equal(sent.length, lines + 1, "the same list is not sent twice");
+  // No main server followed any more: nothing is said of one.
+  there.clear();
+  a.publish();
+  assert.ok(sent.at(-1).list.every((x) => !("main" in x)));
 });

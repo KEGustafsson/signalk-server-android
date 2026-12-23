@@ -565,7 +565,7 @@ test("whether an alarm still sounds on the main server is what its own stream sa
   t.after(() => s.stop());
   const id = "c52ef7ac-7c16-481d-9dc1-db72f5f2b281";
   const notice = (path, value, context = "vessels.urn:mrn:signalk:uuid:main") => ws.receive({ context, updates: [{ $source: "x.y", values: [{ path, value }] }] });
-  assert.equal(s.sounds("notifications.bilge"), undefined, "an alarm the main server never had");
+  assert.equal(s.sounds("notifications.bilge"), null, "an alarm the main server never had");
   notice("notifications.bilge", { state: "alarm", method: ["visual", "sound"], id });
   assert.equal(s.sounds("notifications.bilge"), true);
   notice("notifications.bilge", { state: "alarm", method: ["visual"], id });
@@ -575,15 +575,21 @@ test("whether an alarm still sounds on the main server is what its own stream sa
   assert.equal(s.sounds("notifications.old"), true);
   assert.equal(await s.silence("notifications.old", "silence"), false);
   notice("notifications.other", { state: "alarm", id }, "vessels.urn:mrn:imo:mmsi:230000001");
-  assert.equal(s.sounds("notifications.other"), undefined, "another vessel's");
-  // The link down: as it was last heard, and nothing to ask by until the stream names it again.
+  assert.equal(s.sounds("notifications.other"), null, "another vessel's");
+  // The link down: one that sounded may sound still, and there is nothing to ask by until the
+  // stream names it again; one that was quiet may have been raised again since.
   notice("notifications.bilge", { state: "alarm", method: ["visual", "sound"], id });
+  notice("notifications.old", { state: "alarm", method: ["visual"] });
+  assert.equal(s.sounds("notifications.old"), false);
   s.lost("the connection closed");
   assert.equal(s.sounds("notifications.bilge"), true);
   assert.equal(await s.silence("notifications.bilge", "silence"), false);
-  notice("notifications.bilge", null);
+  assert.equal(s.sounds("notifications.old"), null);
+  // Another main server, or this one after a restart of the plugin: not heard yet.
+  s.follow("http://192.168.1.10:3000", "a.b.c");
+  assert.equal(s.sounds("notifications.bilge"), null);
   s.follow(null);
-  assert.equal(s.sounds("notifications.old"), undefined, "nothing followed");
+  assert.equal(s.sounds("notifications.bilge"), undefined, "nothing followed");
 });
 
 test("a Silence needs the right to write, and a main server that cannot be reached costs nothing", async () => {

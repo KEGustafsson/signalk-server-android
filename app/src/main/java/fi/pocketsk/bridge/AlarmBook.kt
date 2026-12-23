@@ -36,9 +36,12 @@ internal class AlarmBook {
             }
             // Quiet on the phone's own server, which says nothing of the boat's main server: that
             // one silences its alarm itself, if it lets this phone, and only its word counts.
-            alarm.main == true -> Hush.MAIN
-            alarm.id in quiet -> Hush.EVERYWHERE
-            else -> Hush.SERVER
+            alarm.main == Alarm.Main.SOUNDS -> Hush.MAIN
+            // Silent before it was acknowledged, too: that says nothing of whether the server took it.
+            alarm.id in untaken -> Hush.UNSEEN
+            alarm.id !in quiet -> Hush.SERVER
+            alarm.main == Alarm.Main.UNHEARD -> Hush.OWN
+            else -> Hush.EVERYWHERE
         }
 
         companion object {
@@ -48,9 +51,11 @@ internal class AlarmBook {
 
     /**
      * Where an alarm is quiet: nowhere, on this phone alone, here with the server yet to agree,
-     * here while the boat's main server still sounds it, here and there, or by the server's own word.
+     * here while the boat's main server still sounds it, here and on the phone's own server with
+     * nothing heard of it from the main one, here and there, or by the server's own word. [UNSEEN]
+     * is quiet there too, with the server yet to take the owner's Acknowledge.
      */
-    enum class Hush { NONE, HERE, ASKED, MAIN, EVERYWHERE, SERVER }
+    enum class Hush { NONE, HERE, ASKED, MAIN, OWN, EVERYWHERE, SERVER, UNSEEN }
 
     private var alarms: List<Alarm> = emptyList()
 

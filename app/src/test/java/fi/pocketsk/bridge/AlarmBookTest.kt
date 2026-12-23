@@ -137,23 +137,28 @@ class AlarmBookTest {
     @Test
     fun anAlarmOfTheBoatsMainServerIsNotQuietThereUntilThatServerSaysSo() {
         fun hush() = book.view().let { v -> v.hush(v.alarms.single()) }
-        book.update(listOf(anchor.copy(main = true)))
+        book.update(listOf(anchor.copy(main = Alarm.Main.SOUNDS)))
         assertEquals(AlarmBook.Hush.NONE, hush())
         book.silence("a", Alarm.SILENCE)
         assertEquals(AlarmBook.Hush.ASKED, hush())
         // The phone's own server has silenced its copy; the boat's screens hang on the other one.
         val here = anchor.copy(sound = false, action = Alarm.ACKNOWLEDGE)
-        book.update(listOf(here.copy(main = true)))
+        book.update(listOf(here.copy(main = Alarm.Main.SOUNDS)))
         assertEquals(AlarmBook.Hush.MAIN, hush())
         assertFalse(book.view().ring)
-        book.update(listOf(here.copy(main = false)))
+        book.update(listOf(here.copy(main = Alarm.Main.QUIET)))
         assertEquals(AlarmBook.Hush.EVERYWHERE, hush())
+        // Its link is down, or it knows nothing of this alarm: no word on the boat's other screens.
+        book.update(listOf(here.copy(main = Alarm.Main.UNHEARD)))
+        assertEquals(AlarmBook.Hush.OWN, hush())
         // Silenced on the phone's server by someone else: the main server goes on all the same.
         book.clear()
-        book.update(listOf(here.copy(main = true)))
+        book.update(listOf(here.copy(main = Alarm.Main.SOUNDS)))
         assertEquals(AlarmBook.Hush.MAIN, hush())
-        book.update(listOf(here.copy(main = false)))
-        assertEquals(AlarmBook.Hush.SERVER, hush())
+        for (main in listOf(Alarm.Main.QUIET, Alarm.Main.UNHEARD)) {
+            book.update(listOf(here.copy(main = main)))
+            assertEquals(AlarmBook.Hush.SERVER, hush())
+        }
     }
 
     @Test
@@ -164,10 +169,14 @@ class AlarmBookTest {
         // The plugin was away when it was pressed, and says what it knew: silent, and not acknowledged.
         book.update(listOf(silent))
         assertEquals(listOf(silent), book.untaken())
-        // Not that it still sounds: it does not.
-        assertEquals(AlarmBook.Hush.EVERYWHERE, book.view().hush(silent))
-        book.update(listOf(silent.copy(action = null)))
+        // Silent as it is, the server has not said that it took the Acknowledge.
+        assertEquals(AlarmBook.Hush.UNSEEN, book.view().hush(silent))
+        // Nor does that hide a main server that still sounds it.
+        assertEquals(AlarmBook.Hush.MAIN, book.view().hush(silent.copy(main = Alarm.Main.SOUNDS)))
+        val seen = silent.copy(action = null)
+        book.update(listOf(seen))
         assertTrue(book.untaken().isEmpty())
+        assertEquals(AlarmBook.Hush.EVERYWHERE, book.view().hush(seen))
     }
 
     @Test

@@ -2,8 +2,9 @@
 
 ## 0.14.0
 
-- Satellite mode: an alarm of the boat's main server says in the `alarms` line whether it still
-  sounds there (`main`), as that server's own stream has it. This server silences its copy
+- Satellite mode: an alarm says in the `alarms` line whether it still sounds on the boat's main
+  server (`main`), as that server's own stream has it, or null when nothing is heard of it from
+  there now (its link is down, or the alarm is this server's own). This server silences its copy
   whatever the main server does with the phone's Silence (no right to write, no connection), and
   the phone took that for the word of both.
 

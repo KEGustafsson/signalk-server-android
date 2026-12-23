@@ -713,6 +713,10 @@ test("satellite mode sends the phone's sensors and serial sentences to the main 
   conn.write(`${JSON.stringify({ t: "silence", id: localId, action: "silence" })}\n`);
   await until(() => app.debugs.includes(`the phone silenced ${localId} on the phone alone`));
   assert.equal(posts.length, 1);
+  // The link lost: quiet there when last heard is no word on now, which the phone hears at once.
+  assert.equal(alarm().main, false);
+  made[0].onclose({ code: 1006 });
+  await until(() => alarm()?.main === null);
   // Followed no more: the alarm is this server's own from here on.
   conn.write('{"t":"satellite"}\n');
   await until(() => alarm() && !("main" in alarm()));

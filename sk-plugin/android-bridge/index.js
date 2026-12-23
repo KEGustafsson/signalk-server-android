@@ -283,6 +283,8 @@ module.exports = function androidBridge(app, deps = {}) {
         ...("fetch" in deps ? { fetch: deps.fetch } : {}),
         onState: (state, detail, write) => {
           link?.send(satelliteMessage(state, detail, write));
+          // What is heard of an alarm from the main server hangs on the link to it.
+          alarms?.publish();
           showStatus();
         },
         debug: (s) => app.debug(s),
@@ -527,10 +529,7 @@ module.exports = function androidBridge(app, deps = {}) {
       app.debug(`dropped a line from the phone: ${parsed.reason}`);
       // The owner chose another main server, or none: whatever the line said, the one followed
       // until now must not go on getting this phone's data.
-      if (parsed.t === "satellite") {
-        satellite?.refuse(parsed.detail);
-        alarms?.publish();
-      }
+      if (parsed.t === "satellite") satellite?.refuse(parsed.detail);
       return;
     }
     const msg = parsed.msg;
@@ -560,8 +559,6 @@ module.exports = function androidBridge(app, deps = {}) {
     }
     if (msg.t === "satellite") {
       satellite?.follow(msg.url, msg.token, { label: msg.label, push: msg.push });
-      // Whose alarms the phone shows changes with the server followed.
-      alarms?.publish();
       return;
     }
     if (msg.t === "silence") {

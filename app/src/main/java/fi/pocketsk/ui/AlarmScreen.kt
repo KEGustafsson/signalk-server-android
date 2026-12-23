@@ -92,7 +92,7 @@ private fun SilenceControl(view: AlarmBook.View, alarm: Alarm, onSilence: (Alarm
                 Text(action, style = if (large) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.labelLarge)
             }
             alarm.action != null -> OutlinedButton(onClick = { onSilence(alarm) }, modifier = wide) {
-                Text(if (hush == AlarmBook.Hush.ASKED) stringResource(R.string.alarm_ask_again) else action)
+                Text(if (hush == AlarmBook.Hush.ASKED || hush == AlarmBook.Hush.UNSEEN) stringResource(R.string.alarm_ask_again) else action)
             }
         }
         val says = when (hush) {
@@ -105,8 +105,10 @@ private fun SilenceControl(view: AlarmBook.View, alarm: Alarm, onSilence: (Alarm
             AlarmBook.Hush.HERE -> R.string.alarm_quiet_here
             AlarmBook.Hush.ASKED -> R.string.alarm_quiet_asked
             AlarmBook.Hush.MAIN -> R.string.alarm_quiet_main
+            AlarmBook.Hush.OWN -> R.string.alarm_quiet_own
             AlarmBook.Hush.EVERYWHERE -> R.string.alarm_quiet_everywhere
             AlarmBook.Hush.SERVER -> R.string.alarm_quiet_server
+            AlarmBook.Hush.UNSEEN -> R.string.alarm_quiet_unseen
         }
         says?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium) }
     }
