@@ -8,24 +8,24 @@ Google Play has rules the GitHub version cannot follow, so the Play Store gets a
 |---|---|---|
 | Updates of the app | The app finds and installs them | Google Play does. The app has neither the code nor the permission |
 | Updates of Signal K Server, plugins and webapps | In the app, from npm | The same |
-| Native parts some plugins need (SQLite, serial ports) | Fetched from this repository's `prebuilds` Release | Packed in the app. Nothing native is fetched, and what an npm package brings is removed after each install |
+| Native parts some plugins need (SQLite, serial ports) | Fetched from this repository's `prebuilds` Release | Packed in the app. No others are fetched, and native code that came another way is not loaded |
 | npm packages' install scripts | Run when the server itself is installed | Never run |
 | Privacy policy | [PRIVACY.md](PRIVACY.md) | The same, with a link on the Phone tab |
 
-So a plugin whose native part is not in the app waits for an app update. **Server → Missing Android builds** names it.
+So a plugin whose native part is not in the app does not work there. Once an app update brings the part, install the plugin again. **Server → Missing Android builds** names such plugins' parts.
 
-In the code: the build type `play` in `app/build.gradle.kts`, `app/src/play`, `BuildConfig.PLAY`, and `POCKETSK_OWN_BUILDS` for npm on the phone (`NodeRuntime`, `runtime-tools/npm/prebuilds.js`).
+In the code: the build type `play` in `app/build.gradle.kts`, `app/src/play` (`own-addons.js` there keeps native code to the app's own), `BuildConfig.PLAY`, and `POCKETSK_OWN_BUILDS` for the server and npm on the phone (`NodeRuntime`, `runtime-tools/npm/prebuilds.js`).
 
 ## Making it
 
 1. On GitHub: **Actions → Play Store → Run workflow**, on `main`.
 2. When it is done, download **SignalKServer-…-play** from the run's page. It holds two files:
    - the `.aab`, for Play Console;
-   - an `.apk` of the same version, to try on a phone first. It installs over the GitHub version and keeps the data, if it is as new or newer.
+   - an `.apk` of the same version, to try on a phone first (a 64-bit ARM one, as nearly all are). It installs over the GitHub version and keeps the data, if it is as new or newer.
 
 Google Play takes each version number once. The number is the commit count, so a second upload needs a new commit on `main`.
 
-On your own computer: `gh release download prebuilds -D app/build/prebuilds`, then `./gradlew bundlePlay` (or `assemblePlay` for the APK).
+On your own computer: `gh release download prebuilds --clobber -D app/build/prebuilds`, then `./gradlew bundlePlay` (or `assemblePlay` for the APK).
 
 ## The first time in Play Console
 

@@ -31,10 +31,10 @@
  * trees (the App Store's and the app's own update of the server) never write the same file; the
  * Dock checks each package is still there.
  *
- * The Play version of the app (docs/PLAY.md) may run no native code but what came with it. It
- * brings the index and the builds itself, and says so with `POCKETSK_OWN_BUILDS=1`: then nothing
- * is fetched, and the native code the installed packages brought is removed first ([dropForeign]),
- * so a package that shipped an addon of its own gets the app's like any other.
+ * The Play version of the app (docs/PLAY.md) runs no native code but what came with it
+ * (own-addons.js there). It brings the index and the builds itself, and says so with
+ * `POCKETSK_OWN_BUILDS=1`: then nothing is fetched, and a package that shipped an addon of its own
+ * gets the app's like any other.
  *
  * Plain CommonJS with no dependencies, like the preloads. Nothing here throws out of [place]:
  * whatever fails is reported, and npm's own result stands.
@@ -54,7 +54,7 @@ const INDEX_FORMAT = 1;
 /** An N-API build's ABI, which loads under every later Node; prebuilds/lib.js's NAPI. */
 const NAPI = "napi";
 
-/** Left beside a placed build: the asset it came from, that asset's SHA-256 and the files put there. */
+/** Left beside a placed build: the asset it came from and that asset's SHA-256. */
 const MARKER = ".pocketsk-prebuild";
 
 /** Where the records of packages left without a build go, in the cache directory; MissingBuilds names it too. */
@@ -79,9 +79,6 @@ const NOT_MISSED = ["@serialport/bindings-cpp"];
 
 /** The only files a build may hold: addons straight under build/Release. */
 const ADDON_FILE = /^build\/Release\/[A-Za-z0-9_.+-]+\.node$/;
-
-/** Native code by its file name, and Java's, which Android would run too. */
-const FOREIGN_FILE = /\.(node|so(\.\d+)*|dex|jar)$/i;
 
 /** An asset's name, as prebuilds/lib.js's assetName makes it: one plain file name, kept under that name in the cache. */
 const ASSET_FILE = /^[A-Za-z0-9_+-][A-Za-z0-9@_.+-]*\.tar\.gz$/;
@@ -382,23 +379,11 @@ function unpack(dir, entry, tarball, preGyp) {
   const missing = entry.files.find((f) => !files.has(f));
   if (missing) throw new Error(`${entry.file} holds no ${missing}`);
   const marker = path.join(dir, "build", "Release", MARKER);
-  const stamp = { file: entry.file, sha256: entry.sha256, files: preGyp ? [...entry.files, preGyp.to] : entry.files };
+  const stamp = { file: entry.file, sha256: entry.sha256 };
   writeWhole(marker, JSON.stringify({ ...stamp, pending: true }) + "\n");
   for (const f of entry.files) writeWhole(path.join(dir, f), files.get(f));
   if (preGyp) writeWhole(path.join(dir, preGyp.to), files.get(preGyp.from));
   writeWhole(marker, JSON.stringify(stamp) + "\n");
-}
-
-/**
- * Removes from [root] the native code its packages brought, for whatever platform; the builds this
- * file put there stay, as their markers list them.
- */
-function dropForeign(root) {
-  const ours = new Set(findAddons(root).flatMap(({ dir }) => (markerOf(dir)?.files ?? []).map((f) => path.join(dir, f))));
-  for (const e of fs.readdirSync(root, { recursive: true, withFileTypes: true })) {
-    const file = path.join(e.parentPath, e.name);
-    if (e.isFile() && FOREIGN_FILE.test(e.name) && !ours.has(file)) fs.rmSync(file);
-  }
 }
 
 /** [root]'s record of packages left without a build: a file of its own, named after it. */
@@ -457,14 +442,7 @@ async function place(root, options = {}) {
       result.failed.push(`the list of packages without a build could not be written: ${e.message}`);
     }
   };
-  if (o.own && fs.existsSync(root)) {
-    try {
-      dropForeign(root);
-    } catch (e) {
-      result.failed.push(`the native code the packages brought could not be removed: ${e.message}`);
-    }
-  }
-  const wanting = findAddons(root).filter((a) => !NOT_NEEDED.includes(a.name) && !hasOwnBuild(a.dir, o));
+  const wanting = findAddons(root).filter((a) => !NOT_NEEDED.includes(a.name) && (o.own || !hasOwnBuild(a.dir, o)));
   if (wanting.length === 0) {
     record();
     return result;

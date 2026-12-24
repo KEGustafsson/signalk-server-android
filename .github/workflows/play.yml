@@ -112,7 +112,9 @@ jobs:
           unzip -Z1 "$AAB" > files.txt
           unzip -p "$AAB" base/manifest/AndroidManifest.xml > manifest.pb
           if grep -aq REQUEST_INSTALL_PACKAGES manifest.pb; then echo "::error::the bundle may install packages"; exit 1; fi
-          grep -qx base/assets/prebuilds.tar files.txt || { echo "::error::the bundle lacks the native addons' builds"; exit 1; }
+          for f in prebuilds.tar own-addons.js; do
+            grep -qx "base/assets/$f" files.txt || { echo "::error::the bundle lacks $f"; exit 1; }
+          done
           if grep -q '^base/lib/x86/' files.txt; then echo "::error::the bundle has libraries for x86, which Node is not built for"; exit 1; fi
           ls -l "$AAB"
           [ "$SIGNED" = true ] || exit 0

@@ -75,9 +75,10 @@ class NodeRuntime(context: Context) {
      * mdns-lookup.js, since Android has no resolver for `.local` names in native code and Signal K
      * connects to other servers by the names their mDNS advertisements give; and node-ble.js, the
      * Bluetooth LE that plugins written for BlueZ expect, fed by the phone's own scanner. The APK
-     * carries them as assets; [ensureLayout] puts them here.
+     * carries them as assets; [ensureLayout] puts them here. The Play version alone carries one
+     * more, [OWN_ADDONS_ASSET].
      */
-    val preloads: List<File> = PRELOAD_ASSETS.map { File(runtimeDir, it) }
+    val preloads: List<File> = (PRELOAD_ASSETS + OWN_ADDONS_ASSET).map { File(runtimeDir, it) }
 
     /** loopback.js among the [preloads], which [spawn] insists on for a process given [LOOPBACK_ENV]. */
     private val loopbackPreload = File(runtimeDir, LOOPBACK_ASSET)
@@ -91,8 +92,8 @@ class NodeRuntime(context: Context) {
 
     /**
      * Whether this app brings the native addons' builds itself, as the Play version does: Google Play
-     * lets an app run no native code but what came with it (docs/PLAY.md). npm on the phone then
-     * keeps to them ([OWN_BUILDS]).
+     * lets an app run no native code but what came with it (docs/PLAY.md). npm on the phone and
+     * every node then keep to them ([OWN_BUILDS]).
      */
     private val ownBuilds: Boolean by lazy {
         try {
@@ -152,7 +153,7 @@ class NodeRuntime(context: Context) {
     }
 
     /**
-     * Writes each of the APK's [PRELOAD_ASSETS] and [NPM_TOOL_ASSETS] to its file in [runtimeDir]
+     * Writes each of the APK's [preloads] and [NPM_TOOL_ASSETS] to its file in [runtimeDir]
      * unless the file holds it already; under [LAYOUT_LOCK]. Beside it first and then renamed, so
      * a node starting meanwhile reads the old file or the new one, never half of one. An APK
      * without an asset (a build that lost it) writes nothing for it, and [env] then leaves that
@@ -160,7 +161,7 @@ class NodeRuntime(context: Context) {
      * there, which would stop every node, or every npm, from starting.
      */
     private fun installRuntimeAssets() {
-        for (name in PRELOAD_ASSETS + NPM_TOOL_ASSETS) {
+        for (name in PRELOAD_ASSETS + OWN_ADDONS_ASSET + NPM_TOOL_ASSETS) {
             val file = File(runtimeDir, name)
             val bytes = try {
                 app.assets.open(name).use { it.readBytes() }
@@ -346,13 +347,16 @@ class NodeRuntime(context: Context) {
         /** npm's registry tarball, put into the APK's assets by this module's build. */
         const val NPM_ASSET = "npm.tgz"
 
-        /** The native addons' builds and their index, which the app's build puts into the Play version's assets alone. */
+        /** The native addons' builds, their index and the list of what is in them, in the Play version's assets alone (app/build.gradle.kts). */
         const val PREBUILDS_ASSET = "prebuilds.tar"
 
+        /** What keeps a node to that list, an asset of the Play version alone too (app/src/play/assets). */
+        const val OWN_ADDONS_ASSET = "own-addons.js"
+
         /**
-         * What npm gets where the app brings the builds itself: prebuilds.js fetches none and removes
-         * the native code npm's packages brought, and no package's install script runs, which could
-         * load that code before it is gone. The App Store installs without scripts everywhere.
+         * What every node gets where the app brings the builds itself: prebuilds.js fetches none,
+         * and own-addons.js loads no other. No package's install script runs either, since those
+         * that fetch or try native code could only fail; the App Store runs none anywhere.
          */
         val OWN_BUILDS = mapOf("POCKETSK_OWN_BUILDS" to "1", "npm_config_ignore_scripts" to "true")
 

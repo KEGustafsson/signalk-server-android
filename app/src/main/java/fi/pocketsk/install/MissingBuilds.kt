@@ -1,5 +1,6 @@
 package fi.pocketsk.install
 
+import fi.pocketsk.BuildConfig
 import fi.pocketsk.bridge.Json
 import java.io.File
 import java.io.IOException
@@ -66,6 +67,8 @@ internal object MissingBuilds {
             null
         }
         if (version != m.version) return false
+        // The Play Store's version loads no addon of a package's own (own-addons.js).
+        if (BuildConfig.PLAY) return true
         fun hasAddon(d: File) = d.listFiles()?.any { it.isFile && it.name.endsWith(".node") } == true
         val release = File(dir, "build/Release")
         val ownBuild = hasAddon(release) && !File(release, MARKER).exists()

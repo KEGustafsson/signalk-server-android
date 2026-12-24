@@ -29,7 +29,7 @@ On your phone: in the app's own storage, and in the app's folder on the phone or
 - **The boat's main server,** if you follow one and allow the phone to send to it.
 - **Plugins and webapps you install.** Others make them. They run in your server and may send its data on, as their own descriptions say.
 - **npm and GitHub,** where the app downloads the server, its plugins and their release notes. They see your internet address, as with any download, and nothing of the boat's data. The version of the app from GitHub also looks there for its own updates and for the parts some plugins need.
-- **People you send it to.** The app makes a backup or a log file only when you ask for one, and it goes where you send it.
+- **People you send it to.** The app keeps a log of its own on the phone. The log, or a backup, leaves the phone only when you send it to someone.
 
 The developer gets none of it, and nothing is sold.
 

@@ -39,9 +39,9 @@ pipeline and several files were lifted (PLAN §17).
   nothing but `gh release create v<version>` with `SignalKServer-<version>.apk` (universal),
   `SignalKServer-<version>-arm64-v8a.apk`, their `.sha256` files and the CycloneDX SBOM. Without the keystore `assembleRelease` falls back to the debug key.
 - The Play Store's version (docs/PLAY.md) is the build type `play`: `./gradlew bundlePlay`, or
-  `assemblePlay` for APKs, never both at once, after `gh release download prebuilds -D
+  `assemblePlay` for APKs, never both at once, after `gh release download prebuilds --clobber -D
   app/build/prebuilds`. It has no self-update (`BuildConfig.PLAY`) and runs no native code but its
-  own (`POCKETSK_OWN_BUILDS`). `.github/workflows/play.yml` builds and lints it on every PR, and by
+  own (`POCKETSK_OWN_BUILDS`; app/src/play/assets/own-addons.js, tested in runtime-tools/test). `.github/workflows/play.yml` builds and lints it on every PR, and by
   hand on `main` makes the signed bundle, left as the run's artifact.
 - Native addon prebuilds (PLAN §9.1): `.github/workflows/prebuilds.yml` runs `prebuilds/build.js`
   over `prebuilds/packages.json` with the NDK and nodejs-mobile of `gradle.properties`, on a change

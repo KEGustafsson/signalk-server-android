@@ -42,9 +42,12 @@ class NodeOptionsTest {
     }
 
     @Test
-    fun theAppsOwnBuildsAreAskedForAsPrebuildsJsReadsIt() {
-        val js = File(System.getProperty("pocketsk.npmToolsDir") ?: error("pocketsk.npmToolsDir not set by the build"), "prebuilds.js").readText()
-        assertTrue(js.contains("process.env.POCKETSK_OWN_BUILDS === \"${NodeRuntime.OWN_BUILDS["POCKETSK_OWN_BUILDS"]}\""))
+    fun theAppsOwnBuildsAreAskedForAsTheScriptsReadIt() {
+        val npmTools = File(System.getProperty("pocketsk.npmToolsDir") ?: error("pocketsk.npmToolsDir not set by the build"))
+        val asked = "process.env.POCKETSK_OWN_BUILDS === \"${NodeRuntime.OWN_BUILDS["POCKETSK_OWN_BUILDS"]}\""
+        for (js in listOf(File(npmTools, "prebuilds.js"), File(npmTools, "../../app/src/play/assets/${NodeRuntime.OWN_ADDONS_ASSET}"))) {
+            assertTrue(js.name, js.readText().contains(asked))
+        }
     }
 
     @Test

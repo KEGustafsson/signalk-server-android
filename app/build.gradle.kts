@@ -204,27 +204,34 @@ val bridgePluginAsset = tasks.register<BridgePluginAsset>("bridgePluginAsset") {
 /**
  * The Play version's NodeRuntime.PREBUILDS_ASSET: the `prebuilds` Release's index and the builds it
  * names, which have to be downloaded into [builds] first, each checked against the index here, since
- * a phone would find a wrong one out only when a plugin needs it.
+ * a phone would find a wrong one out only when a plugin needs it; and `addons.sha256`, the SHA-256
+ * of each file in them, which own-addons.js goes by.
  */
 abstract class PrebuildsAsset : DefaultTask() {
     @get:InputFiles abstract val builds: ConfigurableFileCollection
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
+    @get:Inject abstract val fs: FileSystemOperations
+    @get:Inject abstract val archives: ArchiveOperations
 
     @TaskAction
     fun pack() {
         val dir = builds.singleFile
         val index = File(dir, "index.json")
-        if (!index.isFile) throw GradleException("The Play version carries the native addons' builds: gh release download prebuilds -D $dir")
+        if (!index.isFile) throw GradleException("The Play version carries the native addons' builds: gh release download prebuilds --clobber -D $dir")
         val entries = (JsonSlurper().parse(index) as Map<*, *>)["entries"] as List<*>
-        val names = entries.map { e ->
-            val file = File(dir, (e as Map<*, *>)["file"] as String)
-            val sha256 = MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
-            if (sha256 != e["sha256"]) throw GradleException("$file is not the build $index names")
-            file.name
+        val files = entries.map { e ->
+            File(dir, (e as Map<*, *>)["file"] as String).also { if (sha256(it) != e["sha256"]) throw GradleException("$it is not the build $index names") }
         }
-        val tar = outputDir.file("prebuilds.tar").get().asFile
-        ant.invokeMethod("tar", mapOf("destfile" to tar, "basedir" to dir, "includes" to (names + index.name).joinToString(",")))
+        fs.sync {
+            from(files, index)
+            into(temporaryDir)
+        }
+        val addons = files.flatMap { archives.tarTree(archives.gzip(it)).files }
+        File(temporaryDir, "addons.sha256").writeText(addons.joinToString("") { sha256(it) + "\n" })
+        ant.invokeMethod("tar", mapOf("destfile" to outputDir.file("prebuilds.tar").get().asFile, "basedir" to temporaryDir))
     }
+
+    private fun sha256(f: File): String = MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
 }
 
 val prebuildsAsset = tasks.register<PrebuildsAsset>("prebuildsAsset") {
