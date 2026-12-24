@@ -142,7 +142,7 @@ internal fun DockScreen(model: AppModel, actions: AppActions) {
                         Tab.HOME -> HomeTab(model, actions, open)
                         Tab.DEVICES -> DevicesTab(model, needs, open)
                         Tab.SERVER -> ServerTab(model, needs, open)
-                        Tab.PHONE -> PhoneTab(model, needs, open)
+                        Tab.PHONE -> PhoneTab(model, actions, needs, open)
                     }
                     Page.SENSORS -> SensorsPage(model, actions, back)
                     Page.USB -> UsbPage(model, actions, back)
@@ -367,7 +367,7 @@ private fun backupSummary(state: BackupJob.State?): String = when (state) {
 
 /** Phone: what the phone does for the server, the helm screen and power first, its grants and its own update. */
 @Composable
-private fun PhoneTab(model: AppModel, needs: List<Needs.Need>, open: (Page) -> Unit) {
+private fun PhoneTab(model: AppModel, actions: AppActions, needs: List<Needs.Need>, open: (Page) -> Unit) {
     TabHeader(stringResource(R.string.tab_phone))
     val night = model.night
     val p = model.permissions
@@ -410,6 +410,11 @@ private fun PhoneTab(model: AppModel, needs: List<Needs.Need>, open: (Page) -> U
                 onClick = { open(Page.APP_UPDATE) },
                 accent = Needs.offered(needs, Needs.Row.APP_UPDATE),
             )
+        }
+        // Google Play asks for it in the app too (docs/PLAY.md).
+        if (BuildConfig.PLAY) {
+            RowDivider()
+            NavRow(stringResource(R.string.privacy_policy), stringResource(R.string.privacy_policy_summary), onClick = actions::openPrivacyPolicy)
         }
     }
     Note(stringResource(R.string.dock_app_version, BuildConfig.VERSION_NAME, BuildConfig.GIT_SHA))

@@ -44,7 +44,7 @@ An Android app that turns any phone or tablet into a full Signal K Server. The A
 | Hardware I/O | Kotlin bridge exposing USB serial, BT SPP and phone sensors over a Unix domain socket to a small Signal K provider plugin | No `/dev/tty*` without root |
 | UI | Native Compose "Dock" for anything that must work when the server is down; the admin UI and webapps in a browser, the phone's own or any device's on the boat's network (§8.2) | Don't reimplement Signal K's UI, or wrap it: it already works in any browser |
 | Toolchain | AGP 9.5 built-in Kotlin, Gradle 9.9, JDK 17 toolchain (no auto-download), compileSdk/targetSdk 37, **minSdk 29**, R8 with names kept, Lint warnings-as-errors, dependency verification metadata | Identical to Crew Radio, so its files, CI and release process drop in. nodejs-mobile needs only API 24, so minSdk 29 costs nothing real |
-| Distribution | GitHub Releases with the in-app self-updater (F-Droid and IzzyOnDroid dropped, §12); Play Store later | Play's "downloaded executable code" policy is a gray area for plugins |
+| Distribution | GitHub Releases with the in-app self-updater (F-Droid and IzzyOnDroid dropped, §12); a version of its own for the Play Store ([PLAY.md](PLAY.md)) | Play's "downloaded executable code" policy is a gray area for plugins |
 
 ## 2. Repository layout
 
@@ -389,7 +389,7 @@ The index's checks are `prebuilds/lib.js`'s, which refuses to publish an index t
 
 1. **GitHub Releases** (signed APK + self-updater) from day one.
 2. ~~**F-Droid** via the main repo (requires reproducible build of nodejs-mobile or shipping it as a documented binary blob — check F-Droid's policy; `IzzyOnDroid` as fallback, it accepts prebuilt binaries).~~ Dropped by the owner (2026-10-30, §16 12.5). IzzyOnDroid, the fallback, refuses code written with generative AI tools, which this app's is ([App Inclusion Policy, AI policy](https://izzyondroid.org/docs/general/AppInclusionPolicy/#ai-policy), read 2026-10-30: "the code itself should be free of it"), and keeps single APKs under 30 MB, which the arm64 split (30,035,781 bytes) is not. The F-Droid main repository would have to build nodejs-mobile from source in its recipe. 1.0 ships on GitHub Releases alone; [Obtainium](https://github.com/ImranR98/Obtainium) follows them for an owner who wants a store-like updater, and the app's own updater stays on beside it (`AppRelease.selfUpdates`). The F-Droid clients stay in `AppRelease.STORES`, which costs nothing and covers a build someone else publishes.
-3. **Play Store**: attempt after 1.0. Risks: policy on downloaded executable code (JS plugins — argue interpreter content; native `.node` prebuilds are the hard part). Possible Play-only variant that fetches no native addons (§9.2) and ships a curated prebuild set inside the APK.
+3. **Play Store**: a version of its own from the same code (§16 18, [PLAY.md](PLAY.md)), which fetches no native addons (§9.2) and carries the `prebuilds` Release's builds instead. Risk left: policy on downloaded executable code for the server and its plugins, which are JavaScript (interpreted content, which the policy excepts); if Google refuses that too, the server goes into the app.
 
 ## 13. Milestones
 
@@ -701,6 +701,12 @@ Rough effort for one experienced developer: M0–M3 ≈ 3–4 weeks, M4–M5 ≈
     - **The Night filter tile** turns the filter and the Helm screen's dimming off together, so a screen dimmed for the night can be got back by day. Passage's dimming is the power profile's, and stays.
     - **Words**: the reasons the supervisor and the installer give are in strings.xml, in the owner's words, as `Failure`'s are; the ring says Failed, not Stopped, after a failure; explanations are 14 sp.
     - **To check on a device:** an alarm on the locked phone fits its screen and Silence quiets the server's other clients; on a server that manages no notifications it says the phone alone is quiet; the battery button's page has Unrestricted where the text says; Open the settings lands on the plugin in the admin UI after a login; TalkBack reads a tab with its dot.
+18. A version for the Play Store, asked for by the owner (2026-12-24); [PLAY.md](PLAY.md) says how to make it, what is different and what to answer in Play Console. The GitHub version is unchanged.
+    - **A build type, `play`**, not a flavour: every task and path of the GitHub version keeps its name. `bundlePlay` makes the App Bundle, without the APKs' ABI splits, which the Android plugin makes beside no bundle.
+    - **No update of its own**: `BuildConfig.PLAY` ends each way into `AppUpdater`, and R8 leaves out the rest; `src/play`'s manifest takes the install permission and `UpdateReceiver` away.
+    - **Native code from the app alone**: the `prebuilds` Release is packed as `prebuilds.tar`, checked against its index as it is packed, and unpacked where the launcher keeps the builds it fetches (`NodeRuntime`). npm's launcher then fetches none and removes the native code npm's packages bring (`POCKETSK_OWN_BUILDS`), and no install script runs. signalk-server 2.38.2 was tried on a desktop with no native code left in it (2026-12-24): it starts and serves its sample data the same. The one native package it brings is serialport's, which is not said to be missing (`NOT_MISSED`): Android gives an app no serial port.
+    - **`.github/workflows/play.yml`** builds and lints it on every pull request, and makes the signed bundle by hand.
+    - **To check on a device:** the server installs and starts; an App Store plugin that needs better-sqlite3 loads; Phone has no App update row and its Privacy policy opens; the APK installs over the GitHub version and keeps the data.
 
 ## 17. Reuse from Crew Radio
 

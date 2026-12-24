@@ -39,6 +39,9 @@ import java.util.concurrent.CopyOnWriteArraySet
  * Installing replaces the app's process; the server, if it ran, is started again by
  * [fi.pocketsk.server.BootReceiver] on the package-replaced broadcast. Nothing here runs on the
  * main thread.
+ *
+ * None of it is in the Play Store's version, which Google Play alone may update ([BuildConfig.PLAY]
+ * where each way in begins, so R8 leaves out what follows).
  */
 internal object AppUpdater {
 
@@ -117,6 +120,7 @@ internal object AppUpdater {
      * as the app starts, where an exception would keep it from opening at all.
      */
     private fun clean(app: Context): Boolean {
+        if (BuildConfig.PLAY) return true
         val installer = app.packageManager.packageInstaller
         val notes = mutableListOf<String>()
         var clean = true
@@ -144,7 +148,7 @@ internal object AppUpdater {
     }
 
     /** Whether this install updates itself: not when a store that keeps it current installed it. */
-    fun selfUpdates(context: Context): Boolean = AppRelease.selfUpdates(installer(context))
+    fun selfUpdates(context: Context): Boolean = !BuildConfig.PLAY && AppRelease.selfUpdates(installer(context))
 
     /**
      * Looks at the latest release on a thread of its own, taking GitHub's answer from the day's
@@ -153,7 +157,7 @@ internal object AppUpdater {
      */
     @Synchronized
     fun check(context: Context, maxAgeMs: Long) {
-        if (busy()) return
+        if (BuildConfig.PLAY || busy()) return
         val app = context.applicationContext
         publish(State.Checking)
         transportThread("app-update-check", onError = { publish(State.Failed(failure(app, "the update check", it), null)) }) {
@@ -168,6 +172,7 @@ internal object AppUpdater {
      */
     @Synchronized
     fun update(context: Context) {
+        if (BuildConfig.PLAY) return
         // The installer ends this process, and with it an install, backup, restore or reset
         // running in it: those finish first.
         if (ServerJobs.running) return

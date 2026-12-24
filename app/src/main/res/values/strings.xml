@@ -226,6 +226,11 @@
     <string name="dock_log_share_none">No app to share the diagnostics with</string>
     <string name="dock_app_version">App %1$s (%2$s)</string>
 
+    <!-- The Play Store's version alone shows these (docs/PLAY.md). -->
+    <string name="privacy_policy">Privacy policy</string>
+    <string name="privacy_policy_summary">What the app reads and where it goes</string>
+    <string name="privacy_policy_url" translatable="false">https://github.com/KEGustafsson/signalk-server-android/blob/main/docs/PRIVACY.md</string>
+
     <!-- Quick Settings tile -->
     <string name="tile_label">Signal K</string>
     <string name="tile_running">Running</string>

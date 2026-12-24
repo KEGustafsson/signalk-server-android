@@ -377,6 +377,50 @@ test("place: a second place that cannot be filled is said, and build/Release sti
   for (const dir of dirs) assert.ok(fs.existsSync(path.join(dir, "build/Release/addon.node")));
 });
 
+test("place: the app's own builds alone, and no native code of a package's stays", async () => {
+  const root = path.join(tmp(), "node_modules");
+  const cacheDir = tmp();
+  const serial = build("@serialport/bindings-cpp", "11.0.3", { files: { "build/Release/bindings.node": Buffer.from("app") } });
+  const sqlite = build("sqlite3", "5.1.6", { files: { "build/Release/node_sqlite3.node": Buffer.from("db") } });
+  const lost = build("lost", "1.0.0");
+  // What the app unpacks before npm runs: the index and the builds, one of them missing.
+  fs.writeFileSync(path.join(cacheDir, "index.json"), indexOf(serial, sqlite, lost));
+  for (const b of [serial, sqlite]) fs.writeFileSync(path.join(cacheDir, b.entry.file), b.tarball);
+  const dir = pkg(root, "@serialport/bindings-cpp", "11.0.3");
+  const old = pkg(root, "sqlite3", "5.1.6", { binary: SQLITE_516 });
+  pkg(root, "newer", "2.0.0");
+  pkg(root, "lost", "1.0.0");
+  const spare = pkg(path.join(root, "newer", "node_modules"), "@serialport/bindings-cpp", "14.0.0");
+  const plain = pkg(root, "plain", "1.0.0", { gyp: false });
+  const brought = [
+    path.join(dir, "prebuilds/android-arm64/node.napi.armv8.node"), path.join(dir, "prebuilds/linux-x64/node.napi.glibc.node"),
+    path.join(spare, "prebuilds/android-arm64/node.napi.armv8.node"), path.join(root, "newer/build/Release/newer.node"), path.join(plain, "lib/libx.so"), path.join(plain, "lib/libx.so.1.2"), path.join(plain, "a.dex"), path.join(plain, "a.jar"),
+  ];
+  const kept = [path.join(plain, "node.js"), path.join(plain, "also.json"), path.join(plain, "x.wasm")];
+  for (const f of [...brought, ...kept]) {
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, "npm");
+  }
+  const s = server({});
+  const place = () => prebuilds.place(root, { ...ANDROID, napi: 10, baseUrl: BASE, cacheDir, own: true, fetch: s.fetch });
+  const first = await place();
+  assert.deepEqual(first.placed.sort(), ["@serialport/bindings-cpp@11.0.3", "sqlite3@5.1.6"]);
+  assert.deepEqual(first.missing, ["newer@2.0.0"], "no serial port to open: a serialport without a build is not missed");
+  assert.deepEqual(first.failed, ["lost@1.0.0: lost@1.0.0-android-arm64.tar.gz did not come with the app"]);
+  assert.deepEqual(brought.filter((f) => fs.existsSync(f)), []);
+  assert.deepEqual(kept.filter((f) => !fs.existsSync(f)), []);
+  assert.equal(fs.readFileSync(path.join(dir, "build/Release/bindings.node"), "utf8"), "app");
+  // The next install leaves them where they are, where node-pre-gyp loads one from included.
+  assert.deepEqual((await place()).placed, []);
+  assert.equal(fs.readFileSync(path.join(old, "lib/binding/napi-v6-android-unknown-arm64/node_sqlite3.node"), "utf8"), "db");
+  assert.deepEqual(s.asked, [], "nothing is fetched");
+  // An app that brought nothing says so, and still leaves no native code.
+  fs.writeFileSync(brought[0], "npm");
+  assert.deepEqual((await prebuilds.place(root, { ...ANDROID, baseUrl: BASE, cacheDir: tmp(), own: true, fetch: s.fetch })).failed, ["no index of Android builds: the app brought none"]);
+  assert.ok(!fs.existsSync(brought[0]));
+  assert.deepEqual(await prebuilds.place(path.join(tmp(), "none"), { ...ANDROID, cacheDir, own: true, fetch: s.fetch }), { placed: [], missing: [], failed: [] });
+});
+
 test("report: what was put in place for stdout, the rest for stderr", () => {
   const lines = prebuilds.report({ placed: ["a@1.0.0"], missing: ["b@2.0.0"], failed: ["c@3.0.0: HTTP 500"] });
   assert.deepEqual(lines.out, ["pocketsk: put the Android build of a@1.0.0 in place"]);

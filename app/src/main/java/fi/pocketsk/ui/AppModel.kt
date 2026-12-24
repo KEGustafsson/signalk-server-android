@@ -191,6 +191,8 @@ internal interface AppActions {
     fun loadNotes()
     /** signalk-server's releases on GitHub, in the browser. */
     fun openReleases()
+    /** The app's privacy policy, in the browser. */
+    fun openPrivacyPolicy()
     /**
      * Downloads the app's newer build and hands it to Android's installer; first, while Android
      * does not let the app install apps, the setting that allows it.
