@@ -5,6 +5,7 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
+import kotlin.math.abs
 
 /**
  * Files a laptop copied over USB, for the server's data folders (docs/PLAN.md §16 9.5.10). A
@@ -101,7 +102,9 @@ internal class Inbox(
             if (!Files.isDirectory(d.toPath(), LinkOption.NOFOLLOW_LINKS) || !isDataFolder(d.name)) continue
             for (f in d.listFiles().orEmpty().sortedBy { it.name }) {
                 if (f.name.startsWith(".") || !Files.isRegularFile(f.toPath(), LinkOption.NOFOLLOW_LINKS)) continue
-                if (settledOnly && now() - f.lastModified() < SETTLE_MS) continue
+                // One dated ahead is done too: a copy under way has the phone's own time, and only
+                // one that has ended the computer's, which may be in another time zone.
+                if (settledOnly && abs(now() - f.lastModified()) < SETTLE_MS) continue
                 out += d.name to f
             }
         }

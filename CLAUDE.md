@@ -94,7 +94,7 @@ app/                 the Android app
                      (pure, tested); BackupJob (the one backup or restore, npm for the plugins),
                      ResetJob (the Reset card's one reset: the settings, or everything through
                      Android's clear of the app's data), ServerJobs (one job at a time on the
-                     server's files), FileTree (deletes trees), WholeFile (small files, never half
+                     server's files), FileTree (deletes trees, has one written out), WholeFile (small files, never half
                      written)
   fi.pocketsk.bridge Bridge (the socket, the sensors, USB and Bluetooth, run by the service),
                      BridgeServer (Unix socket files/bridge.sock, one peer, uid checked), PhoneSensors (battery,

@@ -61,6 +61,13 @@ class InboxTest {
     }
 
     @Test
+    fun aFileDatedAheadOfThePhonesClockIsTaken() {
+        // Copied from a computer three time zones to the east.
+        drop("charts/bay.mbtiles", "tiles", age = -3 * 3_600_000L)
+        assertEquals(listOf("charts/bay.mbtiles"), box().take())
+    }
+
+    @Test
     fun aFolderOnACardIsFilledThroughItsLinkAndStagedThere() {
         val card = tmp.newFolder("card", "signalk", "charts")
         Files.createSymbolicLink(File(config, "charts").toPath(), card.toPath())
