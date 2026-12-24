@@ -38,6 +38,11 @@ pipeline and several files were lifted (PLAN §17).
   `SIGNALK_ANDROID_CERT_SHA256` variable, attests; `publish` holds the only write token and does
   nothing but `gh release create v<version>` with `SignalKServer-<version>.apk` (universal),
   `SignalKServer-<version>-arm64-v8a.apk`, their `.sha256` files and the CycloneDX SBOM. Without the keystore `assembleRelease` falls back to the debug key.
+- The Play Store's version (docs/PLAY.md) is the build type `play`: `./gradlew bundlePlay`, or
+  `assemblePlay` for APKs, never both at once, after `gh release download prebuilds --clobber -D
+  app/build/prebuilds`. It has no self-update (`BuildConfig.PLAY`) and runs no native code but its
+  own (`POCKETSK_OWN_BUILDS`; app/src/play/assets/own-addons.js, tested in runtime-tools/test). `.github/workflows/play.yml` builds and lints it on every PR, and by
+  hand on `main` makes the signed bundle, left as the run's artifact.
 - Native addon prebuilds (PLAN §9.1): `.github/workflows/prebuilds.yml` runs `prebuilds/build.js`
   over `prebuilds/packages.json` with the NDK and nodejs-mobile of `gradle.properties`, on a change
   to either, weekly and by hand. Split the same way: `build` (read-only; it runs the
@@ -62,7 +67,8 @@ app/                 the Android app
                      WebappShortcuts (the installed webapps, pinned to the home screen), App,
                      LocalNetwork, WifiLockModes, LegacyPlatform; in src/debug only,
                      SpikeActivity + SpikeInstall (the runtime checks, spikes R1–R3: a
-                     developer's tool, its button in debug builds' Dock alone)
+                     developer's tool, its button in debug builds' Dock alone); src/play holds what
+                     the Play Store's version takes out of the manifest and says otherwise
   fi.pocketsk.ui     DockScreen (the bottom bar's four tabs, Home, Devices, Server, Phone, their
                      rows and the pages they open), Home (the status ring, the main action, the
                      address: install, start, stop), DevicePages, ServerPages (the webapps'
@@ -173,6 +179,9 @@ prebuilds/           packages.json (the addons built for Android), build.js (npm
                      the NDK, linked against libnode.so, packed for the Release), index.js (checks
                      the builds, makes the index), published.sh and lib.js (their pure part, tested); plain CommonJS, no dependencies, run by prebuilds.yml
 docs/PLAN.md         the plan; keep it current when a decision changes
+docs/PLAY.md         the Play Store's version: what differs, how it is made, the answers for Play Console
+docs/PRIVACY.md      the privacy policy, which the Play version links; keep it true when the app reads or
+                     sends anything new
 ```
 Planned, not yet present (PLAN §2): `runtime-tools/bootstrap`.
 
@@ -217,7 +226,7 @@ without waiting so the next one can start.
   commit and what it changed, and ask CodeRabbit to resolve it (`@coderabbitai resolve`, or
   resolve the thread). Not fixed: reply with the reason. A finding is a claim to check against
   the code, not an order, but "optional" or "minor" is not a reason to leave it unanswered.
-- Merge, without asking, when all of these hold on the PR's current head: CI green (Build and
+- Merge, without asking, when all of these hold on the PR's current head: CI green (Build, Play Store and
   CodeQL), a CodeRabbit review of that head with no actionable comments left, every review
   thread resolved, no merge conflict. A push after the last review means a new review first.
 - Do not merge, and ask the owner instead, when a person has requested changes or a step needs

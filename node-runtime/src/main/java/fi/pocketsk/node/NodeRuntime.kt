@@ -27,7 +27,8 @@ import java.util.concurrent.atomic.AtomicLong
  *     files/bin             node and npm, symlinks to the executable
  *     files/runtime         the preloads every node loads ([preloads], from runtime-tools/preload)
  *                           and npm's launcher ([npmLauncher], from runtime-tools/npm)
- *     files/prebuilds       the native addon builds fetched after npm installs, and their index
+ *     files/prebuilds       the native addon builds fetched after npm installs, and their index;
+ *                           in the Play version those the app brought ([PREBUILDS_ASSET])
  *     cache/tmp             $TMPDIR
  *     no_backup/groups      one file per running [spawn], the id of its process group ([NodeProcess])
  *
@@ -74,9 +75,10 @@ class NodeRuntime(context: Context) {
      * mdns-lookup.js, since Android has no resolver for `.local` names in native code and Signal K
      * connects to other servers by the names their mDNS advertisements give; and node-ble.js, the
      * Bluetooth LE that plugins written for BlueZ expect, fed by the phone's own scanner. The APK
-     * carries them as assets; [ensureLayout] puts them here.
+     * carries them as assets; [ensureLayout] puts them here. The Play version alone carries one
+     * more, [OWN_ADDONS_ASSET].
      */
-    val preloads: List<File> = PRELOAD_ASSETS.map { File(runtimeDir, it) }
+    val preloads: List<File> = (PRELOAD_ASSETS + OWN_ADDONS_ASSET).map { File(runtimeDir, it) }
 
     /** loopback.js among the [preloads], which [spawn] insists on for a process given [LOOPBACK_ENV]. */
     private val loopbackPreload = File(runtimeDir, LOOPBACK_ASSET)
@@ -87,6 +89,20 @@ class NodeRuntime(context: Context) {
      * place by [ensureLayout] like the [preloads]; an APK without it runs npm-cli.js directly.
      */
     val npmLauncher = File(runtimeDir, NPM_TOOL_ASSETS.first())
+
+    /**
+     * Whether this app brings the native addons' builds itself, as the Play version does: Google Play
+     * lets an app run no native code but what came with it (docs/PLAY.md). npm on the phone and
+     * every node then keep to them ([OWN_BUILDS]).
+     */
+    private val ownBuilds: Boolean by lazy {
+        try {
+            app.assets.open(PREBUILDS_ASSET).close()
+            true
+        } catch (_: IOException) {
+            false
+        }
+    }
 
     /**
      * Where the launcher records each spawned node's process group; see [NodeProcess]. Not in the
@@ -127,6 +143,7 @@ class NodeRuntime(context: Context) {
             groupsSwept = true
         }
         installRuntimeAssets()
+        if (ownBuilds) unpackBuilds()
         if (!isAvailable) return
         // Symlinks into nativeLibraryDir: `node` is on PATH for npm's lifecycle scripts, `npm`
         // for Signal K Server, which runs it by name. Whether exec follows them across the
@@ -136,7 +153,7 @@ class NodeRuntime(context: Context) {
     }
 
     /**
-     * Writes each of the APK's [PRELOAD_ASSETS] and [NPM_TOOL_ASSETS] to its file in [runtimeDir]
+     * Writes each of the APK's [preloads] and [NPM_TOOL_ASSETS] to its file in [runtimeDir]
      * unless the file holds it already; under [LAYOUT_LOCK]. Beside it first and then renamed, so
      * a node starting meanwhile reads the old file or the new one, never half of one. An APK
      * without an asset (a build that lost it) writes nothing for it, and [env] then leaves that
@@ -144,7 +161,7 @@ class NodeRuntime(context: Context) {
      * there, which would stop every node, or every npm, from starting.
      */
     private fun installRuntimeAssets() {
-        for (name in PRELOAD_ASSETS + NPM_TOOL_ASSETS) {
+        for (name in PRELOAD_ASSETS + OWN_ADDONS_ASSET + NPM_TOOL_ASSETS) {
             val file = File(runtimeDir, name)
             val bytes = try {
                 app.assets.open(name).use { it.readBytes() }
@@ -156,6 +173,18 @@ class NodeRuntime(context: Context) {
             staging.writeBytes(bytes)
             if (!staging.renameTo(file)) throw IOException("could not move $staging to $file")
         }
+    }
+
+    /**
+     * Unpacks the builds the app brought ([PREBUILDS_ASSET]) into [prebuilds], over what an earlier
+     * app left there, unless this install has done so: [nativeLibraryDir] is another after every
+     * app update. Under [LAYOUT_LOCK].
+     */
+    private fun unpackBuilds() {
+        val stamp = File(prebuilds, STAMP)
+        if (stamp.isFile && stamp.readText() == nativeLibraryDir.path) return
+        app.assets.open(PREBUILDS_ASSET).use { Tar.extract(it, prebuilds) }
+        stamp.writeText(nativeLibraryDir.path)
     }
 
     /** Points [link] at [executable] unless it already does; under [LAYOUT_LOCK]. */
@@ -230,7 +259,7 @@ class NodeRuntime(context: Context) {
             "npm_config_update_notifier" to "false",
             "npm_config_fund" to "false",
             "npm_config_audit" to "false",
-        )
+        ) + if (ownBuilds) OWN_BUILDS else emptyMap()
     }
 
     /**
@@ -318,6 +347,19 @@ class NodeRuntime(context: Context) {
         /** npm's registry tarball, put into the APK's assets by this module's build. */
         const val NPM_ASSET = "npm.tgz"
 
+        /** The native addons' builds, their index and the list of what is in them, in the Play version's assets alone (app/build.gradle.kts). */
+        const val PREBUILDS_ASSET = "prebuilds.tar"
+
+        /** What keeps a node to that list, an asset of the Play version alone too (app/src/play/assets). */
+        const val OWN_ADDONS_ASSET = "own-addons.js"
+
+        /**
+         * What every node gets where the app brings the builds itself: prebuilds.js fetches none,
+         * and own-addons.js loads no other. No package's install script runs either, since those
+         * that fetch or try native code could only fail; the App Store runs none anywhere.
+         */
+        val OWN_BUILDS = mapOf("POCKETSK_OWN_BUILDS" to "1", "npm_config_ignore_scripts" to "true")
+
         /**
          * Set to [LOOPBACK_ON] in [spawn]'s extraEnv, a node and every node it starts listen on
          * 127.0.0.1 alone (runtime-tools/preload/loopback.js): the Dock's LAN access switch off.
@@ -354,7 +396,7 @@ class NodeRuntime(context: Context) {
             for (p in preloads) append(" --require=\"").append(p.absolutePath).append('"')
         }
 
-        /** Written last into an unpacked npm: what was unpacked, so the next start can tell. */
+        /** Written last beside an unpacked npm or the app's own builds: what was unpacked, so the next start can tell. */
         private const val STAMP = ".pocketsk-extracted"
 
         /**

@@ -42,6 +42,15 @@ class NodeOptionsTest {
     }
 
     @Test
+    fun theAppsOwnBuildsAreAskedForAsTheScriptsReadIt() {
+        val npmTools = File(System.getProperty("pocketsk.npmToolsDir") ?: error("pocketsk.npmToolsDir not set by the build"))
+        val asked = "process.env.POCKETSK_OWN_BUILDS === \"${NodeRuntime.OWN_BUILDS["POCKETSK_OWN_BUILDS"]}\""
+        for (js in listOf(File(npmTools, "prebuilds.js"), File(npmTools, "../../app/src/play/assets/${NodeRuntime.OWN_ADDONS_ASSET}"))) {
+            assertTrue(js.name, js.readText().contains(asked))
+        }
+    }
+
+    @Test
     fun aLoopbackSpawnTakesOnlyTheRuntimesOwnNodeOptions() {
         val loopback = mapOf(NodeRuntime.LOOPBACK_ENV to NodeRuntime.LOOPBACK_ON)
         assertFalse(NodeRuntime.loopbackRefused(loopback, preloadInPlace = true))

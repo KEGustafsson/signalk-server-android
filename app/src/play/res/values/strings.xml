@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the Play Store's version says otherwise (docs/PLAY.md): the parts some plugins need come
+     with the app there, never on their own. -->
+<resources>
+    <string name="dock_missing_text">Some plugins need parts that this version of the app does not have, so these plugins do not work:</string>
+    <string name="dock_missing_after">Once an update of the app brings the part, install the plugin again from the App Store and the app puts it in place.</string>
+</resources>

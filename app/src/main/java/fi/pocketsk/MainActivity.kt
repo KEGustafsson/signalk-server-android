@@ -491,7 +491,7 @@ class MainActivity : ComponentActivity() {
     private fun refreshMissingBuilds() {
         val scan = ++missingScan
         transportThread("dock-missing-builds", onError = {}) {
-            val missing = MissingBuilds.read(File(runtime.prebuilds, MissingBuilds.DIR))
+            val missing = MissingBuilds.read(File(runtime.prebuilds, MissingBuilds.DIR), ownAddons = !BuildConfig.PLAY)
             runOnUiThread { if (scan == missingScan) model.missingBuilds = missing }
         }
     }
@@ -571,6 +571,10 @@ class MainActivity : ComponentActivity() {
         override fun loadVersions(refresh: Boolean) = this@MainActivity.loadVersions(refresh)
         override fun loadNotes() = this@MainActivity.loadNotes()
         override fun openReleases() = this@MainActivity.openReleases()
+        override fun openPrivacyPolicy() {
+            browse(getString(R.string.privacy_policy_url))
+        }
+
         override fun updateApp() = this@MainActivity.updateApp()
         override fun openAppRelease() = this@MainActivity.openAppRelease()
         override fun checkAppUpdate() {
@@ -802,8 +806,10 @@ class MainActivity : ComponentActivity() {
      * owner leaves the daily look on and nothing newer is on offer already.
      */
     private fun refreshAppUpdate() {
+        // Asked first: Android throws at the question from an app that may never install any (Play's).
+        if (BuildConfig.PLAY || !selfUpdates) return
         model.appInstallsAllowed = packageManager.canRequestPackageInstalls()
-        if (!selfUpdates || !prefs.appUpdateChecks) return
+        if (!prefs.appUpdateChecks) return
         val state = AppUpdater.state
         val looked = state == AppUpdater.State.Idle || state == AppUpdater.State.UpToDate ||
             (state is AppUpdater.State.Failed && state.release == null)
@@ -826,6 +832,7 @@ class MainActivity : ComponentActivity() {
      * apps, the setting that allows it first, after which the owner presses Update again.
      */
     private fun updateApp() {
+        if (BuildConfig.PLAY) return
         if (!packageManager.canRequestPackageInstalls()) {
             open(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, thisApp), Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, thisApp))
             return

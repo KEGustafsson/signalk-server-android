@@ -1,0 +1,136 @@
+name: Play Store
+
+# The Play Store's version of the app as the App Bundle Google Play takes (docs/PLAY.md): the
+# release build without the app's own update, and with the native addons' builds of the `prebuilds`
+# Release in it, each shown to be the Prebuilds workflow's work before it is packed.
+#
+# A pull request builds it signed with the debug key and runs Lint on it, so that no change breaks
+# it unseen. The one for Google Play is made by hand (Run workflow, on main) when it is to be
+# uploaded, and is left as the run's artifact beside an APK of the same version, to try on a phone;
+# nothing is published from here. As in build.yml, no job holds a token that could write to the
+# repository, the signing secrets are given only to the two steps that need them, the keystore is
+# deleted right after the build, and the signer's certificate is checked.
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: play-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  bundle:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      SIGNED: ${{ github.event_name == 'workflow_dispatch' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0          # the version is the commit count
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-disabled: ${{ github.event_name == 'workflow_dispatch' }}   # as build.yml's release job
+
+      # Gradle reports a plugin repository that did not answer as "plugin not found", without a
+      # retry of its own, and a runner's first request now and then gets no answer. A real mistake
+      # in the build fails all three times.
+      - name: Gradle and its plugins
+        run: |
+          for wait in 15 45 0; do
+            ./gradlew --no-daemon --quiet help && exit 0
+            sleep "$wait"
+          done
+          exit 1
+
+      - name: Native addons' builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download prebuilds -R "$GITHUB_REPOSITORY" -D app/build/prebuilds
+          for f in app/build/prebuilds/*; do
+            gh attestation verify "$f" -R "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/prebuilds.yml" --source-ref refs/heads/main > /dev/null \
+              || { echo "::error::$f is not shown to be built by the Prebuilds workflow"; exit 1; }
+          done
+
+      - name: Release keystore from secrets
+        if: env.SIGNED == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.SIGNALK_ANDROID_KEYSTORE_BASE64 }}
+          SIGNALK_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.SIGNALK_ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$SIGNALK_ANDROID_KEYSTORE_PASSWORD" ]; then
+            echo "::error::SIGNALK_ANDROID_KEYSTORE_BASE64 / SIGNALK_ANDROID_KEYSTORE_PASSWORD secrets are not set"
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+
+      # The bundle and the APKs one after the other: the Android plugin does not make both at once.
+      - name: Signed bundle and APK
+        if: env.SIGNED == 'true'
+        env:
+          SIGNALK_ANDROID_KEYSTORE: ${{ runner.temp }}/release.keystore
+          SIGNALK_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.SIGNALK_ANDROID_KEYSTORE_PASSWORD }}
+          SIGNALK_ANDROID_KEY_ALIAS: ${{ secrets.SIGNALK_ANDROID_KEY_ALIAS }}
+          SIGNALK_ANDROID_KEY_PASSWORD: ${{ secrets.SIGNALK_ANDROID_KEY_PASSWORD }}
+        run: |
+          ./gradlew --no-daemon bundlePlay printVersion
+          ./gradlew --no-daemon assemblePlay
+
+      - name: Remove the keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore"
+
+      - name: Bundle (debug-signed) and Android Lint
+        if: env.SIGNED != 'true'
+        run: ./gradlew --no-daemon bundlePlay lintPlay printVersion
+
+      # What Google Play refuses, or a phone could not run: checked in the bundle itself.
+      - name: Check the bundle
+        env:
+          EXPECTED_CERT_SHA256: ${{ vars.SIGNALK_ANDROID_CERT_SHA256 }}
+        run: |
+          VERSION=$(cat app/build/version.txt)
+          echo "$VERSION" | grep -Eq '^1\.[0-9]+$' || { echo "::error::app/build/version.txt holds '$VERSION', not a version"; exit 1; }
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          AAB="SignalKServer-$VERSION-play.aab"
+          cp app/build/outputs/bundle/play/app-play.aab "$AAB"
+          unzip -Z1 "$AAB" > files.txt
+          unzip -p "$AAB" base/manifest/AndroidManifest.xml > manifest.pb
+          if grep -aq REQUEST_INSTALL_PACKAGES manifest.pb; then echo "::error::the bundle may install packages"; exit 1; fi
+          for f in prebuilds.tar own-addons.js; do
+            grep -qx "base/assets/$f" files.txt || { echo "::error::the bundle lacks $f"; exit 1; }
+          done
+          if grep -q '^base/lib/x86/' files.txt; then echo "::error::the bundle has libraries for x86, which Node is not built for"; exit 1; fi
+          ls -l "$AAB"
+          [ "$SIGNED" = true ] || exit 0
+          APK="SignalKServer-$VERSION-play-arm64-v8a.apk"
+          cp app/build/outputs/apk/play/app-arm64-v8a-play.apk "$APK"
+          if [ -z "$EXPECTED_CERT_SHA256" ]; then echo "::error::repository variable SIGNALK_ANDROID_CERT_SHA256 is not set"; exit 1; fi
+          # The APK has no signature of the kind keytool reads; both come from one signing configuration.
+          jarsigner -verify "$AAB" > /dev/null
+          ACTUAL=$(keytool -printcert -jarfile "$AAB" | sed -n 's/^.*SHA256: *//p' | head -1 | tr -d ':[:space:]' | tr 'A-F' 'a-f')
+          echo "signer certificate sha256: $ACTUAL"
+          if [ "$ACTUAL" != "$EXPECTED_CERT_SHA256" ]; then echo "::error::the bundle is not signed with the project's release certificate"; exit 1; fi
+
+      - name: The bundle and the APK to try
+        if: env.SIGNED == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: SignalKServer-${{ env.VERSION }}-play
+          path: SignalKServer-*-play*
+          if-no-files-found: error

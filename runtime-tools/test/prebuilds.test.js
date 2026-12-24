@@ -377,6 +377,34 @@ test("place: a second place that cannot be filled is said, and build/Release sti
   for (const dir of dirs) assert.ok(fs.existsSync(path.join(dir, "build/Release/addon.node")));
 });
 
+test("place: with the app's own builds nothing is fetched, and a package's own addon does not count", async () => {
+  const root = path.join(tmp(), "node_modules");
+  const cacheDir = tmp();
+  const serial = build("@serialport/bindings-cpp", "13.0.1", { files: { "build/Release/bindings.node": Buffer.from("app") } });
+  const lost = build("lost", "1.0.0");
+  // What the app unpacks before npm runs: the index and the builds, one of them missing.
+  fs.writeFileSync(path.join(cacheDir, "index.json"), indexOf(serial, lost));
+  fs.writeFileSync(path.join(cacheDir, serial.entry.file), serial.tarball);
+  const dir = pkg(root, "@serialport/bindings-cpp", "13.0.1");
+  const newer = pkg(root, "newer", "2.0.0");
+  const spare = pkg(path.join(newer, "node_modules"), "@serialport/bindings-cpp", "11.0.3");
+  pkg(root, "lost", "1.0.0");
+  for (const d of [dir, newer, spare]) {
+    fs.mkdirSync(path.join(d, "prebuilds/android-arm64"), { recursive: true });
+    fs.writeFileSync(path.join(d, "prebuilds/android-arm64/node.napi.armv8.node"), "npm");
+  }
+  const s = server({});
+  const place = (o) => prebuilds.place(root, { ...ANDROID, baseUrl: BASE, cacheDir, own: true, fetch: s.fetch, ...o });
+  const first = await place();
+  assert.deepEqual(first.placed, ["@serialport/bindings-cpp@13.0.1"]);
+  assert.equal(fs.readFileSync(path.join(dir, "build/Release/bindings.node"), "utf8"), "app");
+  assert.deepEqual(first.missing, ["newer@2.0.0"], "no serial port to open: a serialport without a build is not missed");
+  assert.deepEqual(first.failed, ["lost@1.0.0: lost@1.0.0-android-arm64.tar.gz did not come with the app"]);
+  assert.deepEqual((await place()).placed, [], "in place: nothing to do again");
+  assert.deepEqual((await place({ cacheDir: tmp() })).failed, ["no index of Android builds: the app brought none"]);
+  assert.deepEqual(s.asked, []);
+});
+
 test("report: what was put in place for stdout, the rest for stderr", () => {
   const lines = prebuilds.report({ placed: ["a@1.0.0"], missing: ["b@2.0.0"], failed: ["c@3.0.0: HTTP 500"] });
   assert.deepEqual(lines.out, ["pocketsk: put the Android build of a@1.0.0 in place"]);

@@ -54,9 +54,10 @@ internal object MissingBuilds {
      * in `build/Release` ([MARKER] beside it) does not count: the launcher records a package only
      * after it has looked for its build, so a marked build still there is one for another runtime
      * (a nodejs-mobile update changed the C++ API ABI), and a fresh one placed since rewrites the
-     * record without the package anyway.
+     * record without the package anyway. Nor does one of the package's own where the app loads no
+     * such addon ([ownAddons] false: the Play Store's version, own-addons.js).
      */
-    fun stillMissing(m: Missing): Boolean {
+    fun stillMissing(m: Missing, ownAddons: Boolean = true): Boolean {
         val dir = File(m.dir)
         val version = try {
             (Json.parse(File(dir, "package.json").readText()) as? Map<*, *>)?.get("version")
@@ -66,6 +67,7 @@ internal object MissingBuilds {
             null
         }
         if (version != m.version) return false
+        if (!ownAddons) return true
         fun hasAddon(d: File) = d.listFiles()?.any { it.isFile && it.name.endsWith(".node") } == true
         val release = File(dir, "build/Release")
         val ownBuild = hasAddon(release) && !File(release, MARKER).exists()
@@ -78,7 +80,7 @@ internal object MissingBuilds {
      * when there are no records. A file being written is staged under a dot name, which is
      * skipped. Reads files: off the main thread.
      */
-    fun read(dir: File): List<Missing> {
+    fun read(dir: File, ownAddons: Boolean = true): List<Missing> {
         val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".json") && !f.name.startsWith(".") }.orEmpty()
         return files.sortedBy { it.name }.flatMap { f ->
             try {
@@ -86,7 +88,7 @@ internal object MissingBuilds {
             } catch (_: IOException) {
                 emptyList()
             }
-        }.filter { it.name !in NOT_NEEDED && stillMissing(it) }.distinctBy { it.name to it.version }
+        }.filter { it.name !in NOT_NEEDED && stillMissing(it, ownAddons) }.distinctBy { it.name to it.version }
     }
 
     /**

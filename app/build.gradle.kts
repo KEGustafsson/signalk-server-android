@@ -2,6 +2,7 @@ import org.gradle.api.artifacts.component.ComponentIdentifier
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.result.ResolvedComponentResult
 import org.gradle.api.artifacts.result.ResolvedDependencyResult
+import groovy.json.JsonSlurper
 import java.security.MessageDigest
 import java.time.Instant
 import java.util.UUID
@@ -88,6 +89,7 @@ android {
         versionCode = commitCount
         versionName = appVersion
         buildConfigField("String", "GIT_SHA", "\"$commitSha${if (dirty) "+" else ""}\"")
+        buildConfigField("boolean", "PLAY", "false")
     }
     signingConfigs {
         create("release") {
@@ -109,6 +111,14 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = if (hasReleaseKey) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }
+        // The Play Store's version (docs/PLAY.md), `bundlePlay`: the release without the app's own
+        // update, which Google Play forbids (src/play's manifest, and PLAY, for which R8 leaves its
+        // code out), and with the native addons' builds in it, which the phone may not fetch there.
+        create("play") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            buildConfigField("boolean", "PLAY", "true")
+        }
     }
     buildFeatures {
         buildConfig = true
@@ -120,9 +130,10 @@ android {
         // universal one for 32-bit phones, the emulator and ChromeOS. Both carry the same
         // versionCode and signer, so a phone can move from one to the other. The x86_64 split is
         // built for Lint's ChromeOsAbiSupport check, which wants it in the list; it is not
-        // published, since the universal APK covers ChromeOS already.
+        // published, since the universal APK covers ChromeOS already. Not beside a bundle, which
+        // Google Play splits itself: the Android plugin refuses to make both (issue 402800800).
         abi {
-            isEnable = true
+            isEnable = gradle.startParameter.taskNames.none { it.contains("bundle", ignoreCase = true) }
             reset()
             include("arm64-v8a", "x86_64")
             isUniversalApk = true
@@ -190,12 +201,56 @@ val bridgePluginAsset = tasks.register<BridgePluginAsset>("bridgePluginAsset") {
     outputDir.set(layout.buildDirectory.dir("generated/bridge-plugin-asset"))
 }
 
+/**
+ * The Play version's NodeRuntime.PREBUILDS_ASSET: the `prebuilds` Release's index and the builds it
+ * names, which have to be downloaded into [builds] first, each checked against the index here, since
+ * a phone would find a wrong one out only when a plugin needs it; and `addons.sha256`, the SHA-256
+ * of each file in them, which own-addons.js goes by.
+ */
+abstract class PrebuildsAsset : DefaultTask() {
+    @get:InputFiles abstract val builds: ConfigurableFileCollection
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+    @get:Inject abstract val fs: FileSystemOperations
+    @get:Inject abstract val archives: ArchiveOperations
+
+    @TaskAction
+    fun pack() {
+        val dir = builds.singleFile
+        val index = File(dir, "index.json")
+        if (!index.isFile) throw GradleException("The Play version carries the native addons' builds: gh release download prebuilds --clobber -D $dir")
+        val entries = (JsonSlurper().parse(index) as Map<*, *>)["entries"] as List<*>
+        val files = entries.map { e ->
+            File(dir, (e as Map<*, *>)["file"] as String).also { if (sha256(it) != e["sha256"]) throw GradleException("$it is not the build $index names") }
+        }
+        fs.sync {
+            from(files, index)
+            into(temporaryDir)
+        }
+        val addons = files.flatMap { archives.tarTree(archives.gzip(it)).files }
+        File(temporaryDir, "addons.sha256").writeText(addons.joinToString("") { sha256(it) + "\n" })
+        ant.invokeMethod("tar", mapOf("destfile" to outputDir.file("prebuilds.tar").get().asFile, "basedir" to temporaryDir))
+    }
+
+    private fun sha256(f: File): String = MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
+}
+
+val prebuildsAsset = tasks.register<PrebuildsAsset>("prebuildsAsset") {
+    builds.from(layout.buildDirectory.dir("prebuilds"))
+    outputDir.set(layout.buildDirectory.dir("generated/prebuilds-asset"))
+}
+
 androidComponents {
     onVariants { variant -> variant.sources.assets?.addGeneratedSourceDirectory(bridgePluginAsset, BridgePluginAsset::outputDir) }
     // The R2 test addons (native/spike-addon) serve only the runtime checks screen, which is in
-    // debug builds alone (src/debug), so a release APK carries neither.
-    onVariants(selector().withBuildType("release")) { variant ->
-        variant.packaging.jniLibs.excludes.add("**/libspike_napi*.so")
+    // debug builds alone (src/debug), so no other build carries them.
+    onVariants(selector().all()) { variant ->
+        if (variant.buildType != "debug") variant.packaging.jniLibs.excludes.add("**/libspike_napi*.so")
+    }
+    onVariants(selector().withBuildType("play")) { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(prebuildsAsset, PrebuildsAsset::outputDir)
+        // One AndroidX library is built for 32-bit x86 too, and Node is not: Google Play would offer
+        // the app to a device it cannot run on.
+        variant.packaging.jniLibs.excludes.add("**/x86/*.so")
     }
 }
 

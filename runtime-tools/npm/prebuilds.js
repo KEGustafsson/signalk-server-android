@@ -31,6 +31,11 @@
  * trees (the App Store's and the app's own update of the server) never write the same file; the
  * Dock checks each package is still there.
  *
+ * The Play version of the app (docs/PLAY.md) runs no native code but what came with it
+ * (own-addons.js there). It brings the index and the builds itself, and says so with
+ * `POCKETSK_OWN_BUILDS=1`: then nothing is fetched, and a package that shipped an addon of its own
+ * gets the app's like any other.
+ *
  * Plain CommonJS with no dependencies, like the preloads. Nothing here throws out of [place]:
  * whatever fails is reported, and npm's own result stands.
  */
@@ -64,6 +69,13 @@ const MISSING_FORMAT = 1;
  *   which Android keeps from apps; everything else in it works without.
  */
 const NOT_NEEDED = ["@canboat/canboatjs"];
+
+/**
+ * A package that is given its build where there is one, and not missed where there is none: Android
+ * gives apps no serial port to open with it, and signalk-server, which brings it, runs the same
+ * without. It ships Android builds of its own, so only the Play version can be left without one.
+ */
+const NOT_MISSED = ["@serialport/bindings-cpp"];
 
 /** The only files a build may hold: addons straight under build/Release. */
 const ADDON_FILE = /^build\/Release\/[A-Za-z0-9_.+-]+\.node$/;
@@ -318,11 +330,13 @@ async function download(url, timeoutMs, fetchFn) {
 
 /**
  * The published index, fetched now and kept in [cacheDir]; the kept one when it cannot be
- * fetched (offline, at sea); null when there is neither, with the reason in [problems].
+ * fetched (offline, at sea) or is the app's own; null when there is neither, with the reason in
+ * [problems].
  */
 async function loadIndex(o, problems) {
   const cached = path.join(o.cacheDir, "index.json");
   try {
+    if (o.own) throw new Error("the app brought none");
     const index = JSON.parse((await download(`${o.baseUrl}index.json`, INDEX_TIMEOUT_MS, o.fetch)).toString("utf8"));
     const checked = checkIndex(index);
     if (checked instanceof Error) throw checked;
@@ -345,6 +359,7 @@ async function asset(entry, o) {
   } catch {
     // not kept yet
   }
+  if (o.own) throw new Error(`${entry.file} did not come with the app`);
   const bytes = await download(o.baseUrl + encodeURIComponent(entry.file), ASSET_TIMEOUT_MS, o.fetch);
   const sum = sha256(bytes);
   if (sum !== entry.sha256) throw new Error(`${entry.file} has SHA-256 ${sum}, the index says ${entry.sha256}`);
@@ -401,12 +416,13 @@ function remember(cacheDir, root, absent) {
  * Puts in place, under [root], every build the index has for a package installed without its
  * addon, and records the packages it has none for ([remember]). Returns what it did: `placed`
  * and `missing` (no build for this phone) as `name@version`, `failed` with the reason.
- * [options] are for tests: `baseUrl`, `cacheDir`, `fetch`, `platform`, `arch`, `abi`, `napi`.
+ * [options] are for tests: `baseUrl`, `cacheDir`, `own`, `fetch`, `platform`, `arch`, `abi`, `napi`.
  */
 async function place(root, options = {}) {
   const o = {
     baseUrl: options.baseUrl ?? process.env.POCKETSK_PREBUILDS_URL ?? RELEASE_URL,
     cacheDir: options.cacheDir ?? process.env.POCKETSK_PREBUILDS,
+    own: options.own ?? process.env.POCKETSK_OWN_BUILDS === "1",
     fetch: options.fetch ?? globalThis.fetch,
     platform: options.platform ?? process.platform,
     arch: options.arch ?? process.arch,
@@ -426,7 +442,7 @@ async function place(root, options = {}) {
       result.failed.push(`the list of packages without a build could not be written: ${e.message}`);
     }
   };
-  const wanting = findAddons(root).filter((a) => !NOT_NEEDED.includes(a.name) && !hasOwnBuild(a.dir, o));
+  const wanting = findAddons(root).filter((a) => !NOT_NEEDED.includes(a.name) && (o.own || !hasOwnBuild(a.dir, o)));
   if (wanting.length === 0) {
     record();
     return result;
@@ -438,6 +454,7 @@ async function place(root, options = {}) {
     const what = `${a.name}@${a.version}`;
     const entry = pick(index, a.name, a.version, o.platform, o.arch, o.abi);
     if (!entry) {
+      if (NOT_MISSED.includes(a.name)) continue;
       if (!result.missing.includes(what)) result.missing.push(what);
       absent.push({ name: a.name, version: a.version, dir: a.dir });
       continue;
