@@ -303,12 +303,28 @@ class DataStoreTest {
     }
 
     @Test
+    fun aCopyOfAFolderSetAsideStaysWhenItsNameCannotBeWrittenOut() {
+        server()
+        store().place(cardA)
+        // What an earlier move left, cut short: the data is there by its name aside alone.
+        Files.move(File(cardA, "charts").toPath(), File(cardA, "charts.moved").toPath())
+        try {
+            store(flush = { if (it.name == "charts") throw IOException("no") }).place(null)
+            fail("came back without its name written out")
+        } catch (e: IOException) {
+            assertEquals("no", e.message)
+        }
+        store().place(cardA)
+        assertEquals("tiles", File(cardA, "charts/bay.mbtiles").readText())
+    }
+
+    @Test
     fun aCopyThatIsNotThereAnyMoreIsNotWrittenOut() {
         server()
         FileTree.flush(File(config, "charts"), "/bin/sync")
         try {
-            FileTree.flush(File(cardA, "charts/bay.mbtiles"), "/bin/sync")
-            fail("a file that is not there")
+            FileTree.flush(File(cardA, "charts"), "/bin/sync")
+            fail("a copy that is not there")
         } catch (_: IOException) {
         }
     }

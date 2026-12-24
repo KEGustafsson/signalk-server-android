@@ -65,12 +65,12 @@ internal object FileTree {
     }
 
     /**
-     * Has the files of [root], a folder or one file, and their names on the disk or card itself
-     * when it returns: the phone keeps what is written in memory for up to half a minute, and a
-     * card pulled out or a battery gone flat meanwhile takes it along. The system's `sync` writes
-     * all of it at once, where file by file a folder of small chart tiles would take many minutes,
-     * but tells nobody of a write that failed (a card giving up): so each file is asked after,
-     * which is quick by then. Throws [IOException] for one that was not written, or is not there.
+     * Has the files of the folder [root] and their names on the disk or card itself when it
+     * returns: the phone keeps what is written in memory for up to half a minute, and a card pulled
+     * out or a battery gone flat meanwhile takes it along. The system's `sync` writes all of it at
+     * once, where file by file a folder of small chart tiles would take many minutes, but tells
+     * nobody of a write that failed (a card giving up): so each file is asked after, which is quick
+     * by then. Throws [IOException] for one that was not written, or a folder that is not there.
      * [command] is the phone's `sync`, for the tests to name their computer's.
      */
     @Throws(IOException::class)

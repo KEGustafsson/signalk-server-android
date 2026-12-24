@@ -33,8 +33,6 @@ internal class Inbox(
     private val now: () -> Long = System::currentTimeMillis,
     /** The data's folder on the chosen card ([DataVolumes.Volume.root]); null: the phone. */
     private val card: File? = null,
-    /** Has a file on its disk or card itself, or throws ([FileTree.flush]): the inbox's own goes only then. */
-    private val flush: (File) -> Unit = FileTree::flush,
 ) {
     /** What waits in the inbox: [files] of [bytes] in all, those still being written among them. */
     data class Waiting(val files: Int, val bytes: Long)
@@ -85,18 +83,13 @@ internal class Inbox(
         val room = free(staging.toFile())
         if (room < size + MARGIN) throw IOException("it needs ${size / MB} MB, and there are ${room / MB} MB free")
         val part = staging.resolve(f.name + PART)
-        val there = real.resolve(f.name)
-        var copy = part
         try {
             Files.copy(f.toPath(), part, StandardCopyOption.REPLACE_EXISTING)
             part.toFile().setLastModified(f.lastModified())
-            Files.move(part, there, StandardCopyOption.REPLACE_EXISTING)
-            copy = there
-            flush(there.toFile())
+            Files.move(part, real.resolve(f.name), StandardCopyOption.REPLACE_EXISTING)
         } catch (e: IOException) {
-            // Half a copy, or one not written out, would only take room from the next try; the
-            // inbox still has the file.
-            Files.deleteIfExists(copy)
+            // Half a copy would only take room from the next try; the inbox still has the file.
+            Files.deleteIfExists(part)
             throw e
         }
         Files.delete(f.toPath())

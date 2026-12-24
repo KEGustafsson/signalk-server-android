@@ -51,10 +51,9 @@ internal class DataStore(
      * phone go there, links to another card's or a vanished card's folder come back first, and a
      * folder only the card has is linked. [moving] is told the folder's path under `.signalk` before
      * each copy. Throws [IOException] when a folder cannot be moved, with the data left whole where
-     * it was; but once the server has data at [root], a folder it has made since then that cannot be
-     * moved there (a full card) stays on the phone, said in [note]. So is a folder whose card is
-     * gone, which comes back to the phone empty, since its data cannot be fetched. The server must
-     * still start.
+     * it was. But the server must still start: once it has data at [root], a folder it has made since
+     * then that cannot be moved there (a full card) stays on the phone, and a folder whose card is
+     * gone comes back to the phone empty, since its data cannot be fetched. [note] says so of both.
      */
     @Throws(IOException::class)
     fun place(root: File?, moving: (String) -> Unit = {}): Unit = synchronized(LOCK) {
@@ -172,8 +171,11 @@ internal class DataStore(
         Files.move(partial.toPath(), link.toPath())
         if (from != null) {
             flushName(link) {
-                FileTree.delete(link)
-                Files.createSymbolicLink(link.toPath(), src.toPath())
+                // One set aside is deleted when its card is chosen again, so the copy of it stays.
+                if (from == src) {
+                    FileTree.delete(link)
+                    Files.createSymbolicLink(link.toPath(), src.toPath())
+                }
             }
             val moved = if (from == src) File(src.path + MOVED).also { Files.move(src.toPath(), it.toPath()) } else from
             FileTree.delete(moved)

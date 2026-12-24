@@ -8,7 +8,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
-import java.io.IOException
 import java.nio.file.Files
 
 /** Files copied over USB into the inbox, taken into the server's data folders. */
@@ -26,7 +25,7 @@ class InboxTest {
         config = tmp.newFolder("home", ".signalk")
     }
 
-    private fun box(free: Long = Long.MAX_VALUE / 2) = Inbox(inbox, config, { notes += it }, { free }, { clock }) {}
+    private fun box(free: Long = Long.MAX_VALUE / 2) = Inbox(inbox, config, { notes += it }, { free }, { clock })
 
     private fun drop(rel: String, text: String, age: Long = Inbox.SETTLE_MS + 1): File {
         val f = File(inbox, rel)
@@ -69,17 +68,6 @@ class InboxTest {
     }
 
     @Test
-    fun aFileStaysUntilItsCopyIsWrittenOut() {
-        val f = drop("charts/bay.mbtiles", "tiles")
-        val gone = Inbox(inbox, config, { notes += it }, { Long.MAX_VALUE / 2 }, { clock }) { throw IOException("the card is gone") }
-        assertEquals(emptyList<String>(), gone.take())
-        assertEquals("charts/bay.mbtiles stays in the inbox: the card is gone", notes.last())
-        assertFalse(File(config, "charts/bay.mbtiles").exists())
-        assertEquals("tiles", f.readText())
-        assertEquals(listOf("charts/bay.mbtiles"), box().take())
-    }
-
-    @Test
     fun aFolderOnACardIsFilledThroughItsLinkAndStagedThere() {
         val card = tmp.newFolder("card", "signalk", "charts")
         Files.createSymbolicLink(File(config, "charts").toPath(), card.toPath())
@@ -94,7 +82,7 @@ class InboxTest {
     fun aFolderNewToTheServerIsMadeOnTheCardAndLinked() {
         val card = tmp.newFolder("card", "signalk")
         drop("charts/bay.mbtiles", "tiles")
-        val inbox = Inbox(inbox, config, { notes += it }, { Long.MAX_VALUE / 2 }, { clock }, card = card) {}
+        val inbox = Inbox(inbox, config, { notes += it }, { Long.MAX_VALUE / 2 }, { clock }, card = card)
         assertEquals(listOf("charts/bay.mbtiles"), inbox.take())
         assertTrue(Files.isSymbolicLink(File(config, "charts").toPath()))
         assertEquals("tiles", File(card, "charts/bay.mbtiles").readText())
@@ -138,7 +126,7 @@ class InboxTest {
     @Test
     fun aFileWithoutRoomStaysAndTheOthersGo() {
         drop("charts/big.mbtiles", "x".repeat(100))
-        val inbox = Inbox(inbox, config, { notes += it }, { 64L * 1024 * 1024 + 50 }, { clock }) {}
+        val inbox = Inbox(inbox, config, { notes += it }, { 64L * 1024 * 1024 + 50 }, { clock })
         drop("applicationData/small.json", "x")
         assertEquals(listOf("applicationData/small.json"), inbox.take())
         assertTrue(File(this.inbox, "charts/big.mbtiles").exists())
