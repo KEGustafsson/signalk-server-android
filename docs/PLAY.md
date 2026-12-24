@@ -12,7 +12,7 @@ Google Play has rules the GitHub version cannot follow, so the Play Store gets a
 | npm packages' install scripts | Run when the server itself is installed | Never run |
 | Privacy policy | [PRIVACY.md](PRIVACY.md) | The same, with a link on the Phone tab |
 
-So a plugin whose native part is not in the app does not work there. Once an app update brings the part, install the plugin again. **Server → Missing Android builds** names such plugins' parts.
+So a plugin whose native part is not in the app does not work there. Once an app update brings the part, install the plugin again. **Server → Missing Android builds** names the parts that were missing when plugins were installed. A plugin that brought its own part and was installed with the GitHub version is not named there: if it stops working after a change to this version, install it again.
 
 In the code: the build type `play` in `app/build.gradle.kts`, `app/src/play` (`own-addons.js` there keeps native code to the app's own), `BuildConfig.PLAY`, and `POCKETSK_OWN_BUILDS` for the server and npm on the phone (`NodeRuntime`, `runtime-tools/npm/prebuilds.js`).
 

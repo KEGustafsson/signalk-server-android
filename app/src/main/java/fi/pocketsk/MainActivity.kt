@@ -491,7 +491,7 @@ class MainActivity : ComponentActivity() {
     private fun refreshMissingBuilds() {
         val scan = ++missingScan
         transportThread("dock-missing-builds", onError = {}) {
-            val missing = MissingBuilds.read(File(runtime.prebuilds, MissingBuilds.DIR))
+            val missing = MissingBuilds.read(File(runtime.prebuilds, MissingBuilds.DIR), ownAddons = !BuildConfig.PLAY)
             runOnUiThread { if (scan == missingScan) model.missingBuilds = missing }
         }
     }

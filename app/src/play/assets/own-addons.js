@@ -10,6 +10,9 @@
  *
  * Asked at the load, not cleaned up after npm: an install that was cut short, or that the GitHub
  * version made before this one took its place, may leave native code there, and none of it runs.
+ *
+ * It keeps the app to that rule, and is no fence against a plugin that sets out to get round it:
+ * a plugin runs with all the server's rights, on a phone as on a Raspberry Pi.
  */
 
 const crypto = require("node:crypto");

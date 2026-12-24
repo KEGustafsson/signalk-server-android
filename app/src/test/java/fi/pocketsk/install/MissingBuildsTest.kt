@@ -51,7 +51,9 @@ class MissingBuildsTest {
     fun aPackageIsMissingOnlyWhileItIsThereInThatVersionWithoutAnAddon() {
         assertTrue(MissingBuilds.stillMissing(pkg("usb", "2.9.0")))
         assertFalse("another version installed since", MissingBuilds.stillMissing(pkg("serial", "2.0.0").copy(version = "1.0.0")))
-        assertFalse("its own build", MissingBuilds.stillMissing(pkg("sqlite3", "5.1.6", addon = "build/Release/node_sqlite3.node")))
+        val built = pkg("sqlite3", "5.1.6", addon = "build/Release/node_sqlite3.node")
+        assertFalse("its own build", MissingBuilds.stillMissing(built))
+        assertTrue("which the Play Store's version does not load", MissingBuilds.stillMissing(built, ownAddons = false))
         assertFalse("node-gyp-build's place", MissingBuilds.stillMissing(pkg("bufferutil", "4.1.0", addon = "prebuilds/android-arm64/bufferutil.node")))
         assertFalse("removed", MissingBuilds.stillMissing(MissingBuilds.Missing("gone", "1.0.0", File(tmp.root, "gone").path)))
         assertTrue("another platform's build does not count", MissingBuilds.stillMissing(pkg("noble", "1.9.2", addon = "prebuilds/linux-x64/noble.node")))
@@ -71,6 +73,7 @@ class MissingBuildsTest {
         File(dir, ".c.json.1234.ab12cd34.part").writeText(record("/c", listOf(pkg("staged", "1.0.0"))))
         File(dir, "d.json").writeText("[1, 2")
         assertEquals(listOf(usb, can), MissingBuilds.read(dir))
+        assertEquals(listOf(usb, built, can), MissingBuilds.read(dir, ownAddons = false))
         assertEquals(emptyList<MissingBuilds.Missing>(), MissingBuilds.read(File(tmp.root, "none")))
     }
 
