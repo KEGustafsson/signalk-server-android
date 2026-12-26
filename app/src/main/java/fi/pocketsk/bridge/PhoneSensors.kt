@@ -136,7 +136,15 @@ internal class PhoneSensors(context: Context, private val send: (String) -> Unit
 
     private val gnssStatus = object : GnssStatusCompat.Callback() {
         override fun onSatelliteStatusChanged(status: GnssStatusCompat) {
-            satellites = (0 until status.satelliteCount).count { status.usedInFix(it) }
+            if (!gnssOn) return
+            val inView = status.satelliteCount
+            val used = (0 until inView).count { status.usedInFix(it) }
+            satellites = used
+            // Published with no fix too, so the server and its data browser show the receiver is
+            // on and how many satellites it hears before the first position arrives.
+            val ts = System.currentTimeMillis()
+            put(Readings.SATELLITES_PATH, Readings.SRC_GNSS, BridgeProtocol.sensor(Readings.SATELLITES_PATH, used.toDouble(), Readings.SRC_GNSS, ts))
+            put(Readings.SATELLITES_IN_VIEW_PATH, Readings.SRC_GNSS, BridgeProtocol.sensor(Readings.SATELLITES_IN_VIEW_PATH, inView.toDouble(), Readings.SRC_GNSS, ts))
         }
     }
 
