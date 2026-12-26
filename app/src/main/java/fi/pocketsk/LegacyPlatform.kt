@@ -89,14 +89,16 @@ object LegacyPlatform {
     // before that getAllCellInfo and the subclasses' strengths are the only form there is.
 
     /**
-     * The cells the modem hears, below API 29, as [Readings.Cell]s; empty when it reports none.
-     * getAllCellInfo needs a location permission on these releases, which the bridge does not ask
-     * for its cellular reading: without it the platform refuses, and the reading keeps the
-     * operator and roaming alone.
+     * The cells serving the phone, below API 29, as [Readings.Cell]s; empty when it reports none.
+     * getAllCellInfo lists the neighbours too, so only the registered ones are kept: the reading
+     * is the serving cell's power, beside the operator and roaming of the phone's own network.
+     * It needs a location permission on these releases, which the bridge does not ask for its
+     * cellular reading: without it the platform refuses, and the reading keeps those two alone.
      */
     internal fun cellularCells(tm: TelephonyManager): List<Readings.Cell> =
         try {
             tm.allCellInfo.orEmpty().mapNotNull { info ->
+                if (!info.isRegistered) return@mapNotNull null
                 val s = when (info) {
                     is CellInfoGsm -> info.cellSignalStrength
                     is CellInfoCdma -> info.cellSignalStrength

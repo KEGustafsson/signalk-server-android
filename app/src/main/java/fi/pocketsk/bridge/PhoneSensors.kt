@@ -127,6 +127,7 @@ internal class PhoneSensors(context: Context, private val send: (String) -> Unit
     private var lastHumidity: Double? = null
     private var lastLight: Double? = null
     private var toldNoEnvironment = false
+    private var locationWatchOn = false
     private val telephony = app.getSystemService(TelephonyManager::class.java)
     private var cellularOn = false
     private var cellularHzOn = BridgeProtocol.CELLULAR_DEFAULT_HZ
@@ -203,6 +204,15 @@ internal class PhoneSensors(context: Context, private val send: (String) -> Unit
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = battery(intent)
+    }
+
+    /** Location turned off while GNSS is subscribed: the status counts are withdrawn with nulls. */
+    private val locationReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (!gnssOn) return
+            val manager = locationManager ?: return
+            if (!LocationManagerCompat.isLocationEnabled(manager)) clearGnssStatus()
+        }
     }
 
     private val baroListener = object : SensorEventListener {
@@ -322,6 +332,17 @@ internal class PhoneSensors(context: Context, private val send: (String) -> Unit
             handler.postDelayed(baroTick, periodMs(next.baroHz))
         }
         val wantGnss = BridgeProtocol.GNSS in next.sensors
+        if (wantGnss && !locationWatchOn) {
+            locationWatchOn = true
+            val filter = IntentFilter().apply {
+                addAction(LocationManager.PROVIDERS_CHANGED_ACTION)
+                addAction(LocationManager.MODE_CHANGED_ACTION)
+            }
+            ContextCompat.registerReceiver(app, locationReceiver, filter, null, handler, ContextCompat.RECEIVER_NOT_EXPORTED)
+        } else if (!wantGnss && locationWatchOn) {
+            locationWatchOn = false
+            app.unregisterReceiver(locationReceiver)
+        }
         if (wantGnss && (!gnssOn || gnssRateChanged)) startGnss(next.gnssHz)
         else if (!wantGnss) {
             // Also when a restart refused for a revoked grant left the GPS off with the notes made.
@@ -548,11 +569,13 @@ internal class PhoneSensors(context: Context, private val send: (String) -> Unit
         if (ContextCompat.checkSelfPermission(app, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             if (!toldNoLocation) note("precise location is not allowed: no GNSS for Signal K from this phone")
             toldNoLocation = true
+            clearGnssStatus()
             return
         }
         if (!manager.allProviders.contains(LocationManager.GPS_PROVIDER)) {
             if (!toldNoLocation) note("this phone has no GPS receiver")
             toldNoLocation = true
+            clearGnssStatus()
             return
         }
         if (gnssOn) {
@@ -570,6 +593,7 @@ internal class PhoneSensors(context: Context, private val send: (String) -> Unit
             // Revoked between the check above and here.
             gnssOn = false
             note("precise location was taken back: no GNSS for Signal K ($e)")
+            clearGnssStatus()
             return
         }
         gnssOn = true
@@ -584,9 +608,23 @@ internal class PhoneSensors(context: Context, private val send: (String) -> Unit
         // The satellites in each fix; a phone that cannot tell, or a grant taken back just now,
         // costs only the count, never the fixes.
         try {
-            if (!LocationManagerCompat.registerGnssStatusCallback(manager, executor, gnssStatus)) satellites = null
+            if (!LocationManagerCompat.registerGnssStatusCallback(manager, executor, gnssStatus)) clearGnssStatus()
         } catch (_: SecurityException) {
-            satellites = null
+            clearGnssStatus()
+        }
+    }
+
+    /**
+     * The receiver status is unavailable: its two paths get nulls, so the server stops showing the
+     * last satellites as current and the source stays out of the data tree until the next sample.
+     */
+    private fun clearGnssStatus() {
+        satellites = null
+        val ts = System.currentTimeMillis()
+        for (path in listOf(Readings.SATELLITES_PATH, Readings.SATELLITES_IN_VIEW_PATH)) {
+            if (published[path] == Readings.SRC_GNSS) {
+                put(path, Readings.SRC_GNSS, BridgeProtocol.sensor(path, null as Double?, Readings.SRC_GNSS, ts), present = false)
+            }
         }
     }
 
