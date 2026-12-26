@@ -9,7 +9,8 @@
   addresses no domain-config can list; a boat server has no certificate to offer.
 
   api.github.com (ReleaseNotesSource, the Updates card's changelog) is pinned to the root CAs
-  GitHub's chains have used: Sectigo's USERTrust roots and their successors, and DigiCert's.
+  GitHub's chains have used: Sectigo's USERTrust roots and their successors, DigiCert's, and
+  Let's Encrypt's ISRG roots (ISRG Root X1, and ISRG Root X2 cross-signed by X1).
   Android checks the pins against every key in the validated chain, the root included, so a
   change of leaf or intermediate certificate does not break the notes; only a move to another
   CA does. The pins lapse on the expiration date, after which the notes fall back to plain
@@ -39,6 +40,10 @@
             <pin digest="SHA-256">i7WTqTvh0OioIruIfFR4kMPnBqrS2rdiVPl/s2uC/CY=</pin>
             <!-- DigiCert Global Root G3 -->
             <pin digest="SHA-256">uUwZgwDOxcBXrQcntwu+kYFpkiVkOaezL0WYEZ3anJc=</pin>
+            <!-- ISRG Root X1 (Let's Encrypt) -->
+            <pin digest="SHA-256">C5+lpZ7tcVwmwQIMcRtPbsQtWLABXhQzejna0wHFr8M=</pin>
+            <!-- ISRG Root X2 (Let's Encrypt) -->
+            <pin digest="SHA-256">diGVwiVYbubAI3RW4hB9xU8e/CH2GnkuvVFZE8zmgzI=</pin>
         </pin-set>
     </domain-config>
 </network-security-config>
