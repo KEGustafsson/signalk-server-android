@@ -124,6 +124,8 @@
         <!-- The boat's alarm on the whole screen, from the alarm notification's full-screen intent:
              over the lock screen, the screen turned on, in a task of its own so the Dock does
              not come up with it. -->
+        <!-- showWhenLocked and turnScreenOn are from API 27; AlarmActivity adds the equivalent
+             window flags below 27 (LegacyPlatform.wakeOverLockScreen). -->
         <activity
             android:name=".AlarmActivity"
             android:exported="false"
@@ -131,7 +133,8 @@
             android:launchMode="singleTask"
             android:showWhenLocked="true"
             android:taskAffinity=""
-            android:turnScreenOn="true" />
+            android:turnScreenOn="true"
+            tools:targetApi="27" />
 
         <service
             android:name=".server.SignalKService"

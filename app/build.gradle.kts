@@ -84,7 +84,7 @@ android {
     ndkVersion = providers.gradleProperty("nodejsMobile.ndk").get()
     defaultConfig {
         applicationId = "fi.pocketsk"
-        minSdk = 29
+        minSdk = 26
         targetSdk = 37
         versionCode = commitCount
         versionName = appVersion
@@ -126,7 +126,7 @@ android {
     }
     splits {
         // Most of the APK is libnode.so, once per ABI. Every build also makes an arm64-only APK,
-        // which fits nearly every phone at minSdk 29 at a fraction of the size, next to the
+        // which fits nearly every phone at minSdk 26 at a fraction of the size, next to the
         // universal one for 32-bit phones, the emulator and ChromeOS. Both carry the same
         // versionCode and signer, so a phone can move from one to the other. The x86_64 split is
         // built for Lint's ChromeOsAbiSupport check, which wants it in the list; it is not

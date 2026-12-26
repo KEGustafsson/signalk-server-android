@@ -7,7 +7,8 @@
         <item name="colorOnSurface">@color/on_surface</item>
         <item name="android:windowBackground">@color/surface</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
+        <!-- windowLightNavigationBar (API 27+) is already false in a dark theme; naming it here
+             would be ignored on API 26. -->
     </style>
     <!-- The boat widget's text: a small label over a large number. -->
     <style name="WidgetLabel">

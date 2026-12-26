@@ -24,6 +24,7 @@ import androidx.core.location.LocationListenerCompat
 import androidx.core.location.LocationManagerCompat
 import androidx.core.location.LocationRequestCompat
 import androidx.core.os.ExecutorCompat
+import fi.pocketsk.LegacyPlatform
 import fi.pocketsk.bridge.BridgeProtocol.Subscription
 import fi.pocketsk.net.reporting
 
@@ -467,10 +468,21 @@ internal class PhoneSensors(context: Context, private val send: (String) -> Unit
         val ts = System.currentTimeMillis()
         // Only the platform's calls are inside: a failure to read the phone, not to send.
         val reading = try {
-            val strength = tm.signalStrength
-            val cells = strength?.cellSignalStrengths.orEmpty().map { Readings.Cell(it.level, it.dbm) }
+            val level: Int?
+            val cells: List<Readings.Cell>
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val strength = tm.signalStrength
+                level = strength?.level
+                cells = strength?.cellSignalStrengths.orEmpty().map { Readings.Cell(it.level, it.dbm) }
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                level = tm.signalStrength?.level
+                cells = LegacyPlatform.cellularCells(tm)
+            } else {
+                cells = LegacyPlatform.cellularCells(tm)
+                level = cells.maxOfOrNull { it.level }
+            }
             Readings.Cellular(
-                strength = strength?.let { Readings.cellularStrength(it.level, cells) },
+                strength = level?.let { Readings.cellularStrength(it, cells) },
                 dbm = Readings.cellularDbm(cells),
                 operator = tm.networkOperatorName,
                 roaming = tm.isNetworkRoaming,

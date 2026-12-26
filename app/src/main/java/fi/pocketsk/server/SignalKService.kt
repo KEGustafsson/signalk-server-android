@@ -16,6 +16,7 @@ import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
+import android.net.Uri
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.wifi.WifiManager
@@ -28,6 +29,7 @@ import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import fi.pocketsk.MainActivity
 import fi.pocketsk.R
 import fi.pocketsk.WifiLockModes
@@ -219,10 +221,18 @@ class SignalKService : Service() {
      * location type without the permission throws on Android 14 and later.
      */
     private fun foregroundTypes(): Int {
-        val location = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        return ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
-            (if (location) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0)
+        val location = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        return connectedDeviceType() or (if (location) locationType() else 0)
     }
+
+    /** The connected-device type on Android 10 and later; before that ServiceCompat keeps no types. */
+    private fun connectedDeviceType(): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0
+
+    /** The location type on Android 10 and later; before that ServiceCompat keeps no types. */
+    private fun locationType(): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
 
     /**
      * A screen of the app is in front and a permission may have changed: the service takes the
@@ -243,7 +253,7 @@ class SignalKService : Service() {
      */
     private fun enterForeground() {
         val types = foregroundTypes()
-        val location = (types and ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION) != 0
+        val location = (types and locationType()) != 0
         try {
             ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(), types)
             ServerStatus.publishLocation(location)
@@ -254,7 +264,7 @@ class SignalKService : Service() {
             if (ServerStatus.locationHeld != false) {
                 log.note("location is allowed only with the app in front: the phone's GNSS is off until the server is started from the app")
             }
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(), connectedDeviceType())
             ServerStatus.publishLocation(false)
         }
     }
@@ -578,11 +588,20 @@ class SignalKService : Service() {
          * alarm may no longer offer when this arrives. The identifier keeps the notification's
          * buttons apart, or one shown earlier would take on what a later one says.
          */
-        internal fun silenceIntent(context: Context, alarm: BridgeProtocol.Alarm): Intent =
-            intent(context, ACTION_SILENCE)
-                .setIdentifier("${alarm.action}:${alarm.id}")
+        internal fun silenceIntent(context: Context, alarm: BridgeProtocol.Alarm): Intent {
+            val i = intent(context, ACTION_SILENCE)
+            val identity = "${alarm.action}:${alarm.id}"
+            // Before API 29 a PendingIntent's data URI is what tells its buttons apart;
+            // setIdentifier does that from 29, and data is ignored beside an explicit component.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                i.identifier = identity
+            } else {
+                i.data = "pocketsk://alarm-silence/${Uri.encode(identity)}".toUri()
+            }
+            return i
                 .putExtra(EXTRA_ALARM, alarm.id)
                 .putExtra(EXTRA_ALARM_ACTION, alarm.action)
+        }
 
         /**
          * Silence for [alarm], from its screen or the Dock: the phone goes quiet, and the
