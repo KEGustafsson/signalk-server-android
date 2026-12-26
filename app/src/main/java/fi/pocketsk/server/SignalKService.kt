@@ -221,10 +221,13 @@ class SignalKService : Service() {
      * location type without the permission throws on Android 14 and later.
      */
     private fun foregroundTypes(): Int {
-        val location = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val location = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && locationAllowed()
         return connectedDeviceType() or (if (location) locationType() else 0)
     }
+
+    /** Whether precise location is granted to the app. */
+    private fun locationAllowed(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
     /** The connected-device type on Android 10 and later; before that ServiceCompat keeps no types. */
     private fun connectedDeviceType(): Int =
@@ -253,7 +256,13 @@ class SignalKService : Service() {
      */
     private fun enterForeground() {
         val types = foregroundTypes()
-        val location = (types and locationType()) != 0
+        // Below Android 10 a foreground service gets location on the permission alone; the
+        // location type, and the rule that forces a start in front to hold it, are from 29.
+        val location = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            (types and locationType()) != 0
+        } else {
+            locationAllowed()
+        }
         try {
             ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(), types)
             ServerStatus.publishLocation(location)

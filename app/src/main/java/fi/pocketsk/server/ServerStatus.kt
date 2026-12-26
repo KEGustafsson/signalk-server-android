@@ -34,9 +34,11 @@ internal object ServerStatus {
         private set
 
     /**
-     * Whether the running server's foreground service holds the location type, which is what lets
-     * the phone's GNSS reach it with no screen of the app in front: false when location is allowed
-     * but Android refused the type (a start at boot or from the tile), null when no server runs.
+     * Whether the running server's foreground service holds location, which is what lets the
+     * phone's GNSS reach it with no screen of the app in front: on Android 10 and later the
+     * location type, and below 10 the precise location permission the foreground service has,
+     * false when location is allowed but Android refused the type (a start at boot or from the
+     * tile), null when no server runs.
      */
     @Volatile var locationHeld: Boolean? = null
         private set
