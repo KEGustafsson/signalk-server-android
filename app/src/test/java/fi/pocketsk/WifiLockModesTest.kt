@@ -13,6 +13,13 @@ class WifiLockModesTest {
     }
 
     @Test
+    fun highPerformanceOnlyOnAndroid8And9() {
+        // Low latency is from API 29; the platform refuses its number below that.
+        assertEquals(listOf(3), WifiLockModes.forSdk(26))
+        assertEquals(listOf(3), WifiLockModes.forSdk(28))
+    }
+
+    @Test
     fun highPerformanceOnlyBeforeAndroid14() {
         assertEquals(listOf(4, 3), WifiLockModes.forSdk(29))
         assertEquals(listOf(4, 3), WifiLockModes.forSdk(33))
