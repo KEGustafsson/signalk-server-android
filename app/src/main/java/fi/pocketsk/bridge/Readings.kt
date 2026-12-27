@@ -16,6 +16,11 @@ internal object Readings {
     const val SOG_PATH = "navigation.speedOverGround"
     const val COG_PATH = "navigation.courseOverGroundTrue"
     const val SATELLITES_PATH = "navigation.gnss.satellites"
+    /**
+     * Satellites the receiver hears, fix or not. Signal K defines navigation.gnss.satellitesInView as
+     * a list per satellite, which the bridge protocol does not carry, so the count has its own path.
+     */
+    const val SATELLITES_IN_VIEW_PATH = "navigation.gnss.satellitesInViewCount"
     const val ATTITUDE_PATH = "navigation.attitude"
     const val RATE_OF_TURN_PATH = "navigation.rateOfTurn"
     const val HEADING_MAGNETIC_PATH = "navigation.headingMagnetic"

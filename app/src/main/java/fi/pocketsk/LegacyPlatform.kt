@@ -10,12 +10,22 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.content.pm.Signature
 import android.media.AudioAttributes
 import android.net.nsd.NsdManager
+import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.service.quicksettings.TileService
 import android.net.nsd.NsdServiceInfo
+import android.telephony.CellInfoCdma
+import android.telephony.CellInfoGsm
+import android.telephony.CellInfoLte
+import android.telephony.CellInfoWcdma
+import android.telephony.TelephonyManager
+import android.view.Window
+import android.view.WindowManager
+import fi.pocketsk.bridge.Readings
 import java.net.InetAddress
 
 /**
@@ -62,4 +72,52 @@ object LegacyPlatform {
 
     /** What Android reads of the APK at [path], below API 33; the PackageInfoFlags form replaces it from 33. */
     fun packageArchiveInfo(pm: PackageManager, path: String, flags: Int): PackageInfo? = pm.getPackageArchiveInfo(path, flags)
+
+    /** The version code of [info], below API 28; longVersionCode replaces versionCode from 28. */
+    fun packageVersionCode(info: PackageInfo): Long =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong()
+
+    /** An archive's signers, below API 28; SigningInfo replaces signatures from 28. */
+    fun archiveSignatures(info: PackageInfo): Array<Signature>? = info.signatures
+
+    /** The installed app's signers, below API 28; SigningInfo replaces signatures from 28. */
+    fun installedSignatures(pm: PackageManager, packageName: String): Array<Signature>? =
+        pm.getPackageInfo(packageName, PackageManager.GET_SIGNATURES)?.signatures
+
+    // ---- The cellular reading, below API 29 -----------------------------------------------------
+    // SignalStrength.getCellSignalStrengths replaces the per-radio CellInfo subclasses from 29;
+    // before that getAllCellInfo and the subclasses' strengths are the only form there is.
+
+    /**
+     * The cells serving the phone, below API 29, as [Readings.Cell]s; empty when it reports none.
+     * getAllCellInfo lists the neighbours too, so only the registered ones are kept: the reading
+     * is the serving cell's power, beside the operator and roaming of the phone's own network.
+     * It needs a location permission on these releases, which the bridge does not ask for its
+     * cellular reading: without it the platform refuses, and the reading keeps those two alone.
+     */
+    internal fun cellularCells(tm: TelephonyManager): List<Readings.Cell> =
+        try {
+            tm.allCellInfo.orEmpty().mapNotNull { info ->
+                if (!info.isRegistered) return@mapNotNull null
+                val s = when (info) {
+                    is CellInfoGsm -> info.cellSignalStrength
+                    is CellInfoCdma -> info.cellSignalStrength
+                    is CellInfoLte -> info.cellSignalStrength
+                    is CellInfoWcdma -> info.cellSignalStrength
+                    else -> null
+                } ?: return@mapNotNull null
+                Readings.Cell(s.level, s.dbm)
+            }
+        } catch (_: SecurityException) {
+            emptyList()
+        }
+
+    // ---- The alarm screen, below API 27 ---------------------------------------------------------
+    // showWhenLocked and turnScreenOn replace these window flags from API 27; on API 26 they are
+    // the only way the alarm screen comes up over the lock screen with the screen turned on.
+
+    /** Shows [window] over the lock screen and turns the screen on, below API 27. */
+    fun wakeOverLockScreen(window: Window) {
+        window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+    }
 }

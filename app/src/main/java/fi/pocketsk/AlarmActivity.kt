@@ -1,5 +1,6 @@
 package fi.pocketsk
 
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -36,6 +37,8 @@ class AlarmActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // The manifest's showWhenLocked and turnScreenOn are from API 27; on 26 the flags do it.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) LegacyPlatform.wakeOverLockScreen(window)
         setContent {
             PocketTheme {
                 Scaffold { padding ->

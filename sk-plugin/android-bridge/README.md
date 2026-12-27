@@ -12,7 +12,7 @@ knows as ordinary Signal K data:
 | --- | --- | --- |
 | Phone battery | `electrical.batteries.phone.capacity.stateOfCharge`, `.voltage`, `.temperature` | `android.battery` |
 | Barometer | `environment.outside.pressure`, averaged over the chosen period | `android.baro` |
-| GNSS | `navigation.position`, `navigation.speedOverGround`, `navigation.courseOverGroundTrue`, `navigation.gnss.satellites` | `android.gnss` |
+| GNSS | `navigation.position`, `navigation.speedOverGround`, `navigation.courseOverGroundTrue`, `navigation.gnss.satellites`, `navigation.gnss.satellitesInViewCount` | `android.gnss` |
 | Attitude and rate of turn | `navigation.attitude` (roll, pitch), `navigation.rateOfTurn` | `android.imu` |
 | Magnetic heading (off by default) | `navigation.headingMagnetic`, and the attitude's yaw | `android.compass` |
 | Cabin sensors | `environment.inside.temperature`, `.relativeHumidity`, `.illuminance`, those the phone has | `android.environment` |

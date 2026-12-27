@@ -81,16 +81,19 @@ class ServerTile : TileService() {
         val state = ServerStatus.state
         shown = state
         tile.state = if (state.isActive) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        tile.subtitle = getString(
-            when (state) {
-                is ServerState.Running -> if (state.answering) R.string.tile_running else R.string.tile_not_answering
-                is ServerState.Starting, is ServerState.Waiting -> R.string.tile_starting
-                is ServerState.Storage -> if (state.waiting) R.string.tile_storage_waiting else R.string.tile_starting
-                ServerState.Stopping -> R.string.server_stopping
-                ServerState.Stopped -> R.string.tile_stopped
-                is ServerState.Failed -> R.string.tile_failed
-            },
-        )
+        // A tile's subtitle is from Android 10; before that its label is all the panel shows.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            tile.subtitle = getString(
+                when (state) {
+                    is ServerState.Running -> if (state.answering) R.string.tile_running else R.string.tile_not_answering
+                    is ServerState.Starting, is ServerState.Waiting -> R.string.tile_starting
+                    is ServerState.Storage -> if (state.waiting) R.string.tile_storage_waiting else R.string.tile_starting
+                    ServerState.Stopping -> R.string.server_stopping
+                    ServerState.Stopped -> R.string.tile_stopped
+                    is ServerState.Failed -> R.string.tile_failed
+                },
+            )
+        }
         tile.updateTile()
     }
 }

@@ -160,7 +160,7 @@ android {
     ndkVersion = nodejsMobileNdk
     buildFeatures { buildConfig = true }
     defaultConfig {
-        minSdk = 29
+        minSdk = 26
         // What NodeRuntime stamps an unpacked npm with, so it can tell when the APK carries another.
         buildConfigField("String", "NPM_VERSION", "\"$npmVersion\"")
         buildConfigField("String", "NPM_SHA256", "\"$npmSha256\"")

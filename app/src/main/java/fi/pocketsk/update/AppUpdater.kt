@@ -346,7 +346,7 @@ internal object AppUpdater {
             expectedSha256 = d.expectedSha256,
             actualSha256 = d.actualSha256,
             apkPackage = info?.packageName,
-            apkVersionCode = info?.longVersionCode,
+            apkVersionCode = info?.let { LegacyPlatform.packageVersionCode(it) },
             ownPackage = context.packageName,
             installed = BuildConfig.VERSION_CODE.toLong(),
             sameSigner = info?.let { sameSigner(pm, context.packageName, it) },
@@ -359,7 +359,10 @@ internal object AppUpdater {
      * ([AppRelease.archiveFlags]); later releases take either.
      */
     private fun archiveInfo(pm: PackageManager, apk: File): PackageInfo? {
-        val flags = AppRelease.archiveFlags(PackageManager.GET_SIGNING_CERTIFICATES)
+        // GET_SIGNING_CERTIFICATES is from API 28; below that the archive's GET_SIGNATURES alone
+        // carries the signer, and sameSigner reads it.
+        val signingFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES else 0
+        val flags = AppRelease.archiveFlags(signingFlags)
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             pm.getPackageArchiveInfo(apk.path, PackageManager.PackageInfoFlags.of(flags.toLong()))
         } else {
@@ -375,11 +378,18 @@ internal object AppUpdater {
      * signers gives them all, and each must be one the installed app has.
      */
     private fun sameSigner(pm: PackageManager, own: String, apk: PackageInfo): Boolean? {
-        val info = apk.signingInfo ?: return null
-        val certs = if (info.hasMultipleSigners()) info.apkContentsSigners else info.signingCertificateHistory
-        if (certs.isNullOrEmpty()) return null
-        val known = { c: Signature -> pm.hasSigningCertificate(own, c.toByteArray(), PackageManager.CERT_INPUT_RAW_X509) }
-        return if (info.hasMultipleSigners()) certs.all(known) else certs.any(known)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val info = apk.signingInfo ?: return null
+            val certs = if (info.hasMultipleSigners()) info.apkContentsSigners else info.signingCertificateHistory
+            if (certs.isNullOrEmpty()) return null
+            val known = { c: Signature -> pm.hasSigningCertificate(own, c.toByteArray(), PackageManager.CERT_INPUT_RAW_X509) }
+            return if (info.hasMultipleSigners()) certs.all(known) else certs.any(known)
+        }
+        // Android 8 and 8.1: the archive's certificates against the installed app's own.
+        val apkCerts = LegacyPlatform.archiveSignatures(apk) ?: return null
+        if (apkCerts.isEmpty()) return null
+        val ownCerts = LegacyPlatform.installedSignatures(pm, own) ?: return null
+        return apkCerts.all { c -> ownCerts.any { it == c } }
     }
 
     /**

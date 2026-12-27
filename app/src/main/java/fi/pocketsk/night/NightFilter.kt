@@ -2,6 +2,7 @@ package fi.pocketsk.night
 
 import android.content.Context
 import android.graphics.PixelFormat
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -102,8 +103,11 @@ internal class NightFilter(context: Context) {
         ).apply {
             alpha = overlay.alpha
             screenBrightness = overlay.brightness
-            // Over a notch's edge too, so no strip of the screen is left untinted.
-            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            // Over a notch's edge too, so no strip of the screen is left untinted. Cutout modes are
+            // from Android 9; below that the overlay keeps the platform's default.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
         }
     }
 
