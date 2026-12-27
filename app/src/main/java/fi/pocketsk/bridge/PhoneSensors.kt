@@ -206,12 +206,12 @@ internal class PhoneSensors(context: Context, private val send: (String) -> Unit
         override fun onReceive(context: Context, intent: Intent) = battery(intent)
     }
 
-    /** Location turned off while GNSS is subscribed: the status counts are withdrawn with nulls. */
+    /** GPS turned off while GNSS is subscribed: the status counts are withdrawn with nulls. */
     private val locationReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (!gnssOn) return
             val manager = locationManager ?: return
-            if (!LocationManagerCompat.isLocationEnabled(manager)) clearGnssStatus()
+            if (!manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) clearGnssStatus()
         }
     }
 
@@ -601,8 +601,8 @@ internal class PhoneSensors(context: Context, private val send: (String) -> Unit
         toldNoLocation = false
         if (!hadFix && !toldWaiting) {
             toldWaiting = true
-            // Requested anyway: the fixes start once location is turned on.
-            if (!LocationManagerCompat.isLocationEnabled(manager)) note("gnss: location is turned off in the phone's settings; no fixes until it is on")
+            // Requested anyway: the fixes start once GPS is turned on.
+            if (!manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) note("gnss: GPS is turned off in the phone's settings; no fixes until it is on")
             note("gnss: the phone's GPS is on; waiting for a fix, which needs a view of the sky")
         }
         // The satellites in each fix; a phone that cannot tell, or a grant taken back just now,
