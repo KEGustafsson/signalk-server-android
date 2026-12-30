@@ -15,8 +15,8 @@ import java.nio.file.LinkOption
  * the installed server versions, which are not in `.signalk`.
  *
  * The settings files' copies in the folder a computer sees ([ConfigMirror]) go too, a copy only
- * the computer has among them, so the next start takes nothing back in; its manifest and README
- * stay. The removed names are also added to the marker a restore keeps for the next sync
+ * the computer has among them, so the next start takes nothing back in; its README stays. The
+ * removed names are also added to the marker a restore keeps for the next sync
  * ([Backup.restored]): on a card that is out now, the next sync after it is back deletes their
  * copies however the computer changed them, rather than take an edited one in.
  *
@@ -50,10 +50,20 @@ internal object ServerReset {
         }
         if (mirror != null) {
             for (rel in settingsFiles(mirror)) {
-                if (rel != ConfigMirror.MANIFEST && rel != ConfigMirror.README) Files.delete(File(mirror, rel).toPath())
+                if (rel != ConfigMirror.README) Files.delete(File(mirror, rel).toPath())
             }
         }
         return removed
+    }
+
+    /**
+     * Deletes the copies of what a reset [removed] in [place], the phone's own folder when the data
+     * is on a card: edited on a computer or not, since one found there once the phone is chosen
+     * again would bring the old users back.
+     */
+    @Throws(IOException::class)
+    fun copies(place: File, removed: List<String>) {
+        for (f in removed.map { File(place, it) }) if (isFile(f)) Files.delete(f.toPath())
     }
 
     /**

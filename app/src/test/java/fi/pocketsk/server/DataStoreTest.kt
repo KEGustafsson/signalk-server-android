@@ -188,6 +188,112 @@ class DataStoreTest {
     }
 
     @Test
+    fun aMoveFromOnePlaceToAnotherNeedsNoRoomOnThePhone() {
+        server()
+        store().place(cardA)
+        // The phone is full, which is why the owner chooses a card.
+        val room = { f: File -> if (f.startsWith(config)) 0L else Long.MAX_VALUE / 2 }
+        DataStore(config, { notes += it }, room, {}).place(cardB)
+        for (rel in listOf("charts", "plugin-config-data/some-plugin", "serverstate")) {
+            assertEquals(File(cardB, rel), linkOf(File(config, rel)))
+            assertFalse(rel, File(cardA, rel).exists())
+        }
+        assertEquals("tiles", File(config, "charts/bay.mbtiles").readText())
+        assertEquals("rows", File(cardB, "plugin-config-data/some-plugin/history.db").readText())
+        assertTrue(config.list()!!.none { it.endsWith(".moved") || it.endsWith(".partial") })
+    }
+
+    @Test
+    fun aNewPlaceWithoutRoomLeavesTheDataAtTheOldOne() {
+        server()
+        store().place(cardA)
+        try {
+            store(free = 1024).place(cardB, where = "the blue card")
+            fail("placed on a full card")
+        } catch (e: IOException) {
+            assertTrue(e.message!!, e.message!!.contains("the blue card has"))
+        }
+        assertEquals(File(cardA, "charts"), linkOf(File(config, "charts")))
+        assertEquals("tiles", File(config, "charts/bay.mbtiles").readText())
+        store().place(cardA)
+        assertEquals("tiles", File(config, "charts/bay.mbtiles").readText())
+    }
+
+    @Test
+    fun aMoveKilledBeforeTheLinkIsChangedEndsWhereItStopped() {
+        server()
+        store().place(cardA)
+        // The copy is at the new place and has its name, the link is still the old one, and a half-made new one lies beside it.
+        File(cardA, "charts").copyRecursively(File(cardB, "charts"))
+        Files.createSymbolicLink(File(config, "charts.partial").toPath(), File(cardB, "charts").toPath())
+        store().place(cardB)
+        assertEquals(File(cardB, "charts"), linkOf(File(config, "charts")))
+        assertEquals("tiles", File(config, "charts/bay.mbtiles").readText())
+        assertFalse(File(cardA, "charts").exists())
+        assertFalse(isLink(File(config, "charts.partial")))
+    }
+
+    @Test
+    fun aFolderNpmWorksInStaysOnThePhone() {
+        server()
+        write(File(config, "red/package.json"), "{}")
+        write(File(config, "red/flows.json"), "flows")
+        store().place(cardA)
+        assertFalse(isLink(File(config, "red")))
+        assertEquals("flows", File(config, "red/flows.json").readText())
+        assertFalse(File(cardA, "red").exists())
+        assertTrue(isLink(File(config, "charts")))
+    }
+
+    @Test
+    fun aFolderNpmWorksInComesBackFromWhereAnEarlierVersionPutIt() {
+        server()
+        write(File(config, "red/flows.json"), "flows")
+        store().place(cardA)
+        assertTrue(isLink(File(config, "red")))
+        write(File(cardA, "red/node_modules/node-red-dashboard/package.json"), "{}")
+        store().place(cardA)
+        assertFalse(isLink(File(config, "red")))
+        assertEquals("flows", File(config, "red/flows.json").readText())
+        assertTrue(File(config, "red/node_modules/node-red-dashboard/package.json").isFile)
+        assertFalse(File(cardA, "red").exists())
+        // And stays, whatever place is chosen next.
+        store().place(cardB)
+        assertFalse(isLink(File(config, "red")))
+        assertFalse(File(cardB, "red").exists())
+    }
+
+    @Test
+    fun onAFullPhoneAFolderNpmWorksInStaysWhereItIsAndTheServerStarts() {
+        server()
+        write(File(config, "red/flows.json"), "flows")
+        store().place(cardA)
+        write(File(cardA, "red/package.json"), "{}")
+        store(free = 0).place(cardA)
+        assertTrue(isLink(File(config, "red")))
+        assertEquals("flows", File(config, "red/flows.json").readText())
+        assertTrue(notes.last(), notes.last().startsWith("red stays in "))
+        // Full only half way: what was written of it does not keep the phone full.
+        store(flush = { throw IOException("no space left") }).place(cardA)
+        assertTrue(isLink(File(config, "red")))
+        assertFalse(File(config, "red.partial").exists())
+        // With room made it comes back at the next start.
+        store().place(cardA)
+        assertFalse(isLink(File(config, "red")))
+    }
+
+    @Test
+    fun aFolderWhoseCardIsGoneStartsEmptyOnTheNewOne() {
+        server()
+        store().place(cardA)
+        cardA.deleteRecursively()
+        store().place(cardB)
+        assertEquals(File(cardB, "charts"), linkOf(File(config, "charts")))
+        assertEquals(0, File(config, "charts").list()!!.size)
+        assertTrue(notes.any { it.startsWith("charts was on a card that is not there") })
+    }
+
+    @Test
     fun aFolderWhoseCardIsGoneStartsEmptyOnThePhone() {
         server()
         store().place(cardA)

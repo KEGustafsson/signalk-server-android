@@ -608,7 +608,7 @@ internal class Supervisor(
                 // Moved and recorded in one hold of the lock: a sync from the last run's health
                 // thread that reads [shown] in between would put the copies where the data was.
                 synchronized(DataStore.LOCK) {
-                    DataStore(runtime.configDir, log::note, DataVolumes::free).place(root) { rel ->
+                    DataStore(runtime.configDir, log::note, DataVolumes::free).place(root, where = to ?: "the phone") { rel ->
                         log.note("moving $rel to ${to ?: "the phone"}")
                         publish(ServerState.Storage(waiting = false, volume = to))
                     }
@@ -616,6 +616,7 @@ internal class Supervisor(
                 }
                 // The computer's changes to the settings files' copies, while nothing reads them.
                 mirror(running = false)
+                synchronized(DataStore.LOCK) { DataVolumes.leaveOthers(app, runtime, now = root, note = log::note) }
                 // What a computer left in the USB inbox, now the folders are where they belong; a
                 // folder new to the server is made where they are.
                 DataVolumes.inbox(app)?.let { dir ->
@@ -651,7 +652,7 @@ internal class Supervisor(
                 // A backup restored since the last sync: its files are the phone's, whatever the
                 // computer did to their copies before it.
                 val marker = BackupJob.restoredMarker(runtime)
-                val r = ConfigMirror(runtime.configDir, root, app.getString(R.string.data_readme)) { if (mirrorNoted.add(it)) log.note(it) }
+                val r = ConfigMirror(runtime.configDir, root, ConfigMirror.listFor(runtime.home, root), app.getString(R.string.data_readme)) { if (mirrorNoted.add(it)) log.note(it) }
                     .sync(running, ours = Backup.restored(marker))
                 marker.delete()
                 if (r.taken.isNotEmpty()) log.note("taken in from ${root.path}: ${r.taken.joinToString()}")

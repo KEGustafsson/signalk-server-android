@@ -5,7 +5,9 @@ import android.os.Environment
 import android.os.StatFs
 import android.os.storage.StorageManager
 import fi.pocketsk.R
+import fi.pocketsk.node.NodeRuntime
 import java.io.File
+import java.io.IOException
 
 /**
  * Where the server's data may go ([DataStore]): the app's folder on the phone's shared storage
@@ -71,6 +73,26 @@ internal object DataVolumes {
      * null while that storage is not available.
      */
     fun inbox(context: Context): File? = context.getExternalFilesDir(null)?.let { File(it, Inbox.DIR) }
+
+    /**
+     * The places the data can be in give up their copies of the settings files, the users and the
+     * plugins' passwords among them ([ConfigMirror.leave]), all but the one it is in [now]. The
+     * files a reset removed, [gone], go from the phone's own folder edited or not. What cannot be
+     * deleted is said, and tried again at the next start. Under [DataStore.LOCK].
+     */
+    fun leaveOthers(context: Context, runtime: NodeRuntime, now: File?, gone: List<String> = emptyList(), note: (String) -> Unit) {
+        val phone = phone(context)
+        for (place in listOfNotNull(phone) + list(context).filter { it.mounted }.map { it.root }) {
+            if (place == now) continue
+            try {
+                if (place == phone) ServerReset.copies(place, gone)
+                ConfigMirror(runtime.configDir, place, ConfigMirror.listFor(runtime.home, place), context.getString(R.string.data_readme), note)
+                    .leave(mine = place == phone)
+            } catch (e: IOException) {
+                note("the settings files' copies in ${place.path} could not be removed: ${e.message ?: e}")
+            }
+        }
+    }
 
     /** The card [uuid], when it is in the phone and mounted. */
     fun mounted(context: Context, uuid: String): Volume? = list(context).firstOrNull { it.uuid == uuid && it.mounted }

@@ -77,7 +77,11 @@ internal object ResetJob {
         val log = ServerStatus.log(app)
         val removed = try {
             synchronized(DataStore.LOCK) {
-                ServerReset.settings(runtime.configDir, mirror(app, prefs), BackupJob.restoredMarker(runtime))
+                val mirror = mirror(app, prefs)
+                ServerReset.settings(runtime.configDir, mirror, BackupJob.restoredMarker(runtime)).also { removed ->
+                    // Where the data was before, too: the owner is told that the passwords are deleted.
+                    DataVolumes.leaveOthers(app, runtime, now = mirror, gone = removed, note = log::note)
+                }
             }
         } catch (e: IOException) {
             // Stopped for the reset, so started again for what remains: a file that could not be

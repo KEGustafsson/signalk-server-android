@@ -26,9 +26,13 @@ import java.nio.file.attribute.PosixFilePermissions
  * runs, that copy is left as the computer made it and the server's own changes to the file wait
  * behind it. Every other copy follows the phone's file. Deleting a copy deletes the file, as on a
  * Linux box: that is how a forgotten password is reset (`security.json`). What was last copied
- * either way is recorded in [MANIFEST] in [root]: a copy that differs from it is the computer's.
- * Without one (a folder new or emptied) nothing is deleted, and a copy found there counts as the
- * computer's.
+ * either way is recorded in [list]: a copy that differs from it is the computer's. Without one (a
+ * place new to this phone), and where every copy is gone (a card formatted, the folder thrown
+ * away), nothing is deleted, and a copy found there counts as the computer's.
+ *
+ * The record is in the app's own storage, not beside the copies as it was at first ([MANIFEST]): an
+ * owner who keeps the folder on a computer and later copies it back brought the record of that day
+ * along, by which nothing had changed, and the settings they wanted back were overwritten.
  *
  * Plain java.nio, unit-tested on the host's file system. Blocking: the supervisor's threads only,
  * under [DataStore.LOCK].
@@ -36,10 +40,15 @@ import java.nio.file.attribute.PosixFilePermissions
 internal class ConfigMirror(
     private val configDir: File,
     private val root: File,
+    /** What was last copied either way between the two: the file [listFor] names. */
+    private val list: File,
     /** The text of [README] in [root]: what the folder is, for whoever opens it on a computer. */
     private val readme: String,
     private val note: (String) -> Unit,
 ) {
+    /** The record of copies that are being deleted ([leave]), until the last has gone. */
+    private val leaving = File(list.path + LEAVING)
+
     /**
      * What one [sync] did: [taken] the files that went into `.signalk` from the computer (or were
      * deleted there because their copy was), [waiting] the computer's changes left for the next
@@ -56,13 +65,16 @@ internal class ConfigMirror(
      */
     @Throws(IOException::class)
     fun sync(running: Boolean, ours: Set<String> = emptySet()): Result {
+        // Chosen again before its old copies had gone: they are not the computer's edits.
+        if (leaving.isFile) leave()
         Files.createDirectories(root.toPath())
         Files.createDirectories(File(root, DataStore.PLUGIN_DATA).toPath())
         sweep(configDir)
         sweep(File(configDir, DataStore.PLUGIN_DATA))
         sweep(root)
         sweep(File(root, DataStore.PLUGIN_DATA))
-        val known = readManifest()
+        // A copy gone is a file deleted; all of them gone, and the README with them, is a folder emptied.
+        val known = read(if (list.isFile) list else File(root, MANIFEST)).takeIf { all -> File(root, README).isFile || all.keys.any { File(root, it).isFile } }.orEmpty()
         val next = sortedMapOf<String, String>()
         val taken = mutableListOf<String>()
         val waiting = mutableListOf<String>()
@@ -118,6 +130,43 @@ internal class ConfigMirror(
         writeManifest(next)
         writeReadme()
         return Result(taken, waiting)
+    }
+
+    /**
+     * The data has gone from [root] to another place, and the copies go too: a card given away must
+     * not take the server's users and the plugins' passwords along. A copy the computer changed is
+     * the owner's and stays, and so does everything in a place this phone has no [list] of, a card
+     * of another phone's among them. In a place that is [mine] alone, the phone's shared storage, the
+     * record of an earlier version of the app ([MANIFEST]) counts too.
+     *
+     * The record is set aside first ([leaving]): in its place and without the copies, the next sync
+     * here would take them for files deleted on the computer, and delete the phone's. It goes last,
+     * so what a card pulled out, a kill or one file cut short is finished the next time.
+     */
+    @Throws(IOException::class)
+    fun leave(mine: Boolean = false) {
+        val earlier = File(root, MANIFEST)
+        if (!leaving.isFile) {
+            val record = if (list.isFile) list else earlier.takeIf { mine && it.isFile } ?: return
+            WholeFile.write(leaving, record.readText())
+        }
+        Files.deleteIfExists(list.toPath())
+        if (mine) Files.deleteIfExists(earlier.toPath())
+        var failed: IOException? = null
+        // One that cannot be deleted does not keep the others.
+        fun delete(f: File, ours: (File) -> Boolean) {
+            try {
+                if (ours(f)) Files.delete(f.toPath())
+            } catch (e: IOException) {
+                failed = failed ?: e
+            }
+        }
+        for ((rel, sum) in read(leaving)) delete(File(root, rel)) { digest(it) == sum }
+        delete(File(root, README)) { it.isFile && it.readText() == readme }
+        failed?.let { throw it }
+        // The card is out, and the copies on it with it; a folder thrown away has none left.
+        if (root.parentFile?.isDirectory != true) throw IOException("$root is not there any more")
+        Files.delete(leaving.toPath())
     }
 
     /**
@@ -177,10 +226,10 @@ internal class ConfigMirror(
     private fun tooBig(f: File): Boolean = f.isFile && f.length() > MAX_BYTES
 
     /**
-     * Whether [rel], a path read from the manifest, is one this class could have written there: a
+     * Whether [rel], a path read from the record, is one this class could have written there: a
      * file directly in `.signalk` or in its `plugin-config-data`, with a name [mirrored] accepts.
-     * The manifest is in the folder a computer writes, so a line naming `../` must not take the
-     * copy, or the deletion, anywhere else in the app's storage.
+     * A record of an earlier version is in the folder a computer writes, so a line naming `../`
+     * must not take the copy, or the deletion, anywhere else in the app's storage.
      */
     private fun safe(rel: String): Boolean {
         val parts = rel.split('/')
@@ -199,9 +248,8 @@ internal class ConfigMirror(
         return f.inputStream().use { it.sha256() }
     }
 
-    /** The manifest: a line per file, its digest, a tab and its path. */
-    private fun readManifest(): Map<String, String> {
-        val f = File(root, MANIFEST)
+    /** The record in [f]: a line per file, its digest, a tab and its path. */
+    private fun read(f: File): Map<String, String> {
         if (!f.isFile) return emptyMap()
         return f.readLines().mapNotNull { line ->
             val tab = line.indexOf('\t')
@@ -213,11 +261,9 @@ internal class ConfigMirror(
 
     private fun writeManifest(entries: Map<String, String>) {
         val text = entries.entries.joinToString("") { (rel, sum) -> "$sum\t$rel\n" }
-        val f = File(root, MANIFEST)
-        if (f.isFile && f.readText() == text) return
-        val part = File(f.path + PART)
-        part.writeText(text)
-        Files.move(part.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        if (!list.isFile || list.readText() != text) WholeFile.write(list, text)
+        // An earlier version's, or one that came back from a computer with the rest of the folder.
+        Files.deleteIfExists(File(root, MANIFEST).toPath())
     }
 
     private fun writeReadme() {
@@ -227,8 +273,15 @@ internal class ConfigMirror(
     }
 
     companion object {
-        /** What was last copied either way, in [root]. A dot file, so a computer's view does not show it by default. */
+        /** Where earlier versions of the app kept the record, in [root]. */
         const val MANIFEST = ".pocketsk-copies"
+
+        /** The records' folder, beside `.signalk`: kept out of backups with it. */
+        private const val LISTS = ".pocketsk-copies"
+        private const val LEAVING = ".leaving"
+
+        /** The record of [root]'s copies, a file of its own for each place, in the app's [home]. A card's path has its UUID. */
+        fun listFor(home: File, root: File): File = File(File(home, LISTS), root.path.trim('/').replace('/', '_'))
 
         /** What the folder is, for whoever opens it on a computer. */
         const val README = "README.txt"

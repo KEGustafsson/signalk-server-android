@@ -26,6 +26,9 @@ import java.nio.file.attribute.BasicFileAttributes
  * the server and its plugins find it where they always did. [place] does it before every start,
  * so a folder a plugin made during the last run follows on the next one.
  *
+ * A folder npm works in, Node-RED's `red` with its palette, stays in `.signalk` too: npm needs the
+ * links, and native parts run from the phone's own storage alone.
+ *
  * Every move is a copy into a staging folder (`.partial`) and a rename, and the source is renamed
  * aside (`.moved`) before it is deleted, so a process killed at any point leaves the data whole in
  * one place, and the next [place] carries on from what it finds. It is deleted only once the copy
@@ -54,9 +57,10 @@ internal class DataStore(
      * it was. But the server must still start: once it has data at [root], a folder it has made since
      * then that cannot be moved there (a full card) stays on the phone, and a folder whose card is
      * gone comes back to the phone empty, since its data cannot be fetched. [note] says so of both.
+     * [where] names the place in what is said of it.
      */
     @Throws(IOException::class)
-    fun place(root: File?, moving: (String) -> Unit = {}): Unit = synchronized(LOCK) {
+    fun place(root: File?, where: String = "the card", moving: (String) -> Unit = {}): Unit = synchronized(LOCK) {
         if (root != null) {
             if (!root.isDirectory && !root.mkdirs()) throw IOException("cannot make $root")
             sweep(root)
@@ -68,26 +72,41 @@ internal class DataStore(
         }
         recover(configDir)
         recover(File(configDir, PLUGIN_DATA))
+        // One an earlier version of the app moved comes back. On a full phone it stays, as before:
+        // the server runs with it there, and only npm cannot work in it.
+        for (rel in folders(null)) {
+            val here = File(configDir, rel)
+            val linked = linkTarget(here, rel) ?: continue
+            if (!npms(linked)) continue
+            moving(rel)
+            try {
+                back(here, linked, rel)
+            } catch (e: IOException) {
+                // Its half-written copy must not keep the phone full while the server runs.
+                if (linkTarget(here, rel) != null) FileTree.deleteQuietly(File(here.path + PARTIAL))
+                note("$rel stays in ${linked.path}, where nothing can be installed into it: ${e.message}")
+            }
+        }
         val inUse = root != null && folders(null).any { linkTarget(File(configDir, it), it)?.absolutePath == File(root, it).absolutePath }
         for (rel in folders(root)) {
             val here = File(configDir, rel)
             val there = root?.let { File(it, rel) }
             val linked = linkTarget(here, rel)
             when {
+                linked == null && npms(here) -> Unit
                 linked != null && there != null && linked.absolutePath == there.absolutePath -> {
                     // Ours already. A card emptied on a PC gets the folder back, empty.
                     Files.createDirectories(there.toPath())
                 }
                 linked != null -> {
                     moving(rel)
-                    back(here, linked, rel)
-                    if (there != null) toCard(here, there, rel)
+                    if (there != null) across(here, linked, there, rel, where) else back(here, linked, rel)
                 }
                 there == null -> Unit
                 isDir(here) -> {
                     moving(rel)
                     try {
-                        toCard(here, there, rel)
+                        toCard(here, there, rel, where)
                     } catch (e: IOException) {
                         if (!inUse || !isDir(here)) throw e
                         FileTree.deleteQuietly(File(there.path + PARTIAL))
@@ -182,16 +201,44 @@ internal class DataStore(
         }
     }
 
-    /** The folder [here] goes to [there] on the card: copied (merged with one there), then linked. */
-    private fun toCard(here: File, there: File, rel: String) {
+    /**
+     * The folder [link] stands for goes from one place, [src], straight to another, [there]: it
+     * need not fit in the phone's own storage on the way, which is what a card is chosen for. The
+     * link is changed in one step, so it always names a whole folder.
+     */
+    private fun across(link: File, src: File, there: File, rel: String, where: String) {
+        // A move interrupted after the old place's copy was renamed aside: that is the data.
+        val from = if (isDir(src)) src else File(src.path + MOVED).takeIf { isDir(it) }
+        if (from != null) {
+            copyTo(from, there, rel, where)
+        } else {
+            note("$rel was on a card that is not there; it starts again empty")
+            Files.createDirectories(there.toPath())
+        }
+        val next = File(link.path + PARTIAL)
+        FileTree.delete(next)
+        Files.createSymbolicLink(next.toPath(), there.toPath())
+        Files.move(next.toPath(), link.toPath(), StandardCopyOption.ATOMIC_MOVE)
+        if (from == null) return
+        val moved = if (from == src) File(src.path + MOVED).also { Files.move(src.toPath(), it.toPath()) } else from
+        FileTree.delete(moved)
+    }
+
+    /** [from]'s tree to [there], merged with a folder that is there already, and on the disk or card itself when this returns. */
+    private fun copyTo(from: File, there: File, rel: String, where: String) {
         there.parentFile?.let { Files.createDirectories(it.toPath()) }
         val staging = File(there.path + PARTIAL)
         FileTree.delete(staging)
-        copyTree(here, staging, rel, "the card")
+        copyTree(from, staging, rel, where)
         flush(staging)
         val fresh = !exists(there)
         if (fresh) Files.move(staging.toPath(), there.toPath()) else merge(staging, there)
         flushName(there) { if (fresh) FileTree.deleteQuietly(there) }
+    }
+
+    /** The folder [here] goes to [there] on the card: copied (merged with one there), then linked. */
+    private fun toCard(here: File, there: File, rel: String, where: String) {
+        copyTo(here, there, rel, where)
         val moved = File(here.path + MOVED)
         Files.move(here.toPath(), moved.toPath())
         Files.createSymbolicLink(here.toPath(), there.toPath())
@@ -315,6 +362,9 @@ internal class DataStore(
         })
         return total
     }
+
+    /** Whether npm works in the folder [dir]: it has a package of its own, or packages installed. */
+    private fun npms(dir: File) = File(dir, "package.json").isFile || File(dir, "node_modules").isDirectory
 
     private fun isDir(f: File) = Files.isDirectory(f.toPath(), LinkOption.NOFOLLOW_LINKS)
 
