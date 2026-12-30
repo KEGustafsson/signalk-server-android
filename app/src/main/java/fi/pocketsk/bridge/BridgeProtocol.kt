@@ -23,8 +23,8 @@ import java.util.Base64
 internal object BridgeProtocol {
     const val VERSION = 1
 
-    /** Longest line either side sends or accepts. */
-    const val MAX_LINE = 64 * 1024
+    /** Longest line either side sends or accepts: room for the longest list of alarms, in any script. */
+    const val MAX_LINE = 256 * 1024
 
     /** The sensors a subscribe may name, as the plugin calls them. */
     const val BATTERY = "battery"

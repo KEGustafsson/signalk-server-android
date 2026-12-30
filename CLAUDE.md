@@ -113,7 +113,7 @@ app/                 the Android app
                      BridgePlugin (puts the plugin in place before every start);
                      BridgeProtocol, LineQueue (the lines waiting for the plugin), CurrentLine (a
                      line read and sent as one step), Json, Readings,
-                     Attitude, SerialIds, DeviceList, AlarmBook,
+                     Attitude, SerialIds, DeviceList, AlarmBook, AlarmNotice,
                      BleRules (ScanBudget, Repeats) (pure, tested)
   fi.pocketsk.update AppUpdater (the app's own update: GitHub's latest release, the download, the
                      checks, the PackageInstaller session), UpdateReceiver (the installer's status

@@ -149,7 +149,7 @@ class SignalKService : Service() {
         lastStartId = startId
         when (intent?.action) {
             // Restarted by the system after it killed the process.
-            null -> if (prefs.running) begin() else stopIfIdle()
+            null -> comeBack()
             ACTION_START -> begin()
             ACTION_ROLLBACK -> begin(rollbackFirst = true)
             ACTION_STOP -> {
@@ -165,9 +165,9 @@ class SignalKService : Service() {
             ACTION_SATELLITE -> if (foreground) bridge.satelliteChanged() else stopIfIdle()
             ACTION_SILENCE -> {
                 val id = intent.getStringExtra(EXTRA_ALARM)
-                if (foreground && id != null) bridge.silence(id, intent.getStringExtra(EXTRA_ALARM_ACTION)) else stopIfIdle()
+                if (foreground && id != null) bridge.silence(id, intent.getStringExtra(EXTRA_ALARM_ACTION)) else comeBack()
             }
-            ACTION_ALARM_SWIPED -> if (foreground) bridge.alarmSwiped() else stopIfIdle()
+            ACTION_ALARM_SWIPED -> if (foreground) bridge.alarmSwiped() else comeBack()
         }
         return START_STICKY
     }
@@ -277,6 +277,13 @@ class SignalKService : Service() {
         releaseLocks()
         stopIfIdle()
     }
+
+    /**
+     * After the system killed the process: the server that ran is started again. Not only by the
+     * system's own start: an alarm's notification outlives the process, and a tap on it or a swipe
+     * that comes first takes that start's place.
+     */
+    private fun comeBack() = if (prefs.running) begin() else stopIfIdle()
 
     /** Stops the service unless a newer start command is on its way. */
     private fun stopIfIdle() {

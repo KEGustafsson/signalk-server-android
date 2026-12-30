@@ -50,8 +50,8 @@ import fi.pocketsk.server.SignalKService
  *
  * Android 17 lets an app whose service was started with no screen of it open, as at boot and after
  * an update, play nothing from the background, and says so only by refusing the audio focus. The
- * alarm is then a notification on a second channel, which has the alarm sound itself ([muted]):
- * that one is Android's own to play.
+ * alarm is then a notification on a second channel, which has the alarm sound itself: that one is
+ * Android's own to play ([AlarmNotice]).
  *
  * When the plugin goes (the server restarting), the alarms stand for [LOST_MS], so a restart
  * neither silences an anchor alarm nor rings it twice; then they are cleared, since nothing would
@@ -73,11 +73,8 @@ internal class PhoneAlarm(
 
     // All below on [thread] only.
     private var shown = AlarmBook.View.NONE
-    /** What the notification shows now, so an unchanged list does not post it again. */
-    private var posted: List<Any?>? = null
+    private val notice = AlarmNotice()
     private var ringing = false
-    /** Android gives this run no sound of its own to play, so the notification has it instead. */
-    private var muted = false
     /** Since when the alarm shown first has stood in the place of another one (monotonic); null when it did not. */
     private var movedUp: Long? = null
     private var player: MediaPlayer? = null
@@ -87,6 +84,16 @@ internal class PhoneAlarm(
     private val forget = Runnable {
         note("alarm: no word of the alarms from the server's plugin since it went; the phone's are cleared")
         show(book.clear())
+    }
+
+    /** Where Android gave the alarm no sound of the app's own: asks for it again, or has the notification ring anew. */
+    private val again = Runnable {
+        val rang = notice.rings
+        startSound()
+        if (rang || notice.rings) {
+            notice.gone()
+            notify(shown, alert = false)
+        }
     }
 
     init {
@@ -119,16 +126,20 @@ internal class PhoneAlarm(
 
     /** The alarm was swiped from the shade, as Android 14 and later allow: while it rings it is shown again, with its Silence. */
     fun swiped() = handler.post {
-        if (posted == null) return@post
-        posted = null
+        if (!notice.isShown) return@post
+        notice.gone()
         if (shown.ring) notify(shown, alert = false)
     }
 
     /**
-     * A permission may have been granted (notifications, full-screen alarms): an alarm that could
-     * not be shown is posted now, as if it had just begun.
+     * A screen of the app is in front, and a permission may have been granted (notifications,
+     * full-screen alarms): an alarm that had no sound of the app's own may have it now, and one that
+     * could not be shown is posted, as if it had just begun.
      */
-    fun refresh() = handler.post { if (posted == null) notify(shown, alert = shown.ring) }
+    fun refresh() = handler.post {
+        if (handler.hasCallbacks(again)) again.run()
+        if (!notice.isShown) notify(shown, alert = shown.ring)
+    }
 
     /** The boat's main server at [url] is followed, or none ([AlarmBook.follow]). */
     fun follow(url: String?) = handler.post { show(book.follow(url)) }
@@ -173,26 +184,27 @@ internal class PhoneAlarm(
     /**
      * The most urgent alarm, with Silence (or Acknowledge, for an emergency, which Signal K does not
      * let be silenced) while there is something to do about it, and the full-screen intent while
-     * it rings. Posted again only when what it shows changes; [alert] when an alarm has just begun
-     * to ring, which is when the full-screen screen opens: Android opens it for a new notification
-     * alone, so one that still stands for a silenced alarm goes first.
+     * it rings. [alert] when an alarm has just begun to ring, which is when the full-screen screen
+     * opens: Android opens it for a new notification alone, so one that still stands for a silenced
+     * alarm goes first.
      */
     private fun notify(view: AlarmBook.View, alert: Boolean) {
         val nm = app.getSystemService(NotificationManager::class.java) ?: return
         val head = view.head
         if (head == null) {
-            posted = null
+            notice.gone()
             nm.cancel(ID)
             return
         }
-        val key = listOf(head.id, head.state, head.message, head.action, view.alarms.size, view.ring, head.id in view.quiet)
-        if (key == posted && !alert) return
-        // Recorded only once posted, so a permission granted while the alarm stands posts it ([refresh]).
+        // Not taken as shown then, so a permission granted while the alarm stands posts it ([refresh]).
         if (!mayNotify()) return
-        posted = key
-        reporting({ note("alarm: cannot show the alarm: $it") }) {
-            if (alert) nm.cancel(ID)
-            nm.notify(ID, build(view, head, alert))
+        when (notice.step(view, alert)) {
+            AlarmNotice.Step.NOTHING -> Unit
+            AlarmNotice.Step.SOON -> handler.postDelayed(again, AlarmNotice.SOON_MS)
+            AlarmNotice.Step.POST -> reporting({ note("alarm: cannot show the alarm: $it") }) {
+                if (alert) nm.cancel(ID)
+                nm.notify(ID, build(view, head, alert))
+            }
         }
     }
 
@@ -207,8 +219,7 @@ internal class PhoneAlarm(
         val text = AlarmBook.text(head)
         val subject = AlarmBook.subject(head.path)
         val more = view.alarms.size - 1
-        val loud = view.ring && muted
-        val b = NotificationCompat.Builder(app, if (loud) CHANNEL_LOUD else CHANNEL)
+        val b = NotificationCompat.Builder(app, if (notice.rings) CHANNEL_LOUD else CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(app.getString(R.string.alarm_title, stateLabel(app, head.state)))
             .setContentText(text)
@@ -219,7 +230,7 @@ internal class PhoneAlarm(
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setDeleteIntent(PendingIntent.getService(app, SWIPED_CODE, SignalKService.alarmSwipedIntent(app), flags))
-            .setOnlyAlertOnce(!alert)
+            .setOnlyAlertOnce(!alert && !notice.rings)
         if (more > 0) b.setSubText(app.resources.getQuantityString(R.plurals.alarm_more, more, more))
         if (view.ring) b.setFullScreenIntent(open, true)
         if (head.action != null || head.id !in view.quiet) {
@@ -227,8 +238,8 @@ internal class PhoneAlarm(
             b.addAction(0, app.getString(actionLabel(head)), silence)
         }
         val n = b.build()
-        // Android repeats the channel's sound until the alarm is quiet, as [play] does.
-        if (loud) n.flags = n.flags or Notification.FLAG_INSISTENT
+        // Android repeats the channel's sound, as [play] does.
+        if (notice.rings) n.flags = n.flags or Notification.FLAG_INSISTENT
         return n
     }
 
@@ -238,7 +249,7 @@ internal class PhoneAlarm(
 
     /**
      * Silent and vibration-free: the sound and the vibration are this class's own (see above). From
-     * Android 17 also the channel that has the sound, for a run that may play none ([muted]).
+     * Android 17 also the channel that has the sound, for a run that may play none ([AlarmNotice]).
      */
     private fun createChannel() {
         val nm = app.getSystemService(NotificationManager::class.java) ?: return
@@ -265,18 +276,14 @@ internal class PhoneAlarm(
     }
 
     private fun startRinging() {
-        val audio = app.getSystemService(AudioManager::class.java)
-        if (audio != null) {
-            if (audio.getStreamVolume(AudioManager.STREAM_ALARM) == 0) note("alarm: the phone's alarm volume is at 0: the alarm vibrates but is not heard")
-            focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(attributes).build().also {
-                reporting({}) { muted = refused(audio, audio.requestAudioFocus(it)) && mayNotify() }
-            }
+        if (app.getSystemService(AudioManager::class.java)?.getStreamVolume(AudioManager.STREAM_ALARM) == 0) {
+            note("alarm: the phone's alarm volume is at 0: the alarm vibrates but is not heard")
         }
-        if (muted) {
+        startSound()
+        if (notice.rings) {
             note("alarm: Android gives the app no sound until it is opened, so the notification rings in its place")
-        } else {
-            player = sounds().firstNotNullOfOrNull(::play)
-            if (player == null) note("alarm: no alarm sound could be played; the phone vibrates only")
+        } else if (player == null) {
+            note("alarm: no alarm sound could be played; the phone vibrates only")
         }
         vibrator = app.getSystemService(Vibrator::class.java)?.takeIf { it.hasVibrator() }?.also { v ->
             val effect = VibrationEffect.createWaveform(VIBRATION, 0)
@@ -294,16 +301,34 @@ internal class PhoneAlarm(
     }
 
     /**
-     * Whether [answer] is Android 17's way of saying that the app may play nothing now (see above).
-     * A phone call refuses the focus as well, and there the alarm's own sound is heard.
+     * The app's own sound, or the notification's where Android 17 says, by refusing the focus, that
+     * the app may play none: then it is asked for again later.
      */
-    private fun refused(audio: AudioManager, answer: Int): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN &&
-        answer == AudioManager.AUDIOFOCUS_REQUEST_FAILED && audio.mode == AudioManager.MODE_NORMAL
+    private fun startSound() {
+        stopSound()
+        val audio = app.getSystemService(AudioManager::class.java)
+        if (audio != null) {
+            val ask = focus ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(attributes).build()
+            focus = ask
+            reporting({}) {
+                val refused = audio.requestAudioFocus(ask) == AudioManager.AUDIOFOCUS_REQUEST_FAILED &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN
+                notice.answered(refused, inCall = audio.mode != AudioManager.MODE_NORMAL, shows = mayNotify())
+                if (refused) handler.postDelayed(again, AlarmNotice.AGAIN_MS)
+            }
+        }
+        if (!notice.rings) player = sounds().firstNotNullOfOrNull(::play)
+    }
 
-    private fun stopRinging() {
-        muted = false
+    private fun stopSound() {
+        handler.removeCallbacks(again)
         player?.let { p -> reporting({}) { p.stop() }; p.release() }
         player = null
+    }
+
+    private fun stopRinging() {
+        stopSound()
+        notice.quiet()
         vibrator?.let { v -> reporting({}) { v.cancel() } }
         vibrator = null
         focus?.let { f -> reporting({}) { app.getSystemService(AudioManager::class.java)?.abandonAudioFocusRequest(f) } }

@@ -65,8 +65,8 @@
  */
 
 const VERSION = 1;
-/** Longest line either side sends or accepts; a longer one is a broken peer, not a message. */
-const MAX_LINE = 64 * 1024;
+/** Longest line either side sends or accepts, room for the longest list of alarms in any script; a longer one is a broken peer, not a message. */
+const MAX_LINE = 256 * 1024;
 /** The sensors a subscribe may name; the app ignores any other. */
 const SENSORS = ["battery", "baro", "gnss", "attitude", "heading", "environment", "cellular"];
 /** Longest text a sensor value may be (an operator's name), as the app cuts it. */

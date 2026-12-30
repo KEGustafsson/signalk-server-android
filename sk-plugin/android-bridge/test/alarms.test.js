@@ -4,6 +4,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { Alarms, MAX_ALARMS, rank } = require("../lib/alarms");
+const { MAX_LINE } = require("../lib/protocol");
 
 const ID = "0c1f3f5e-6f43-4d8e-9a8b-6a3b1c2d4e5f";
 const ID2 = "1d2e3f4a-5b6c-4d7e-8f90-a1b2c3d4e5f6";
@@ -53,6 +54,19 @@ test("below the level, back to normal or cleared, an alarm is let go", () => {
   a.update("notifications.navigation.anchor", anchor());
   a.update("notifications.navigation.anchor", null);
   assert.deepEqual(sent.at(-1).list, []);
+});
+
+test("the longest list there can be is a line the phone still takes", () => {
+  // Three bytes a character, and six for half an emoji, which JSON writes as an escape. The phone
+  // closes the connection on a longer line, and would be sent the same list each time it is back.
+  for (const c of ["冷", "\ud83d"]) {
+    const { a, sent } = alarms();
+    for (let i = 10; i < 10 + MAX_ALARMS; i++) {
+      a.update(`notifications.${c.repeat(240)}${i}`, { state: "alarm", message: c.repeat(300) });
+    }
+    assert.equal(sent.at(-1).list.length, MAX_ALARMS);
+    assert.ok(Buffer.byteLength(JSON.stringify(sent.at(-1))) < MAX_LINE);
+  }
 });
 
 test("the level may be warn or emergency; anything else is alarm", () => {
