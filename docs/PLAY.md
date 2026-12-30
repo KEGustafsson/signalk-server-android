@@ -72,7 +72,7 @@ You answer for these, so read them before you send them.
 Google asks two more things of the account, not of the app:
 
 - **Trader or not:** needed from every account by 1 February 2027, and from a new one at once. Someone who gives the app away as a hobby is usually not a trader. Read Google's explanation before you answer, since it is about your own situation.
-- **The package name:** `fi.pocketsk` has been in use on GitHub, so Console may ask you to prove that its key is yours. It then gives you a short text to put in a file named `adi-registration.properties` in `app/src/play/assets`, and wants an APK signed with the release key. The **Play Store** workflow makes one.
+- **The package name:** `fi.pocketsk` has been in use on GitHub, so Console may ask you to prove that its key is yours. It then gives you a short text to put in a file named `adi-registration.properties` in `app/src/play/assets`, and wants an APK signed with the release key. The **Play Store** workflow makes one from `main`, so merge the file first.
 
 ## Store page
 
