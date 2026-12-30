@@ -283,6 +283,34 @@ class DataStoreTest {
     }
 
     @Test
+    fun aMoveCutShortAtItsVeryEndDoublesNothing() {
+        server()
+        write(File(config, "charts/bay.mbtiles"), "bay")
+        write(File(config, "charts/tiles/1.png"), "tile")
+        store().place(cardA)
+        // As it was a moment before: whole on the card, and the phone's folder not gone yet.
+        assertTrue(File(config, "charts").delete())
+        assertTrue(File(cardA, "charts").copyRecursively(File(config, "charts")))
+        // There is no room to copy it once more.
+        store(free = 0).place(cardA)
+        assertTrue(isLink(File(config, "charts")))
+        assertEquals(listOf("bay.mbtiles", "tiles", "tiles/1.png"), File(cardA, "charts").walk().drop(1).map { it.relativeTo(File(cardA, "charts")).path }.sorted().toList())
+    }
+
+    @Test
+    fun aMergeKeepsWhatDiffersTwiceAndTheRestOnce() {
+        server()
+        write(File(config, "charts/bay.mbtiles"), "bay")
+        write(File(config, "charts/sea.mbtiles"), "sea, newer")
+        File(config, "charts/empty").mkdirs()
+        write(File(cardA, "charts/bay.mbtiles"), "bay")
+        write(File(cardA, "charts/sea.mbtiles"), "sea")
+        store().place(cardA)
+        assertEquals(listOf("bay.mbtiles", "empty", "sea.mbtiles", "sea.mbtiles.from-phone"), File(cardA, "charts").list().orEmpty().sorted())
+        assertEquals("sea, newer", File(config, "charts/sea.mbtiles.from-phone").readText())
+    }
+
+    @Test
     fun aFolderWhoseCopyCannotTakeItsPlaceIsThereAllTheSame() {
         server()
         write(File(config, "red/flows.json"), "flows")

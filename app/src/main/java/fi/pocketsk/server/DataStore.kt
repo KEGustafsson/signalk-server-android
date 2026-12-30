@@ -235,6 +235,8 @@ internal class DataStore(
         there.parentFile?.let { Files.createDirectories(it.toPath()) }
         val staging = File(there.path + PARTIAL)
         FileTree.delete(staging)
+        // An earlier move was cut short at its very end: copied again, every file would be there twice.
+        if (isDir(there) && holds(there, from)) return flush(there)
         copyTree(from, staging, rel, where)
         flush(staging)
         val fresh = !exists(there)
@@ -263,6 +265,7 @@ internal class DataStore(
     private fun merge(staging: File, dest: File) {
         for (f in staging.listFiles().orEmpty()) {
             var target = File(dest, f.name)
+            if (exists(target) && holds(target, f)) continue
             var n = 1
             while (exists(target)) {
                 target = File(dest, f.name + FROM_PHONE + if (n == 1) "" else "-$n")
@@ -273,6 +276,23 @@ internal class DataStore(
         }
         FileTree.delete(staging)
     }
+
+    /** Whether [there] has every file of [from] already, the same: a file, or a folder and what is under it. */
+    private fun holds(there: File, from: File): Boolean {
+        var all = true
+        val src = from.toPath()
+        Files.walkFileTree(src, object : SimpleFileVisitor<Path>() {
+            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                val copied = Files.isRegularFile(file) && !(attrs.isSymbolicLink && phoneOnly(file))
+                if (copied && !same(file.toFile(), there.toPath().resolve(src.relativize(file).toString()).toFile())) all = false
+                return if (all) FileVisitResult.CONTINUE else FileVisitResult.TERMINATE
+            }
+        })
+        return all
+    }
+
+    private fun same(a: File, b: File): Boolean =
+        b.isFile && a.length() == b.length() && a.inputStream().use { it.sha256() } == b.inputStream().use { it.sha256() }
 
     /**
      * What an interrupted [place] left on the phone in [dir]: a `.partial` whose folder is gone is
