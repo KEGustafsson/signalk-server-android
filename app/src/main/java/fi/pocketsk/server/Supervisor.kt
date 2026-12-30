@@ -355,7 +355,7 @@ internal class Supervisor(
             }
             val failedGate = synchronized(this) {
                 gate?.let {
-                    it.crashed(now)
+                    if (policy.failed(code, startedAt, now)) it.crashed(now)
                     it.verdict(now) == HealthGate.Verdict.FAILED
                 } == true
             }

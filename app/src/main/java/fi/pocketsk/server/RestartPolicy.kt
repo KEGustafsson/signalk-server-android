@@ -35,11 +35,13 @@ internal class RestartPolicy(
     private val backoff = Backoff(firstMs, maxMs)
     private val failures = ArrayDeque<Long>()
 
+    /** Whether the run that started at [startedAt] and ended with [code] at [now], unasked, failed, and was not Signal K's own restart. */
+    fun failed(code: Int, startedAt: Long, now: Long): Boolean = code != 0 || now - startedAt < minRunMs
+
     /** The run that started at [startedAt] ended with [code] at [now], unasked. */
     fun exited(code: Int, startedAt: Long, now: Long): Decision {
-        val ran = now - startedAt
-        if (code == 0 && ran >= minRunMs) return Decision.Restart(0)
-        if (ran >= windowMs) backoff.reset()
+        if (!failed(code, startedAt, now)) return Decision.Restart(0)
+        if (now - startedAt >= windowMs) backoff.reset()
         failures.addLast(now)
         while (failures.isNotEmpty() && now - failures.first() > windowMs) failures.removeFirst()
         if (failures.size >= failureLimit) return Decision.GiveUp

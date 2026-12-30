@@ -25,6 +25,26 @@ class InstallHistoryTest {
     }
 
     @Test
+    fun aBadVersionPutInPlaceAgainIsGoodUntilItFailsOnceMore() {
+        var history = InstallHistory(listOf(entry(1, "2.38.0", Outcome.PROMOTED), entry(2, "2.38.0", Outcome.BAD)))
+        history += entry(3, "2.38.0", Outcome.FAILED)
+        assertTrue("an install that failed says nothing new", history.isBad("2.38.0"))
+        history += entry(4, "2.38.0", Outcome.PROMOTED)
+        history += entry(5, "2.39.0", Outcome.PROMOTED)
+        assertFalse("the one to go back to from 2.39.0", history.isBad("2.38.0"))
+        history += entry(6, "2.38.0", Outcome.BAD)
+        assertTrue(history.isBad("2.38.0"))
+    }
+
+    @Test
+    fun aVersionIsNotBadForACopyOfItThatFailed() {
+        assertEquals(Outcome.BAD, InstallHistory.goingBack(failed = true, from = "2.39.0", to = "2.38.0"))
+        assertEquals(Outcome.ROLLED_BACK, InstallHistory.goingBack(failed = false, from = "2.39.0", to = "2.38.0"))
+        // Reinstalled, and gone back to the first copy of the same version, which runs.
+        assertEquals(Outcome.ROLLED_BACK, InstallHistory.goingBack(failed = true, from = "2.38.0", to = "2.38.0"))
+    }
+
+    @Test
     fun listsNewestFirst() {
         val history = InstallHistory(listOf(entry(5, "b", Outcome.PROMOTED), entry(9, "c", Outcome.PROMOTED), entry(1, "a", Outcome.PROMOTED)))
         assertEquals(listOf("c", "b", "a"), history.newestFirst.map { it.version })

@@ -220,10 +220,10 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
         val history = readHistory()
         if (history.isBad(targetVersion)) return null
         promote(target)
-        val outcome = if (bad) InstallHistory.Outcome.BAD else InstallHistory.Outcome.ROLLED_BACK
+        val liveVersion = installedVersion(live)
         writeHistory(
             history + InstallHistory.Entry(
-                System.currentTimeMillis(), installedVersion(live) ?: "?", live, SOURCE_ROLLBACK, outcome,
+                System.currentTimeMillis(), liveVersion ?: "?", live, SOURCE_ROLLBACK, InstallHistory.goingBack(bad, liveVersion, targetVersion),
                 reason ?: "back to $targetVersion in slot $target",
             ),
         )
@@ -288,6 +288,10 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
             // Looked at when it was picked, and again now that the kept version is about to go: it
             // lies in the cache, which Android may have cleared since.
             if (source is Source.Tarball && !VersionChoices.isServer(source.file)) return fail(app.getString(R.string.install_file_gone))
+            // The kept version goes only when npm is there to put another in its place: what a file
+            // depends on comes from its registry too. Not by asking for the version, which npm
+            // answers from its cache when it is offline.
+            if (installedVersion(slot) != null) ask("ping")
             val dir = slotDir(slot)
             // Before the wipe: from here until the trial run passes, the slot is no version.
             val marker = installingMarker(slot)
@@ -557,20 +561,39 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
         Os.rename(next.absolutePath, runtime.current.absolutePath)
     }
 
-    private fun fetchVersions(): List<String> {
+    /**
+     * signalk-server's versions as npm's registry has them now. With an empty cache of its own each
+     * time: offline npm answers from its cache, ends well and says nothing of it.
+     */
+    private fun fetchVersions(): List<String> = synchronized(VIEW_LOCK) {
         runtime.ensureExtracted()
+        val cache = File(app.cacheDir, "npm-view")
+        FileTree.deleteQuietly(cache)
+        try {
+            val said = ask("view", PACKAGE, "versions", "--json", "--cache=${cache.path}")
+            // With what npm said instead, which is all there is to find the reason by.
+            ServerVersion.published(said) ?: throw IOException(Failure.npmUnreadable(VersionChoices.redact(said)))
+        } finally {
+            FileTree.deleteQuietly(cache)
+        }
+    }
+
+    /**
+     * What npm says to [args], a question to its registry; throws [IOException], in the owner's words,
+     * when it cannot be asked. With one try more, not npm's two: offline, the second would come after
+     * [ASK_TIMEOUT_S], and all there was to say would be that nothing answered in time.
+     */
+    private fun ask(vararg args: String): String {
         val out = StringBuilder()
         var npmError: String? = null
-        val code = runtime.npm("view", PACKAGE, "versions", "--json").drain(VIEW_TIMEOUT_S) {
+        val code = runtime.npm(*args, "--fetch-retries=1").drain(ASK_TIMEOUT_S) {
             npmError = npmError ?: Failure.npm(it)
             out.appendLine(it)
         }
         if (code != 0) {
             throw IOException(if (code == null) app.getString(R.string.failure_timeout) else npmError ?: app.getString(R.string.install_npm_failed, code))
         }
-        // With what npm said instead, which is all there is to find the reason by.
-        return ServerVersion.published(out.toString())
-            ?: throw IOException(Failure.npmUnreadable(VersionChoices.redact(out.toString())))
+        return out.toString()
     }
 
     private fun readVersions(): Pair<Long, List<String>>? = try {
@@ -652,14 +675,17 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
         const val SMOKE_TCP_PORT = 8376
         const val SMOKE_NMEA_PORT = 10111
 
-        /** Global, as on a Pi (§5.1); scripts in the foreground so their output reaches the log. */
-        private val NPM_ARGS = arrayOf("--omit=dev", "--no-audit", "--no-fund", "--foreground-scripts")
+        /**
+         * Global, as on a Pi (§5.1); scripts in the foreground so their output reaches the log, and
+         * each request on a line of its own, or a lost connection shows nothing for many minutes.
+         */
+        private val NPM_ARGS = arrayOf("--omit=dev", "--no-audit", "--no-fund", "--foreground-scripts", "--loglevel=http")
 
         private const val SOURCE_REGISTRY = "npm"
         private const val SOURCE_ROLLBACK = "rollback"
         private const val CP = "/system/bin/cp"
         private const val INSTALL_TIMEOUT_S = 20 * 60L
-        private const val VIEW_TIMEOUT_S = 60L
+        private const val ASK_TIMEOUT_S = 60L
         private const val COPY_TIMEOUT_S = 5 * 60L
         private const val SMOKE_TIMEOUT_NS = 60_000_000_000L
         private const val STOP_TIMEOUT_S = 10L
@@ -677,5 +703,8 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
         /** One install or rollback at a time in the process: both rewrite the slots and `current`. */
         private val LOCK = Any()
         private val WRITE_LOCK = Any()
+
+        /** One look at the versions at a time: each has the same folder for its cache. */
+        private val VIEW_LOCK = Any()
     }
 }

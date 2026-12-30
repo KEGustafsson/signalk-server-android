@@ -7,8 +7,8 @@ package fi.pocketsk.install
  * after that a server that has answered is [Verdict.HEALTHY] for good. A [Verdict.FAILED] gate means
  * roll back and mark the version bad ([InstallManager.rollback]).
  *
- * The supervisor (§6) feeds it: [answered] from its health poll, [crashed] for every exit it did
- * not ask for. Pure, with the clock passed in, so every rule is unit-tested; times are
+ * The supervisor (§6) feeds it: [answered] from its health poll, [crashed] for every run that
+ * failed. Pure, with the clock passed in, so every rule is unit-tested; times are
  * monotonic milliseconds.
  */
 internal class HealthGate(
@@ -47,7 +47,7 @@ internal class HealthGate(
         if (now - (since ?: return) <= answerWithinMs) answered = true
     }
 
-    /** The server exited without being asked to at [now]. */
+    /** A run of the server failed at [now]. */
     fun crashed(now: Long) {
         if (now - (since ?: return) > openMs) return
         crashes.addLast(now)

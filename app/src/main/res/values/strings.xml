@@ -12,7 +12,7 @@
     <string name="setup_back">Back</string>
     <string name="setup_retry">Try again</string>
     <string name="setup_welcome_title">Welcome</string>
-    <string name="setup_welcome_text">This phone will run the real Signal K Server, the same one a Raspberry Pi runs. The app downloads it from the internet now, about 90 MB, so it needs a connection: Wi-Fi is best, and mobile data works too. Once installed, the server runs without it.</string>
+    <string name="setup_welcome_text">This phone will run the real Signal K Server, the same one a Raspberry Pi runs. The app downloads it from the internet now, about 90 MB, so it needs a connection: Wi-Fi is best, and mobile data works too. Once installed, the server runs without it. It takes about 500 MB of the phone\'s storage.</string>
     <string name="setup_version_title">Which version</string>
     <string name="setup_version_loading">Looking up the versions…</string>
     <string name="setup_version_latest">Signal K Server %1$s is the latest release.</string>
@@ -26,7 +26,7 @@
     <string name="install_file_gone">the file picked is no longer there; pick it again</string>
     <!-- Why an install failed: each follows "The install failed:". -->
     <string name="install_no_folder">the phone\'s storage could not be written to</string>
-    <string name="install_slow">it took too long (over %1$d min); try again on a faster connection</string>
+    <string name="install_slow">it was not done within %1$d min: check the phone\'s internet connection, then try again</string>
     <string name="install_npm_failed">npm, which installs it, stopped with error %1$d</string>
     <string name="install_not_server">what was downloaded is not Signal K Server</string>
     <string name="install_old_run">the server is still stopping; try again in a moment</string>
@@ -356,6 +356,7 @@
     <string name="failure_npm_unreadable">npm\'s answer could not be read. It said: %1$s</string>
     <string name="failure_npm_silent">npm gave no answer</string>
     <string name="failure_npm_no_space">the phone is out of storage space</string>
+    <string name="failure_npm_untrusted">the connection cannot be trusted: check the phone\'s date and time, and whether the Wi-Fi wants you to sign in first</string>
 
     <!-- SignalKClient failure details -->
     <string name="signalk_http">HTTP %1$d</string>

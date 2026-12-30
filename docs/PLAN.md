@@ -202,12 +202,12 @@ class InstallManager(context: Context, runtime: NodeRuntime) {   // everything b
 
 Algorithm:
 
-1. Pick the inactive slot; wipe it.
+1. Pick the inactive slot; wipe it. A version kept there goes only once npm has answered for the new one: offline, an update tapped at sea left nothing to go back to.
 2. Run npm install into it, streaming log lines to UI.
 3. **Smoke test**: spawn `node <slot>/lib/node_modules/signalk-server/bin/signalk-server --sample-nmea0183-data` with `PORT=3999` and a temporary config dir copied from the live one (`cp -a .signalk → cache/verify`). signalk-server takes its ports from the environment, not from arguments (`PORT`, `TCPSTREAMPORT` for its 8375 stream, `NMEA0183PORT` for its 10110 feed; 2.33.0's `dist/ports.js` and `dist/interfaces`), so all three move beside the live server's, and the copy's `settings.json` gets `mdns: false` and `ssl: false`: the test server must neither announce a second Signal K server on the boat's network nor move to its HTTPS port. Poll `GET /signalk` until `{"endpoints":...}` or 60 s timeout. Kill its process group (§4.1), so no plugin it started keeps running from the slot about to go live. npm itself runs the same way: an install that runs out of time is killed with every lifecycle script it started, and only then is the slot wiped for the next try.
 4. **Promote**: atomically repoint `current` symlink (rename of a temp symlink).
 5. Signal the supervisor to restart the server from the new slot.
-6. **Health gate**: if the live server fails to answer `GET /signalk` within 90 s of promotion, or crash-loops 3× in 5 min, flip `current` back and mark the version bad (stored in `install-history.json`, shown in UI).
+6. **Health gate**: if the live server fails to answer `GET /signalk` within 90 s of promotion, or crash-loops 3× in 5 min, flip `current` back and mark the version bad (stored in `install-history.json`, shown in UI). Signal K's own restarts, asked for in the admin UI after a plugin's update, are no crashes. The last word on a version counts: put in place again by hand it is good until the gate takes it back once more, and a reinstalled copy that fails says nothing against the version, which runs from the other slot.
 
 Plugins and webapps are not in slots: Signal K installs them into `.signalk/node_modules`, same as on Linux, so they survive server upgrades. This matches stock behaviour.
 
