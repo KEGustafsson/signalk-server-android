@@ -76,22 +76,24 @@ internal object DataVolumes {
 
     /**
      * The places the data can be in give up their copies of the settings files, the users and the
-     * plugins' passwords among them ([ConfigMirror.leave]), all but the one it is in [now]. The
-     * files a reset removed, [gone], go from the phone's own folder edited or not. What cannot be
-     * deleted is said, and tried again at the next start. Under [DataStore.LOCK].
+     * plugins' passwords among them, all but the one it is in [now]; after a reset the [edited] ones
+     * too ([ConfigMirror.leave]). Every place is tried before the first failure is thrown; what is
+     * left is tried again at the next start. Under [DataStore.LOCK].
      */
-    fun leaveOthers(context: Context, runtime: NodeRuntime, now: File?, gone: List<String> = emptyList(), note: (String) -> Unit) {
+    @Throws(IOException::class)
+    fun leaveOthers(context: Context, runtime: NodeRuntime, now: File?, edited: Boolean = false, note: (String) -> Unit) {
         val phone = phone(context)
+        var failed: IOException? = null
         for (place in listOfNotNull(phone) + list(context).filter { it.mounted }.map { it.root }) {
             if (place == now) continue
             try {
-                if (place == phone) ServerReset.copies(place, gone)
                 ConfigMirror(runtime.configDir, place, ConfigMirror.listFor(runtime.home, place), context.getString(R.string.data_readme), note)
-                    .leave(mine = place == phone)
+                    .leave(mine = place == phone, edited = edited)
             } catch (e: IOException) {
-                note("the settings files' copies in ${place.path} could not be removed: ${e.message ?: e}")
+                failed = failed ?: e
             }
         }
+        failed?.let { throw it }
     }
 
     /** The card [uuid], when it is in the phone and mounted. */

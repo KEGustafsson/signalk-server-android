@@ -341,6 +341,37 @@ class ConfigMirrorTest {
     }
 
     @Test
+    fun afterAResetTheEditedCopiesGoTooAlsoWhenACardWasOut() {
+        write(File(config, "security.json"), "users")
+        write(File(config, "plugin-config-data/mqtt.json"), "password")
+        mirror().sync(running = true)
+        write(File(shown, "security.json"), "edited on a computer")
+        val card = shown.parentFile
+        val out = File(card.path + "-out")
+        assertTrue(card.renameTo(out))
+        assertThrows(IOException::class.java) { mirror().leave(edited = true) }
+        assertTrue(out.renameTo(card))
+        // The next start finishes what the reset began.
+        mirror().leave()
+        assertFalse(File(shown, "security.json").exists())
+        assertFalse(File(shown, "plugin-config-data/mqtt.json").exists())
+        assertEquals("no record is left", emptyList<File>(), list.parentFile.listFiles().orEmpty().toList())
+    }
+
+    @Test
+    fun afterAResetThePhonesOwnFolderKeepsNoneWithoutARecordEither() {
+        write(File(shown, "security.json"), "edited, and left when the data went to a card")
+        write(File(shown, "charts/bay.mbtiles"), "tiles")
+        mirror().leave(mine = true)
+        assertTrue("only a reset may", File(shown, "security.json").exists())
+        mirror().leave(edited = true)
+        assertTrue("and not on a card, which may be another phone's", File(shown, "security.json").exists())
+        mirror().leave(mine = true, edited = true)
+        assertFalse(File(shown, "security.json").exists())
+        assertEquals("tiles", File(shown, "charts/bay.mbtiles").readText())
+    }
+
+    @Test
     fun aPlaceThisPhoneKnowsNothingOfIsLeftAlone() {
         // A card of another phone, with that phone's copies and record.
         write(File(shown, "security.json"), "their users")

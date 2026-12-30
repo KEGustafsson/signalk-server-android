@@ -127,7 +127,9 @@ internal class ConfigMirror(
                 theirs != null -> Files.delete(there.toPath())
             }
         }
-        writeManifest(next)
+        write(list, next)
+        // An earlier version's, or one that came back from a computer with the rest of the folder.
+        Files.deleteIfExists(File(root, MANIFEST).toPath())
         writeReadme()
         return Result(taken, waiting)
     }
@@ -139,17 +141,22 @@ internal class ConfigMirror(
      * of another phone's among them. In a place that is [mine] alone, the phone's shared storage, the
      * record of an earlier version of the app ([MANIFEST]) counts too.
      *
-     * The record is set aside first ([leaving]): in its place and without the copies, the next sync
-     * here would take them for files deleted on the computer, and delete the phone's. It goes last,
-     * so what a card pulled out, a kill or one file cut short is finished the next time.
+     * After a reset the [edited] ones go as well, or an old `security.json` would bring the old users
+     * back once the place is chosen again; and where the place is [mine], those no record names.
+     *
+     * What has to go is written down first ([leaving]) and the record taken away: with it and without
+     * the copies, the next sync here would take them for files deleted on the computer, and delete
+     * the phone's. It is forgotten last, so what a card pulled out, a kill or one file cut short is
+     * finished the next time.
      */
     @Throws(IOException::class)
-    fun leave(mine: Boolean = false) {
+    fun leave(mine: Boolean = false, edited: Boolean = false) {
         val earlier = File(root, MANIFEST)
-        if (!leaving.isFile) {
-            val record = if (list.isFile) list else earlier.takeIf { mine && it.isFile } ?: return
-            WholeFile.write(leaving, record.readText())
-        }
+        val record = listOf(leaving, list, earlier).firstOrNull { it.isFile && (it != earlier || mine) }
+        val going = record?.let(::read).orEmpty().toSortedMap()
+        if (edited) for (rel in going.keys.toSet() + if (mine) files(root, phone = false) else emptyList()) going[rel] = WHATEVER
+        if (record == null && going.isEmpty()) return
+        write(leaving, going)
         Files.deleteIfExists(list.toPath())
         if (mine) Files.deleteIfExists(earlier.toPath())
         var failed: IOException? = null
@@ -161,7 +168,7 @@ internal class ConfigMirror(
                 failed = failed ?: e
             }
         }
-        for ((rel, sum) in read(leaving)) delete(File(root, rel)) { digest(it) == sum }
+        for ((rel, sum) in going) delete(File(root, rel)) { f -> digest(f)?.let { it == sum || sum == WHATEVER } == true }
         delete(File(root, README)) { it.isFile && it.readText() == readme }
         failed?.let { throw it }
         // The card is out, and the copies on it with it; a folder thrown away has none left.
@@ -259,11 +266,9 @@ internal class ConfigMirror(
         }.toMap()
     }
 
-    private fun writeManifest(entries: Map<String, String>) {
+    private fun write(f: File, entries: Map<String, String>) {
         val text = entries.entries.joinToString("") { (rel, sum) -> "$sum\t$rel\n" }
-        if (!list.isFile || list.readText() != text) WholeFile.write(list, text)
-        // An earlier version's, or one that came back from a computer with the rest of the folder.
-        Files.deleteIfExists(File(root, MANIFEST).toPath())
+        if (!f.isFile || f.readText() != text) WholeFile.write(f, text)
     }
 
     private fun writeReadme() {
@@ -279,6 +284,9 @@ internal class ConfigMirror(
         /** The records' folder, beside `.signalk`: kept out of backups with it. */
         private const val LISTS = ".pocketsk-copies"
         private const val LEAVING = ".leaving"
+
+        /** In place of a digest: the copy goes whatever is in it. */
+        private const val WHATEVER = "*"
 
         /** The record of [root]'s copies, a file of its own for each place, in the app's [home]. A card's path has its UUID. */
         fun listFor(home: File, root: File): File = File(File(home, LISTS), root.path.trim('/').replace('/', '_'))

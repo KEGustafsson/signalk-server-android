@@ -57,16 +57,6 @@ internal object ServerReset {
     }
 
     /**
-     * Deletes the copies of what a reset [removed] in [place], the phone's own folder when the data
-     * is on a card: edited on a computer or not, since one found there once the phone is chosen
-     * again would bring the old users back.
-     */
-    @Throws(IOException::class)
-    fun copies(place: File, removed: List<String>) {
-        for (f in removed.map { File(place, it) }) if (isFile(f)) Files.delete(f.toPath())
-    }
-
-    /**
      * The settings files in [dir], by path under it: the files directly in it and in its
      * `plugin-config-data`, which [ConfigMirror] copies both ways. Folders and links are data.
      */

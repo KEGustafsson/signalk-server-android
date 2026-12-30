@@ -616,7 +616,7 @@ internal class Supervisor(
                 }
                 // The computer's changes to the settings files' copies, while nothing reads them.
                 mirror(running = false)
-                synchronized(DataStore.LOCK) { DataVolumes.leaveOthers(app, runtime, now = root, note = log::note) }
+                leaveOthers(root)
                 // What a computer left in the USB inbox, now the folders are where they belong; a
                 // folder new to the server is made where they are.
                 DataVolumes.inbox(app)?.let { dir ->
@@ -638,6 +638,13 @@ internal class Supervisor(
                 return failed(app.getString(R.string.server_no_move, Failure.text(e)))
             }
         }
+    }
+
+    /** The places the data is not in any more give up their copies of the settings files; a failure costs only that. */
+    private fun leaveOthers(root: File) = try {
+        synchronized(DataStore.LOCK) { DataVolumes.leaveOthers(app, runtime, now = root, note = log::note) }
+    } catch (e: IOException) {
+        log.note("the settings files' copies where the data was before could not all be removed: ${e.message ?: e}")
     }
 
     /**

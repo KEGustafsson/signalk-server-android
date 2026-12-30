@@ -58,25 +58,6 @@ class ServerResetTest {
     }
 
     @Test
-    fun theCopiesWhereTheDataWasBeforeGoEditedOrNot() {
-        write(File(config, "security.json"), "users")
-        write(File(config, "node_modules/kip/index.js"))
-        write(File(config, "plugin-config-data/mqtt.json"), "password")
-        write(File(shown, "security.json"), "edited on a computer")
-        write(File(shown, "plugin-config-data/mqtt.json"), "password")
-        write(File(shown, "notes.txt"), "the owner's own")
-        write(File(shown, "node_modules/mine.txt"), "the owner's own")
-        ServerReset.copies(shown, ServerReset.settings(config, mirror = null, marker = marker))
-        assertFalse(File(shown, "security.json").exists())
-        assertFalse(File(shown, "plugin-config-data/mqtt.json").exists())
-        assertEquals("the owner's own", File(shown, "notes.txt").readText())
-        assertEquals("the owner's own", File(shown, "node_modules/mine.txt").readText())
-        // No folder there is no failure of the reset.
-        shown.deleteRecursively()
-        ServerReset.copies(shown, listOf("security.json"))
-    }
-
-    @Test
     fun linksAreRemovedAsLinksNeverFollowed() {
         // node_modules links to the bridge's plugin, outside .signalk; a data folder is a link to the card.
         val plugin = tmp.newFolder("plugins", "android-bridge")
