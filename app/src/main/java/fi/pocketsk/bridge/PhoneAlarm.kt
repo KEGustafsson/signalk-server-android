@@ -122,7 +122,6 @@ internal class PhoneAlarm(
         val alarm = book.silence(id, action) ?: return@post
         note("alarm: ${alarm.path} silenced on the phone")
         alarm.action?.let { send(BridgeProtocol.silence(id, it)) }
-        places.silenced()
         show(book.view())
     }
 

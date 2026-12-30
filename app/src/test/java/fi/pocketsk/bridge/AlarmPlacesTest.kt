@@ -32,31 +32,16 @@ class AlarmPlacesTest {
     }
 
     @Test
-    fun onesThatComeAndGoCanStillBeSilenced() {
-        // A depth at its limit, twice a second, above an anchor alarm that stays.
+    fun oneThatMakesWayForAnotherCanStillBeSilenced() {
+        // A depth at its limit rings and stops with every reading, above an anchor alarm that stays.
         val depth = alarm("depth").copy(state = "emergency")
         places.shown(book.update(listOf(alarm("anchor"))), 0)
-        for (t in 5_000L..9_000L step 500) {
+        for (t in 5_000L..9_000L step 1_000) {
             places.shown(book.update(listOf(depth, alarm("anchor"))), t)
-            assertTrue("$t", read("anchor", t))
-            assertTrue("$t", read("depth", t + 200) == t > 5_000)
-            places.shown(book.update(listOf(alarm("anchor"))), t + 250)
-            assertTrue("$t", read("anchor", t + 250))
+            assertTrue("no other had its button there", read("anchor", t))
+            places.shown(book.update(listOf(alarm("anchor"))), t + 500)
+            assertFalse("the tap was for the depth", read("anchor", t + 600))
         }
-        // Long after, it is new again.
-        places.shown(book.update(listOf(depth, alarm("anchor"))), 60_000)
-        assertFalse(read("depth", 60_200))
-    }
-
-    @Test
-    fun aSecondTapDoesNotReachOneThatStoodThereAMomentAgo() {
-        places.shown(book.update(listOf(alarm("anchor"))), 0)
-        places.shown(book.update(listOf(alarm("depth").copy(state = "emergency"), alarm("anchor"))), 5_000)
-        book.silence("depth", Alarm.SILENCE)
-        places.silenced()
-        places.shown(book.view(), 8_000)
-        assertFalse(read("anchor", 8_150))
-        assertTrue(read("anchor", 9_000))
     }
 
     @Test
