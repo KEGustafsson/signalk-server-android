@@ -76,12 +76,14 @@ Google asks two more things of the account, not of the app:
 
 ## Store page
 
-- **Name:** Signal K Server. Ask the Signal K project first whether it is fine with that, and with its logo in the app's icon.
+- **Name:** Signal K Server - Community, so that nobody takes it for the Signal K project's own app. Google allows 30 characters. Ask the project first whether it is fine with that, and with its logo in the app's icon.
 - **Category:** Maps & Navigation.
 - **Short description** (80 characters at most):
   > Your phone as the boat's Signal K server: charts, instruments, sensors, alarms.
 - **Full description:**
   > Turn a spare Android phone or tablet into your boat's Signal K server.
+  >
+  > This is a community app. The Signal K project did not make it and is not responsible for it.
   >
   > The app runs the real Signal K Server, the same one a Raspberry Pi runs, with its admin UI, plugins and webapps. It keeps the server running with the screen off, all day long.
   >
@@ -97,7 +99,7 @@ Google asks two more things of the account, not of the app:
   >
   > Not a replacement for official charts and proper navigation.
   >
-  > The app is free and open source: github.com/KEGustafsson/signalk-server-android. It is an independent app, not one made by the Signal K project.
+  > The app is free and open source: github.com/KEGustafsson/signalk-server-android
 - **Pictures:** two to eight screenshots, best taken on a phone and at least 1080 pixels wide; an icon of 512 × 512 pixels; and a banner of 1024 × 500 pixels, without transparency.
 
 ## What may still go wrong

@@ -1,8 +1,8 @@
-# Signal K Server for Android
+# Signal K Server - Community
 
 **Turn a spare Android phone or tablet into your boat's Signal K server.**
 
-This app runs the real [Signal K Server](https://github.com/SignalK/signalk-server) on the phone: the same server a Raspberry Pi runs, with its admin UI, App Store, plugins and webapps. Around it, the app adds what a phone at sea needs. It keeps the server running with the screen off. It reads instruments plugged in over USB or paired over Bluetooth. It makes the phone's own GPS and sensors part of the boat's data, and it rings Signal K's alarms like a real alarm clock.
+This is a community app for Android, not an official one of the Signal K project. It runs the real [Signal K Server](https://github.com/SignalK/signalk-server) on the phone: the same server a Raspberry Pi runs, with its admin UI, App Store, plugins and webapps. Around it, the app adds what a phone at sea needs. It keeps the server running with the screen off. It reads instruments plugged in over USB or paired over Bluetooth. It makes the phone's own GPS and sensors part of the boat's data, and it rings Signal K's alarms like a real alarm clock.
 
 <p align="center">
   <img src="docs/images/app-home.png" alt="Home: the server running, its version and uptime, the Open the admin UI button, and the address tablets on the boat's network open" width="32%">
@@ -32,7 +32,7 @@ This app runs the real [Signal K Server](https://github.com/SignalK/signalk-serv
 
 1. On the phone, open the [latest release](https://github.com/KEGustafsson/signalk-server-android/releases/latest) and download **`SignalKServer-<version>-arm64-v8a.apk`**. It fits nearly every phone made since 2017. If your phone is an older 32-bit one, or you use ChromeOS, take the larger **`SignalKServer-<version>.apk`** instead.
 2. Open the downloaded file. Android asks once whether your browser may install apps: allow it, then tap **Install**.
-3. Open **Signal K Server**.
+3. Open **Signal K Server - Community**.
 
 Updates come to the app on their own: when a newer release is out, **Phone → App update** offers it. The app downloads it and checks that it is genuine, then Android asks you to confirm. If you would rather have one app keep all your sideloaded apps current, [Obtainium](https://github.com/ImranR98/Obtainium) can follow this repository.
 

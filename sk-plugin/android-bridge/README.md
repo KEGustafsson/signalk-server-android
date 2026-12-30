@@ -1,7 +1,7 @@
 # @pocketsk/android-bridge
 
 The Signal K server's view of the Android phone it runs on, for
-[Signal K Server for Android](https://github.com/KEGustafsson/signalk-server-android) ("Pocket SK"),
+[Signal K Server - Community](https://github.com/KEGustafsson/signalk-server-android) ("Pocket SK"), the app
 which runs the real signalk-server on a phone or tablet.
 
 The app installs and enables this plugin by itself: there is nothing to install from the App

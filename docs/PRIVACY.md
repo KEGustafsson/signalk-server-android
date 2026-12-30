@@ -1,6 +1,6 @@
 # Privacy policy
 
-For the Android app **Signal K Server** (`fi.pocketsk`), made by [KEGustafsson](https://github.com/KEGustafsson). Last changed 30 December 2026.
+For the Android app **Signal K Server - Community** (`fi.pocketsk`), made by [KEGustafsson](https://github.com/KEGustafsson). Last changed 30 December 2026.
 
 **In short:** the app runs a Signal K server on your own phone. It sends nothing to the developer. There is no account, no advertising and no tracking. What the server knows leaves the phone only for the screens, servers and plugins you connect to it.
 

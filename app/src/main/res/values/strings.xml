@@ -1,5 +1,6 @@
 <resources>
-    <string name="app_name">Signal K Server</string>
+    <!-- The app's own name, which says that it is not the Signal K project's. The server it installs is Signal K Server. -->
+    <string name="app_name">Signal K Server - Community</string>
 
     <string name="no_browser">No browser to open %1$s</string>
     <string name="no_file_picker">This phone has no app to choose files with. Turn on its Files app, or install one.</string>
@@ -60,11 +61,11 @@
     <string name="perm_granted">Allowed</string>
     <string name="perm_not_granted">Not allowed</string>
     <string name="perm_location">Precise location (the phone\'s GPS)</string>
-    <string name="perm_location_why">Signal K Server collects location data to show the boat\'s position, speed and course on charts and instruments, even when the app is closed or not in use, for as long as the server runs. Every device connected to the server can see it.</string>
+    <string name="perm_location_why">This app collects location data to show the boat\'s position, speed and course on charts and instruments, even when the app is closed or not in use, for as long as the server runs. Every device connected to the server can see it.</string>
     <string name="perm_location_allow">Allow location</string>
     <string name="perm_battery">Unrestricted battery</string>
     <string name="perm_battery_why_app">In the page that opens, tap Battery (App battery usage on some phones), then choose Unrestricted.</string>
-    <string name="perm_battery_why_list">In the list that opens, choose All apps, then Signal K Server, then Don\'t optimise.</string>
+    <string name="perm_battery_why_list">In the list that opens, choose All apps, then Signal K Server - Community, then Don\'t optimise.</string>
     <string name="perm_battery_open">Open the setting</string>
     <string name="perm_battery_none">This phone has no battery optimisation settings to open</string>
     <string name="perm_full_screen">Full-screen alarms</string>
@@ -224,7 +225,7 @@
     <string name="dock_log_none_match">No recent line matches</string>
     <string name="dock_log_share">Share diagnostics</string>
     <string name="dock_log_share_why">A zip of the server\'s log, the last install\'s log, the app\'s own settings and the phone\'s model, for whoever helps you. The server\'s settings, security and the plugins\' settings files stay out. The logs hold whatever the server, the installer and the plugins printed: read them before posting the zip in public.</string>
-    <string name="dock_log_share_subject">Signal K Server app %1$s diagnostics</string>
+    <string name="dock_log_share_subject">Signal K Server - Community %1$s diagnostics</string>
     <string name="dock_log_share_failed">Could not write the diagnostics: %1$s</string>
     <string name="dock_log_share_none">No app to share the diagnostics with</string>
     <string name="dock_app_version">App %1$s (%2$s)</string>
@@ -319,7 +320,7 @@
     <string name="server_waiting">Stopped (%1$s); starting again in %2$d s</string>
     <string name="server_storage_waiting">Waiting for %1$s, where the server\'s data is</string>
     <string name="server_storage_phone">the phone\'s shared storage</string>
-    <string name="data_readme">The Signal K server\'s .signalk folder (Signal K Server for Android)\n\nThis is the server\'s configuration folder, as /home/node/.signalk is on a Linux box.\n\nThe folders here (charts, serverstate, applicationData, logs, and each plugin\'s data in plugin-config-data) are the server\'s own: what you copy in, the server sees at once.\n\nThe files directly here and in plugin-config-data (settings.json, security.json, the SSL key and certificate, the plugins\' settings) are copies of the server\'s, brought up to date every 30 seconds while it runs. A copy you change, add or delete goes into the server when it next starts: stop and start it in the Signal K Server app, or restart it from the admin UI. Until then the server\'s own changes to that file do not overwrite yours. Deleting security.json and restarting the server resets its users and passwords, as on a Linux box.\n\nnode_modules, the installed plugins and webapps, is not here: Android runs code only from the app\'s private storage. Install and remove them in the admin UI\'s App Store.\n\nsecurity.json holds the server\'s users and the key its logins are signed with: anyone who can open this folder can read it.\n</string>
+    <string name="data_readme">The Signal K server\'s .signalk folder, kept by the app Signal K Server - Community\n\nThis is the server\'s configuration folder, as /home/node/.signalk is on a Linux box.\n\nThe folders here (charts, serverstate, applicationData, logs, and each plugin\'s data in plugin-config-data) are the server\'s own: what you copy in, the server sees at once.\n\nThe files directly here and in plugin-config-data (settings.json, security.json, the SSL key and certificate, the plugins\' settings) are copies of the server\'s, brought up to date every 30 seconds while it runs. A copy you change, add or delete goes into the server when it next starts: stop and start it in the app, or restart it from the admin UI. Until then the server\'s own changes to that file do not overwrite yours. Deleting security.json and restarting the server resets its users and passwords, as on a Linux box.\n\nnode_modules, the installed plugins and webapps, is not here: Android runs code only from the app\'s private storage. Install and remove them in the admin UI\'s App Store.\n\nsecurity.json holds the server\'s users and the key its logins are signed with: anyone who can open this folder can read it.\n</string>
     <string name="server_storage_moving">Moving the server\'s data to %1$s</string>
     <string name="server_storage_moving_phone">Moving the server\'s data to the phone</string>
     <string name="server_stopping">Stopping…</string>

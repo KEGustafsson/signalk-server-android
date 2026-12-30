@@ -91,7 +91,7 @@ internal object DiagnosticsBundle {
     }
 
     private val README = """
-        Signal K Server app diagnostics
+        Signal K Server - Community diagnostics
 
         device.txt            the app's version, the server's state, the phone and the runtime
         settings.txt          the app's own settings (keys that name a secret are left out)
