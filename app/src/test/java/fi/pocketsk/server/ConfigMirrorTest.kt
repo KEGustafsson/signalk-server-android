@@ -356,7 +356,7 @@ class ConfigMirrorTest {
     @Test
     fun aResetTakesTheEditedCopiesAsWellAndNothingElse() {
         leftWithAnEdit()
-        mirror().claim()
+        ConfigMirror.forget(config.parentFile, now = null)
         // Cut short here, the next start does the rest.
         mirror().leave()
         assertFalse(File(shown, "security.json").exists())
@@ -367,7 +367,8 @@ class ConfigMirrorTest {
     @Test
     fun whatIsPutThereAfterAResetIsTheOwnersAgain() {
         leftWithAnEdit()
-        mirror().claim()
+        ConfigMirror.forget(config.parentFile, now = null)
+        mirror().leave()
         // Even the very file the phone copied last.
         write(File(shown, "security.json"), "users")
         write(File(config, "security.json"), "new users")
@@ -381,9 +382,28 @@ class ConfigMirrorTest {
         write(File(config, "security.json"), "users")
         mirror().sync(running = true)
         write(File(shown, "security.json"), "edited on a computer")
-        mirror().claim()
+        // The place in use is the reset's own to empty.
+        val before = list.readText()
+        ConfigMirror.forget(config.parentFile, now = shown)
+        assertEquals(before, list.readText())
+        ConfigMirror.forget(config.parentFile, now = File(tmp.root, "the phone"))
         mirror().leave()
         assertFalse(File(shown, "security.json").exists())
+    }
+
+    @Test
+    fun aCardThatWasOutDuringAResetGivesNoneBack() {
+        leftWithAnEdit()
+        val card = shown.parentFile
+        val out = File(card.path + "-out")
+        assertTrue(card.renameTo(out))
+        ConfigMirror.forget(config.parentFile, now = null)
+        write(File(config, "security.json"), "new users")
+        assertTrue(out.renameTo(card))
+        // Chosen again: the owner's own file is taken in, the old users are not.
+        assertEquals(listOf("notes.txt"), mirror().sync(running = false).taken)
+        assertEquals("new users", File(config, "security.json").readText())
+        assertEquals("new users", File(shown, "security.json").readText())
     }
 
     @Test

@@ -140,7 +140,7 @@ internal class ConfigMirror(
     /**
      * The data has gone from [root] to another place, and the copies go too: a card given away must
      * not take the server's users and the plugins' passwords along. A copy the computer changed is
-     * the owner's and stays, until a reset ([claim]). What no record names is not ours and stays
+     * the owner's and stays, until a reset ([forget]). What no record names is not ours and stays
      * whatever happens: the owner's own files, and a card of another phone's. In a place that is
      * [mine] alone, the phone's shared storage, the record of an earlier version of the app
      * ([MANIFEST]) counts too.
@@ -165,7 +165,7 @@ internal class ConfigMirror(
                 failed = failed ?: e
             }
         }
-        for ((rel, sums) in going) delete(File(root, rel)) { digest(it) in sums }
+        for ((rel, sums) in going) delete(File(root, rel)) { if (ANY in sums) isFile(it) else digest(it) in sums }
         for (half in halves(root)) delete(half) { true }
         delete(File(root, README)) { it.isFile && it.readText() == readme }
         failed?.let { throw it }
@@ -173,24 +173,6 @@ internal class ConfigMirror(
         if (root.parentFile?.isDirectory != true) throw IOException("$root is not there any more")
         val stay = going.filterKeys { isFile(File(root, it)) }
         if (stay.isEmpty()) Files.delete(leaving.toPath()) else write(leaving, stay)
-    }
-
-    /**
-     * In a reset the copies the computer changed are ours too, as they are now: [leave] deletes them
-     * with the others, at the next start if it was cut short, or an old `security.json` would bring
-     * the old users back once the place is chosen again. What is put there later is the owner's.
-     */
-    @Throws(IOException::class)
-    fun claim(mine: Boolean = false) {
-        val now = read(record(mine) ?: return).mapValues { (rel, sums) ->
-            try {
-                digest(File(root, rel))?.let(::setOf) ?: sums
-            } catch (_: IOException) {
-                // Said when it cannot be deleted either.
-                sums
-            }
-        }
-        write(leaving, now)
     }
 
     /** What is known of the copies in a place the data has left, or is about to. */
@@ -315,6 +297,25 @@ internal class ConfigMirror(
 
         /** In place of a digest: no copy. */
         private const val NONE = "-"
+
+        /** In place of a digest: whatever is in it ([forget]). */
+        private const val ANY = "*"
+
+        /**
+         * In a reset every copy on record in the app's [home] is to go, changed on a computer or
+         * not, or an old `security.json` would bring the old users back once its place is chosen
+         * again. [leave] deletes them: at once, or once the card that is out is back. Not those of
+         * the place in use, [now], which the reset empties itself.
+         */
+        @Throws(IOException::class)
+        fun forget(home: File, now: File?) {
+            for (record in File(home, LISTS).listFiles().orEmpty().filterNot { it.name.endsWith(PART) }) {
+                val list = File(record.path.removeSuffix(LEAVING))
+                if (now != null && list == listFor(home, now)) continue
+                WholeFile.write(File(list.path + LEAVING), record.readLines().joinToString("") { "$ANY\t${it.substringAfter('\t')}\n" })
+                if (record == list) Files.delete(record.toPath())
+            }
+        }
 
         /** The record of [root]'s copies, a file of its own for each place, in the app's [home]. A card's path has its UUID. */
         fun listFor(home: File, root: File): File = File(File(home, LISTS), root.path.trim('/').replace('/', '_'))

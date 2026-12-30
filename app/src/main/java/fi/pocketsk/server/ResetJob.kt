@@ -80,8 +80,9 @@ internal object ResetJob {
                 val mirror = mirror(app, prefs)
                 ServerReset.settings(runtime.configDir, mirror, BackupJob.restoredMarker(runtime)).also {
                     // Where the data was before, too: the owner is told that the passwords are deleted,
-                    // and one left on a card is a reset that failed.
-                    DataVolumes.leaveOthers(app, runtime, now = mirror, reset = true, note = log::note)
+                    // and one left on a card is a reset that failed. One on a card that is out goes later.
+                    ConfigMirror.forget(runtime.home, now = mirror)
+                    DataVolumes.leaveOthers(app, runtime, now = mirror, note = log::note)
                 }
             }
         } catch (e: IOException) {
