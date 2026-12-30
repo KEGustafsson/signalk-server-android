@@ -405,6 +405,51 @@ class ConfigMirrorTest {
         assertEquals(emptyList<String>(), shown.walk().filter { it.isFile }.map { it.name }.toList())
     }
 
+    /** A first sync to [shown] that ends after the copy of `security.json`, as when the app is killed. */
+    private fun syncCutShort() {
+        write(File(config, "security.json"), "users")
+        write(File(config, "settings.json"), "settings")
+        val inTheWay = File(shown, "settings.json.pocketsk-part")
+        write(File(inTheWay, "x"), "")
+        assertThrows(IOException::class.java) { mirror().sync(running = true) }
+        assertEquals("users", File(shown, "security.json").readText())
+        inTheWay.deleteRecursively()
+    }
+
+    @Test
+    fun aCopyOfASyncCutShortIsNotTheComputers() {
+        syncCutShort()
+        write(File(config, "security.json"), "new users")
+        assertEquals(ConfigMirror.Result(emptyList(), emptyList()), mirror().sync(running = false))
+        assertEquals("new users", File(config, "security.json").readText())
+        assertEquals("new users", File(shown, "security.json").readText())
+        assertEquals("settings", File(shown, "settings.json").readText())
+    }
+
+    @Test
+    fun aCopyOfASyncCutShortGoesWhenTheDataDoes() {
+        syncCutShort()
+        mirror().leave()
+        assertFalse(File(shown, "security.json").exists())
+        assertEquals("no record is left", emptyList<File>(), list.parentFile.listFiles().orEmpty().toList())
+    }
+
+    @Test
+    fun aCopyThatWasNeverMadeIsNoFileDeletedOnTheComputer() {
+        write(File(config, "security.json"), "users")
+        write(File(config, "settings.json"), "settings")
+        mirror().sync(running = true)
+        // The app was killed when the copy of a new file was on record and not there yet.
+        write(File(config, "ssl-key.pem"), "key")
+        list.appendText("-\tssl-key.pem\n${"key".byteInputStream().sha256()}\tssl-key.pem\n")
+        assertEquals(ConfigMirror.Result(emptyList(), emptyList()), mirror().sync(running = false))
+        assertEquals("key", File(config, "ssl-key.pem").readText())
+        assertEquals("key", File(shown, "ssl-key.pem").readText())
+        // From then on it is a copy like any other.
+        File(shown, "ssl-key.pem").delete()
+        assertEquals(listOf("ssl-key.pem"), mirror().sync(running = false).taken)
+    }
+
     @Test
     fun aPlaceThisPhoneKnowsNothingOfIsLeftAlone() {
         // A card of another phone, with that phone's copies and record.

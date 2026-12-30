@@ -79,7 +79,7 @@ internal class ConfigMirror(
         sweep(File(root, DataStore.PLUGIN_DATA))
         // A copy gone is a file deleted; all of them gone, and the README with them, is a folder emptied.
         val known = read(if (list.isFile) list else File(root, MANIFEST)).takeIf { all -> File(root, README).isFile || all.keys.any { File(root, it).isFile } }.orEmpty()
-        val next = sortedMapOf<String, String>()
+        val next = sortedMapOf<String, Set<String>>()
         val taken = mutableListOf<String>()
         val waiting = mutableListOf<String>()
         val names = sortedSetOf<String>().apply {
@@ -103,8 +103,8 @@ internal class ConfigMirror(
             val last = known[rel]
             // A file of [ours] the phone has not (a reset removed it) takes its copy with it below.
             val restored = rel in ours
-            val edited = !restored && theirs != null && theirs != last && theirs != mine
-            val deleted = !restored && theirs == null && last != null && mine != null
+            val edited = !restored && theirs != null && theirs !in last.orEmpty() && theirs != mine
+            val deleted = !restored && theirs == null && last != null && NONE !in last && mine != null
             when {
                 edited && running -> {
                     waiting += rel
@@ -112,7 +112,7 @@ internal class ConfigMirror(
                 }
                 edited -> {
                     copyIn(there, here)
-                    next[rel] = theirs!!
+                    next[rel] = setOf(theirs!!)
                     taken += rel
                 }
                 deleted && running -> {
@@ -123,12 +123,11 @@ internal class ConfigMirror(
                     Files.delete(here.toPath())
                     taken += rel
                 }
-                mine != null -> {
-                    if (mine != theirs) copyOut(here, there)
-                    next[rel] = mine
-                }
                 // The server deleted its file: the copy goes too, unless the computer changed it.
-                theirs != null -> Files.delete(there.toPath())
+                mine == null -> if (theirs != null) Files.delete(there.toPath())
+                mine == theirs -> next[rel] = setOf(mine)
+                // On record before it is there: cut short, the next sync would take it for the computer's.
+                else -> next[rel] = setOf(copyOut(here, there) { write(list, known + next + (rel to setOf(theirs ?: NONE, it))) })
             }
         }
         write(list, next)
@@ -166,8 +165,8 @@ internal class ConfigMirror(
                 failed = failed ?: e
             }
         }
-        for ((rel, sum) in going) {
-            delete(File(root, rel)) { digest(it) == sum }
+        for ((rel, sums) in going) {
+            delete(File(root, rel)) { digest(it) in sums }
             // A copy that was being written when the app was killed.
             delete(File(root, rel + PART), ::isFile)
         }
@@ -186,13 +185,13 @@ internal class ConfigMirror(
      */
     @Throws(IOException::class)
     fun claim(mine: Boolean = false) {
-        val now = read(record(mine) ?: return).mapValues { (rel, sum) ->
-            // One that cannot be read is said when it cannot be deleted.
+        val now = read(record(mine) ?: return).mapValues { (rel, sums) ->
             try {
-                digest(File(root, rel))
+                sums + setOfNotNull(digest(File(root, rel)))
             } catch (_: IOException) {
-                null
-            } ?: sum
+                // Said when it cannot be deleted either.
+                sums
+            }
         }
         write(leaving, now)
     }
@@ -242,12 +241,19 @@ internal class ConfigMirror(
         Files.move(part.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
     }
 
-    /** A copy of the phone's file for the computer, written whole and renamed over the last one. */
-    private fun copyOut(from: File, to: File) {
+    /**
+     * A copy of the phone's file for the computer, written whole and renamed over the last one once
+     * [record] has its digest, which is returned: of the copy, since the server may save the file
+     * again while it is looked at.
+     */
+    private fun copyOut(from: File, to: File, record: (String) -> Unit): String {
         val part = File(to.path + PART)
         Files.copy(from.toPath(), part.toPath(), StandardCopyOption.REPLACE_EXISTING)
         part.setLastModified(from.lastModified())
+        val sum = part.inputStream().use { it.sha256() }
+        record(sum)
         Files.move(part.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        return sum
     }
 
     /** Half a copy left by a process killed in [copyIn] or [copyOut]. */
@@ -281,19 +287,19 @@ internal class ConfigMirror(
         return f.inputStream().use { it.sha256() }
     }
 
-    /** The record in [f]: a line per file, its digest, a tab and its path. */
-    private fun read(f: File): Map<String, String> {
+    /**
+     * The record in [f]: by a copy's path, what it may be without the computer's doing. A line for
+     * each, a digest, a tab and the path: one, or two while a sync makes the copy, [NONE] the first
+     * where there was no copy before.
+     */
+    private fun read(f: File): Map<String, Set<String>> {
         if (!f.isFile) return emptyMap()
-        return f.readLines().mapNotNull { line ->
-            val tab = line.indexOf('\t')
-            if (tab <= 0) return@mapNotNull null
-            val rel = line.substring(tab + 1)
-            if (safe(rel)) rel to line.substring(0, tab) else null
-        }.toMap()
+        return f.readLines().filter { it.indexOf('\t') > 0 && safe(it.substringAfter('\t')) }
+            .groupBy({ it.substringAfter('\t') }, { it.substringBefore('\t') }).mapValues { it.value.toSet() }
     }
 
-    private fun write(f: File, entries: Map<String, String>) {
-        val text = entries.entries.joinToString("") { (rel, sum) -> "$sum\t$rel\n" }
+    private fun write(f: File, entries: Map<String, Set<String>>) {
+        val text = entries.entries.joinToString("") { (rel, sums) -> sums.joinToString("") { "$it\t$rel\n" } }
         if (!f.isFile || f.readText() != text) WholeFile.write(f, text)
     }
 
@@ -310,6 +316,9 @@ internal class ConfigMirror(
         /** The records' folder, beside `.signalk`: kept out of backups with it. */
         private const val LISTS = ".pocketsk-copies"
         private const val LEAVING = ".leaving"
+
+        /** In place of a digest: no copy. */
+        private const val NONE = "-"
 
         /** The record of [root]'s copies, a file of its own for each place, in the app's [home]. A card's path has its UUID. */
         fun listFor(home: File, root: File): File = File(File(home, LISTS), root.path.trim('/').replace('/', '_'))
