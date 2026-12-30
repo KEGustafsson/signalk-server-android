@@ -187,7 +187,13 @@ internal class DataStore(
             Files.createDirectories(partial.toPath())
         }
         Files.delete(link.toPath())
-        Files.move(partial.toPath(), link.toPath())
+        try {
+            Files.move(partial.toPath(), link.toPath())
+        } catch (e: IOException) {
+            // The server runs with it where it was.
+            Files.createSymbolicLink(link.toPath(), src.toPath())
+            throw e
+        }
         if (from != null) {
             flushName(link) {
                 // One set aside is deleted when its card is chosen again, so the copy of it stays.

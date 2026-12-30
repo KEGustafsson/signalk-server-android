@@ -283,6 +283,23 @@ class DataStoreTest {
     }
 
     @Test
+    fun aFolderWhoseCopyCannotTakeItsPlaceIsThereAllTheSame() {
+        server()
+        write(File(config, "red/flows.json"), "flows")
+        store().place(cardA)
+        write(File(cardA, "red/package.json"), "{}")
+        // The phone's copy is gone once it was written, so there is nothing to put in the link's place.
+        val lost = store(flush = { if (it == File(config, "red.partial")) it.deleteRecursively() })
+        lost.place(cardA)
+        assertEquals("flows", File(config, "red/flows.json").readText())
+        assertTrue(notes.last(), notes.last().startsWith("red stays in "))
+        // Also when the data goes to a place that has no such folder: it goes along.
+        lost.place(cardB)
+        assertEquals("flows", File(config, "red/flows.json").readText())
+        assertEquals("flows", File(cardB, "red/flows.json").readText())
+    }
+
+    @Test
     fun aFolderWhoseCardIsGoneStartsEmptyOnTheNewOne() {
         server()
         store().place(cardA)
