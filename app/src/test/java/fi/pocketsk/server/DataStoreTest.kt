@@ -264,6 +264,17 @@ class DataStoreTest {
     }
 
     @Test
+    fun aFolderNpmWorksInThatOnlyTheCardHasComesToThePhoneAtOnce() {
+        server()
+        write(File(cardA, "red/flows.json"), "flows")
+        write(File(cardA, "red/package.json"), "{}")
+        store().place(cardA)
+        assertFalse(isLink(File(config, "red")))
+        assertEquals("flows", File(config, "red/flows.json").readText())
+        assertFalse(File(cardA, "red").exists())
+    }
+
+    @Test
     fun onAFullPhoneAFolderNpmWorksInStaysWhereItIsAndTheServerStarts() {
         server()
         write(File(config, "red/flows.json"), "flows")

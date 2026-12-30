@@ -72,20 +72,10 @@ internal class DataStore(
         }
         recover(configDir)
         recover(File(configDir, PLUGIN_DATA))
-        // One an earlier version of the app moved comes back. On a full phone it stays, as before:
-        // the server runs with it there, and only npm cannot work in it.
+        // One an earlier version of the app moved comes back.
         for (rel in folders(null)) {
             val here = File(configDir, rel)
-            val linked = linkTarget(here, rel) ?: continue
-            if (!npms(linked)) continue
-            moving(rel)
-            try {
-                back(here, linked, rel)
-            } catch (e: IOException) {
-                // Its half-written copy must not keep the phone full while the server runs.
-                if (linkTarget(here, rel) != null) FileTree.deleteQuietly(File(here.path + PARTIAL))
-                note("$rel stays in ${linked.path}, where nothing can be installed into it: ${e.message}")
-            }
+            linkTarget(here, rel)?.takeIf(::npms)?.let { home(here, it, rel, moving) }
         }
         val inUse = root != null && folders(null).any { linkTarget(File(configDir, it), it)?.absolutePath == File(root, it).absolutePath }
         for (rel in folders(root)) {
@@ -116,8 +106,24 @@ internal class DataStore(
                 !exists(here) && isDir(there) -> {
                     here.parentFile?.let { Files.createDirectories(it.toPath()) }
                     Files.createSymbolicLink(here.toPath(), there.toPath())
+                    if (npms(there)) home(here, there, rel, moving)
                 }
             }
+        }
+    }
+
+    /**
+     * The folder at [link], one npm works in, comes to the phone from [src], where npm cannot. On a
+     * full phone it stays, as before: the server runs with it there.
+     */
+    private fun home(link: File, src: File, rel: String, moving: (String) -> Unit) {
+        moving(rel)
+        try {
+            back(link, src, rel)
+        } catch (e: IOException) {
+            // Its half-written copy must not keep the phone full while the server runs.
+            if (linkTarget(link, rel) != null) FileTree.deleteQuietly(File(link.path + PARTIAL))
+            note("$rel stays in ${src.path}, where nothing can be installed into it: ${e.message}")
         }
     }
 
