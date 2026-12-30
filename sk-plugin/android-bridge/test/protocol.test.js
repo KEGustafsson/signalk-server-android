@@ -209,7 +209,9 @@ test("a silence from the app names the alarm by an id the plugin gave it", () =>
   assert.deepEqual(parseLine('{"t":"silence","id":"notifications.navigation.anchor","action":"acknowledge"}').msg.id, "notifications.navigation.anchor");
   const urn = "notifications.navigation.closestApproach.urn:mrn:imo:mmsi:230099999";
   assert.deepEqual(parseLine(JSON.stringify({ t: "silence", id: urn, action })).msg.id, urn);
-  for (const bad of [undefined, 7, "", "a b", "x".repeat(257)]) {
+  const named = "notifications.environment.inside.jääkaappi 1.temperature";
+  assert.deepEqual(parseLine(JSON.stringify({ t: "silence", id: named, action })).msg.id, named);
+  for (const bad of [undefined, 7, "", "a\nb", "x".repeat(257)]) {
     assert.deepEqual(parseLine(JSON.stringify({ t: "silence", id: bad, action })), { ok: false, reason: "silence with a bad id" });
   }
   for (const bad of [undefined, null, "clear"]) {

@@ -108,10 +108,19 @@ test("a closest-approach alarm, its path naming a vessel by URN, is kept and kno
   assert.deepEqual(sent.at(-1).list.map((x) => [x.id, x.path]), [[path, path]]);
 });
 
+test("an alarm on a path with a space, a slash or an ä in it reaches the phone", () => {
+  const { a, sent } = alarms();
+  const paths = ["notifications.environment.inside.fridge 1.temperature", "notifications.environment.inside.jääkaappi.temperature", "notifications.AIS Heading lost/invalid"];
+  for (const path of paths) a.update(path, anchor({ id: undefined }));
+  assert.deepEqual(sent.at(-1).list.map((x) => x.path), [...paths].sort());
+});
+
 test("a path that is not a notification's is ignored", () => {
   const { a, sent } = alarms();
   a.update("navigation.position", anchor());
   a.update("notifications", anchor());
+  a.update("notifications..a", anchor());
+  a.update("notifications.a\nb", anchor());
   a.update(`notifications.${"x".repeat(300)}`, anchor());
   a.update(42, anchor());
   assert.equal(sent.length, 0);

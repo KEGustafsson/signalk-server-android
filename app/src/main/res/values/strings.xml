@@ -362,6 +362,8 @@
     <!-- The boat's alarms (PhoneAlarm, AlarmActivity) -->
     <string name="alarm_channel">Boat alarms</string>
     <string name="alarm_channel_description">The boat\'s alarms from Signal K, such as an anchor alarm. The alarm sound is the phone\'s own alarm sound, on the alarm volume.</string>
+    <string name="alarm_channel_loud">Boat alarms after an automatic start</string>
+    <string name="alarm_channel_loud_description">The same alarms, with the sound here: when the server started with the phone, Android lets the app itself play none until it is opened.</string>
     <string name="alarm_title">%1$s on board</string>
     <string name="alarm_state_emergency">Emergency</string>
     <string name="alarm_state_alarm">Alarm</string>

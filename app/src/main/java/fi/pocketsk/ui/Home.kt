@@ -3,7 +3,6 @@ package fi.pocketsk.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.Build
-import android.os.SystemClock
 import android.text.format.DateUtils
 import android.text.format.Formatter
 import android.widget.Toast
@@ -38,7 +37,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -65,7 +63,6 @@ import fi.pocketsk.BuildConfig
 import fi.pocketsk.R
 import fi.pocketsk.ServerActions
 import fi.pocketsk.bridge.AlarmBook
-import fi.pocketsk.bridge.BridgeProtocol.Alarm
 import fi.pocketsk.bridge.PhoneAlarm
 import fi.pocketsk.server.ServerState
 import fi.pocketsk.server.ServerUsage
@@ -102,17 +99,13 @@ internal fun HomeTab(model: AppModel, actions: AppActions, open: (Page) -> Unit)
  */
 @Composable
 private fun AlarmBar(view: AlarmBook.View, actions: AppActions) {
-    val alarm = view.first ?: return
+    val alarm = view.head ?: return
     val more = view.alarms.size - 1
     val says = listOfNotNull(
         PhoneAlarm.stateLabel(LocalContext.current, alarm.state),
         if (view.ring) null else stringResource(R.string.alarm_bar_quiet),
         if (more > 0) pluralStringResource(R.plurals.alarm_more, more, more) else null,
     ).joinToString(" · ")
-    // A silenced alarm makes way for the next one that rings, whose button is then under the same
-    // thumb: a second tap meant for the first must not silence one nobody has read.
-    val since = remember(alarm.id) { SystemClock.uptimeMillis() }
-    val silence: (Alarm) -> Unit = { if (SystemClock.uptimeMillis() - since >= READ_MS) actions.silenceAlarm(it) }
     // Beside a large font's button there is no room for the words: it goes under them.
     val stacked = LocalDensity.current.fontScale > LARGE_FONT
     Card(
@@ -145,10 +138,10 @@ private fun AlarmBar(view: AlarmBook.View, actions: AppActions) {
                         modifier = Modifier.size(20.dp),
                     )
                 } else if (!stacked) {
-                    SilenceButton(alarm, silence)
+                    SilenceButton(alarm, actions::silenceAlarm)
                 }
             }
-            if (view.ring && stacked) SilenceButton(alarm, silence, Modifier.fillMaxWidth())
+            if (view.ring && stacked) SilenceButton(alarm, actions::silenceAlarm, Modifier.fillMaxWidth())
         }
     }
 }
@@ -421,9 +414,6 @@ private const val RING_SIZE = 200
 
 /** Above this font setting an alarm's button goes under its words rather than beside them. */
 private const val LARGE_FONT = 1.3f
-
-/** How long an alarm has been in the bar before its button takes a tap. */
-private const val READ_MS = 1_000L
 
 /**
  * The smallest the address shrinks to on one line. In sp, so it grows with the phone's font

@@ -167,6 +167,7 @@ class SignalKService : Service() {
                 val id = intent.getStringExtra(EXTRA_ALARM)
                 if (foreground && id != null) bridge.silence(id, intent.getStringExtra(EXTRA_ALARM_ACTION)) else stopIfIdle()
             }
+            ACTION_ALARM_SWIPED -> if (foreground) bridge.alarmSwiped() else stopIfIdle()
         }
         return START_STICKY
     }
@@ -464,6 +465,9 @@ class SignalKService : Service() {
 
         /** Silence for an alarm ([silenceIntent]), from its notification ([fi.pocketsk.bridge.PhoneAlarm]), its screen or the Dock. */
         internal const val ACTION_SILENCE = "fi.pocketsk.action.SILENCE"
+
+        /** An alarm's notification was swiped away ([alarmSwipedIntent]). */
+        private const val ACTION_ALARM_SWIPED = "fi.pocketsk.action.ALARM_SWIPED"
         private const val EXTRA_ALARM = "fi.pocketsk.extra.ALARM"
         private const val EXTRA_ALARM_ACTION = "fi.pocketsk.extra.ALARM_ACTION"
         private const val CHANNEL = "server"
@@ -572,6 +576,9 @@ class SignalKService : Service() {
         fun satelliteChanged(context: Context) {
             if (ServerPrefs(context).running) send(context, ACTION_SATELLITE)
         }
+
+        /** What an alarm's notification sends once it is swiped away ([fi.pocketsk.bridge.PhoneAlarm.swiped]). */
+        internal fun alarmSwipedIntent(context: Context): Intent = intent(context, ACTION_ALARM_SWIPED)
 
         /**
          * Silence for [alarm] as it was shown: its id, and what the button offered, which the

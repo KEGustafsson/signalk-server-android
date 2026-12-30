@@ -40,14 +40,34 @@ class AlarmBookTest {
     }
 
     @Test
-    fun theOneToAnswerFirstIsTheMostUrgentThatStillRings() {
-        assertEquals(anchor, book.update(listOf(engine, anchor)).first)
+    fun oneThatRingsComesBeforeAMoreUrgentOneThatIsQuiet() {
+        // A low battery, silenced and still low; then the anchor drags, no more urgent and later in the plugin's order.
+        val battery = Alarm("b", "notifications.electrical.batteries.house.voltage", "alarm", "House battery low", sound = true, action = Alarm.SILENCE)
+        book.update(listOf(battery))
+        book.silence("b", Alarm.SILENCE)
+        val taken = battery.copy(sound = false, action = Alarm.ACKNOWLEDGE)
+        assertEquals(listOf(anchor, taken), book.update(listOf(taken, anchor)).alarms)
+        // Nor does an acknowledged emergency hide what rings now.
+        val fire = Alarm("f", "notifications.fire", "emergency", "Fire", sound = false, action = null)
+        assertEquals(listOf(anchor, engine, fire, taken), book.update(listOf(fire, taken, engine, anchor)).alarms)
         book.silence("a", Alarm.SILENCE)
-        assertEquals(engine, book.view().first)
+        assertEquals(engine, book.view().head)
         // None rings any more: the most urgent again.
         book.silence("e", Alarm.SILENCE)
-        assertEquals(anchor, book.view().first)
-        assertNull(book.clear().first)
+        assertEquals(fire, book.view().head)
+    }
+
+    @Test
+    fun anAlarmThatEasedRingsAgainOnceItIsWorseAgain() {
+        val shallow = Alarm("d", "notifications.environment.depth.belowKeel", "emergency", "0.4 m", sound = true, action = Alarm.ACKNOWLEDGE)
+        book.update(listOf(shallow))
+        book.silence("d", Alarm.ACKNOWLEDGE)
+        val eased = shallow.copy(state = "alarm", action = Alarm.SILENCE)
+        assertFalse(book.update(listOf(eased)).ring)
+        assertTrue(book.update(listOf(shallow)).ring)
+        // Silenced as it was at its mildest, it stays quiet while it is no worse than that.
+        book.silence("d", Alarm.ACKNOWLEDGE)
+        assertFalse(book.update(listOf(shallow)).ring)
     }
 
     @Test

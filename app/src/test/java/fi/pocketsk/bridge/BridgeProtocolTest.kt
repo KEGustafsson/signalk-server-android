@@ -278,7 +278,8 @@ class BridgeProtocolTest {
         val line = """{"t":"alarms","list":[""" +
             """{"id":"$id","path":"notifications.navigation.anchor","state":"alarm","message":"Anchor\n\u0007dragging","sound":true,"action":"silence"},""" +
             """{"id":"notifications.mob","path":"notifications.mob","state":"emergency","message":7,"action":"clear"},""" +
-            """{"id":"x y","path":"notifications.a","state":"alarm"},{"id":"b","path":"navigation.position","state":"alarm"},""" +
+            """{"id":"x\ny","path":"notifications.a","state":"alarm"},{"id":"b","path":"navigation.position","state":"alarm"},""" +
+            """{"id":"d","path":"notifications..d","state":"alarm"},{"id":"e","path":"notifications.e\nf","state":"alarm"},""" +
             """{"id":"c","path":"notifications.c","state":"normal"},5]}"""
         assertEquals(
             Incoming.Alarms(
@@ -290,11 +291,13 @@ class BridgeProtocolTest {
             BridgeProtocol.parse(line),
         )
         assertEquals(Incoming.Alarms(emptyList()), BridgeProtocol.parse("""{"t":"alarms","list":[]}"""))
-        val urn = "notifications.navigation.closestApproach.urn:mrn:imo:mmsi:230099999"
-        assertEquals(
-            Incoming.Alarms(listOf(BridgeProtocol.Alarm(urn, urn, "alarm", "", sound = true, action = null))),
-            BridgeProtocol.parse("""{"t":"alarms","list":[{"id":"$urn","path":"$urn","state":"alarm"}]}"""),
-        )
+        val named = listOf("navigation.closestApproach.urn:mrn:imo:mmsi:230099999", "environment.inside.fridge 1.temperature", "environment.inside.jääkaappi.temperature", "AIS Heading lost/invalid")
+        for (path in named.map { "notifications.$it" }) {
+            assertEquals(
+                Incoming.Alarms(listOf(BridgeProtocol.Alarm(path, path, "alarm", "", sound = true, action = null))),
+                BridgeProtocol.parse("""{"t":"alarms","list":[{"id":"$path","path":"$path","state":"alarm"}]}"""),
+            )
+        }
         assertEquals(Incoming.Dropped("alarms without a list"), BridgeProtocol.parse("""{"t":"alarms"}"""))
         val many = (0..BridgeProtocol.MAX_ALARMS).joinToString(",", "[", "]") { """{"id":"a$it","path":"notifications.a$it","state":"alarm"}""" }
         assertEquals(Incoming.Dropped("alarms with 33 entries"), BridgeProtocol.parse("""{"t":"alarms","list":$many}"""))
