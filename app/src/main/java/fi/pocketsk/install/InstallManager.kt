@@ -283,6 +283,8 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
 
         private fun attempt(): State {
             (source as? Source.Registry)?.version?.let { if (!allowBad && readHistory().isBad(it)) return refused(it) }
+            // Said before anything is waited for: a screen recreated meanwhile has a state to replay.
+            listener.onState(State.Installing(slot, tailText()))
             runtime.ensureExtracted()
             checkOldRun()
             // Looked at when it was picked, and again now that the kept version is about to go: it
@@ -309,8 +311,6 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
             return logFile.bufferedWriter().use { log ->
                 val logged = (source as? Source.Url)?.let { VersionChoices.forLog(it.url) } ?: spec
                 logOnly(log, "$ npm install -g --prefix $dir $logged ${NPM_ARGS.joinToString(" ")}")
-                // Published now, not with npm's first line: a screen recreated before it has a state to replay.
-                listener.onState(State.Installing(slot, tailText()))
                 var npmError: String? = null
                 val code = runtime.npm("install", "-g", "--prefix", dir.absolutePath, spec, *NPM_ARGS)
                     .drain(INSTALL_TIMEOUT_S) {
