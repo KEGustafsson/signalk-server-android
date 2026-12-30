@@ -298,6 +298,15 @@ class DataStoreTest {
     }
 
     @Test
+    fun anEmptyFolderGoesAlongThoughEveryFileIsThere() {
+        server()
+        for (at in listOf(config, cardA)) write(File(at, "charts/bay.mbtiles"), "bay")
+        assertTrue(File(config, "charts/incoming").mkdirs())
+        store().place(cardA)
+        assertEquals(listOf("bay.mbtiles", "incoming"), File(cardA, "charts").list().orEmpty().sorted())
+    }
+
+    @Test
     fun aMergeKeepsWhatDiffersTwiceAndTheRestOnce() {
         server()
         write(File(config, "charts/bay.mbtiles"), "bay")

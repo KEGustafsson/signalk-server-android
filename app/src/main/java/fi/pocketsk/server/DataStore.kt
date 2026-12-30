@@ -277,22 +277,30 @@ internal class DataStore(
         FileTree.delete(staging)
     }
 
-    /** Whether [there] has every file of [from] already, the same: a file, or a folder and what is under it. */
+    /** Whether [there] has all of [from] already, the same: a file, or a folder with what is under it. */
     private fun holds(there: File, from: File): Boolean {
         var all = true
         val src = from.toPath()
+        fun has(it: Path, same: (File) -> Boolean): FileVisitResult {
+            all = same(there.toPath().resolve(src.relativize(it).toString()).toFile())
+            return if (all) FileVisitResult.CONTINUE else FileVisitResult.TERMINATE
+        }
         Files.walkFileTree(src, object : SimpleFileVisitor<Path>() {
-            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
-                val copied = Files.isRegularFile(file) && !(attrs.isSymbolicLink && phoneOnly(file))
-                if (copied && !same(file.toFile(), there.toPath().resolve(src.relativize(file).toString()).toFile())) all = false
-                return if (all) FileVisitResult.CONTINUE else FileVisitResult.TERMINATE
+            override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes) = has(dir, ::isDir)
+
+            override fun visitFile(file: Path, attrs: BasicFileAttributes) = has(file) {
+                !Files.isRegularFile(file) || (attrs.isSymbolicLink && phoneOnly(file)) || same(file.toFile(), it)
             }
         })
         return all
     }
 
-    private fun same(a: File, b: File): Boolean =
+    /** One that cannot be read, on a card that gives up, is not the same: the other is kept beside it. */
+    private fun same(a: File, b: File): Boolean = try {
         b.isFile && a.length() == b.length() && a.inputStream().use { it.sha256() } == b.inputStream().use { it.sha256() }
+    } catch (_: IOException) {
+        false
+    }
 
     /**
      * What an interrupted [place] left on the phone in [dir]: a `.partial` whose folder is gone is
