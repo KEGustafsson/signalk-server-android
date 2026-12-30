@@ -76,7 +76,7 @@ Google asks two more things of the account, not of the app:
 
 ## Store page
 
-- **Name:** Signal K Server - Community, so that nobody takes it for the Signal K project's own app. Google allows 30 characters. The project has approved its logo in the app's icon; have it agree to the name as well.
+- **Name:** Signal K Server - Community, so that nobody takes it for the Signal K project's own app. Google allows 30 characters. Ask the project whether it is fine with that.
 - **Category:** Maps & Navigation.
 - **Short description** (80 characters at most):
   > Your phone as the boat's Signal K server: charts, instruments, sensors, alarms.
@@ -100,9 +100,7 @@ Google asks two more things of the account, not of the app:
   > Not a replacement for official charts and proper navigation.
   >
   > The app is free and open source: github.com/KEGustafsson/signalk-server-android
-  >
-  > The Android robot in the icon is reproduced or modified from work created and shared by Google and used according to terms described in the Creative Commons 3.0 Attribution License. Android is a trademark of Google LLC.
-- **The icon** shows the Signal K project's logo, with the project's approval, and the Android robot. Google allows the robot with the line above, keeps the trademark, and wants to see such pictures first: send yours with [its brand form](https://support.google.com/contact/partner_brand_approval).
+- **The icon** shows the Signal K project's logo on a tablet. The project approved its logo in an earlier drawing, with the Android robot: show it this one as well before the app goes public.
 - **Pictures:** two to eight screenshots, best taken on a phone and at least 1080 pixels wide; an icon of 512 × 512 pixels; and a banner of 1024 × 500 pixels, without transparency.
 
 ## What may still go wrong

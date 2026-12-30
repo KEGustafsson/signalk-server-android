@@ -1,4 +1,4 @@
-<img src="docs/images/logo.svg" alt="The app's logo: the Android robot carries the Signal K logo, a bottle on a wave, like a tray" width="128" align="right">
+<img src="docs/images/logo.svg" alt="The app's logo: a tablet that shows the Signal K logo, a bottle on a wave" width="128" align="right">
 
 # Signal K Server - Community
 
@@ -185,4 +185,4 @@ The app is built with Android Studio, or `./gradlew assembleDebug` with an Andro
 
 EUPL-1.2 ([LICENSE](LICENSE)).
 
-The app's logo shows the logo of the [Signal K project](https://signalk.org), with its approval, carried by the Android robot. The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the [Creative Commons 3.0 Attribution License](https://creativecommons.org/licenses/by/3.0/). Android is a trademark of Google LLC.
+The logo on the tablet in the app's icon is the [Signal K project](https://signalk.org)'s.
