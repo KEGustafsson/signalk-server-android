@@ -4,11 +4,11 @@
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/widget_description"
     android:initialLayout="@layout/widget_boat"
-    android:minWidth="110dp"
+    android:minWidth="180dp"
     android:minHeight="40dp"
     android:previewLayout="@layout/widget_boat"
     android:resizeMode="horizontal|vertical"
-    android:targetCellWidth="2"
+    android:targetCellWidth="3"
     android:targetCellHeight="1"
     android:updatePeriodMillis="0"
     android:widgetCategory="home_screen" />

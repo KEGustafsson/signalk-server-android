@@ -107,6 +107,13 @@ internal class AppModel {
      */
     val busy: Boolean get() = serverJob || appUpdating || installerStuck
 
+    /**
+     * An install or a restore runs with no server beside it, whose service would keep the app at
+     * work: Android stops an app that is out of sight within a minute, npm with it, and the
+     * processor sleeps with the screen. So the screen is kept on, and the owner asked to stay.
+     */
+    val needsApp: Boolean get() = !server.isActive && (installing || backup.let { it is BackupJob.State.Working && it.restore })
+
     /** An install, a backup, a restore or a reset runs, which the app's update waits for. */
     val serverJob: Boolean get() = installing || resetting || backup is BackupJob.State.Working
 

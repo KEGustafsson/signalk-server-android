@@ -2,6 +2,7 @@
     <string name="app_name">Signal K Server</string>
 
     <string name="no_browser">No browser to open %1$s</string>
+    <string name="no_file_picker">This phone has no app to choose files with. Turn on its Files app, or install one.</string>
 
     <!-- Setup wizard (docs/PLAN.md §5.3) -->
     <string name="setup_title">Set up Signal K Server</string>
@@ -39,12 +40,14 @@
     <string name="setup_install_title">Installing</string>
     <string name="setup_install_preparing">Getting ready…</string>
     <string name="setup_install_npm">Downloading and installing Signal K Server. This takes a few minutes…</string>
+    <string name="stay_in_app">Keep the app open until it is done: Android stops it when it is out of sight. The screen stays on meanwhile.</string>
     <string name="setup_install_verifying">Checking that the new server starts…</string>
     <string name="setup_install_done">Signal K Server %1$s is installed.</string>
     <string name="setup_install_failed">The install failed: %1$s</string>
     <string name="setup_install_not_running">The install is not running: it could not begin while something else was under way, or it stopped when the app was closed. Go back and install again.</string>
     <string name="setup_permissions_title">What the server needs</string>
-    <string name="setup_permissions_text">Notifications show that the server runs and warn when it has trouble. Nearby devices lets tablets and plotters on the boat\'s network reach it; without it only this phone can. An unrestricted battery keeps Android from stopping the server overnight.</string>
+    <string name="setup_permissions_text">Notifications show that the server runs and warn when it has trouble. An unrestricted battery keeps Android from stopping the server overnight.</string>
+    <string name="setup_permissions_nearby">Nearby devices lets tablets and plotters on the boat\'s network reach the server; without it only this phone can.</string>
     <string name="setup_done_title">Ready</string>
     <string name="setup_done_text">Start the server now. Once it runs, tap Open the admin UI and create your admin user there first: until then, anyone on the boat\'s network can change the server. Plugins and webapps are installed there too, as on any Signal K server.</string>
     <string name="setup_done_start">Start the server</string>
@@ -57,7 +60,7 @@
     <string name="perm_granted">Allowed</string>
     <string name="perm_not_granted">Not allowed</string>
     <string name="perm_location">Precise location (the phone\'s GPS)</string>
-    <string name="perm_location_why">Gives Signal K this phone\'s position, speed and course. Only while the server runs; never asked for in the background.</string>
+    <string name="perm_location_why">Signal K Server collects location data to show the boat\'s position, speed and course on charts and instruments, even when the app is closed or not in use, for as long as the server runs. Every device connected to the server can see it.</string>
     <string name="perm_location_allow">Allow location</string>
     <string name="perm_battery">Unrestricted battery</string>
     <string name="perm_battery_why_app">In the page that opens, tap Battery (App battery usage on some phones), then choose Unrestricted.</string>
@@ -472,6 +475,7 @@
     <string name="reach_copy">Copy the address</string>
     <string name="reach_copied">Address copied</string>
     <string name="reach_no_network">The phone is on no network the boat can reach it on: join the boat\'s Wi-Fi or turn on the hotspot.</string>
+    <string name="reach_not_allowed">Nearby devices is not allowed for the app, so only this phone reaches the server. Allow it under Phone, Permissions.</string>
     <string name="reach_phone_only">Only this phone reaches the server: tablets and plotters on board cannot.</string>
 
     <!-- Devices tab. -->
@@ -482,6 +486,8 @@
     <string name="sensors_summary_no_gps">GPS not allowed</string>
     <string name="sensors_summary_no_gps_now">The GPS is not reaching Signal K</string>
     <string name="level_title">Level the phone</string>
+    <string name="level_done">Levelled: heel and pitch read zero as the phone sits now.</string>
+    <string name="level_not_done">Not levelled: the phone\'s heel and pitch are not being read. They are off in the bridge plugin\'s settings or in Battery saver, or the phone has no sensor for them.</string>
     <string name="level_needs_server">The server has to be running to level.</string>
     <string name="bridge_settings_title">Settings in the admin UI</string>
     <string name="bridge_settings_sensors">Which sensors are sent, how often, and which way the phone points on the boat.</string>

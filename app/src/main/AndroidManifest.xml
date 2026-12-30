@@ -67,6 +67,8 @@
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
+    <!-- The location permissions ask for it unless told otherwise: a tablet without can run the server. -->
+    <uses-feature android:name="android.hardware.location" android:required="false" />
 
     <application
         android:name=".App"

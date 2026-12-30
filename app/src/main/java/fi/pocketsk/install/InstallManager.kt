@@ -128,7 +128,8 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
      * signalk-server's published versions, newest first, from `npm view signalk-server versions`,
      * remembered for [maxAgeMs] in `files/sk/versions.json` so the Updates card does not ask the
      * registry every time it is opened. Throws [IOException] when npm cannot answer and nothing
-     * is remembered.
+     * is remembered, or when it was to be asked now (a [maxAgeMs] of 0): an old list would have
+     * the owner's own "Check for updates" say "Up to date" with the phone offline.
      */
     @Throws(IOException::class)
     fun listAvailable(withPrereleases: Boolean = false, maxAgeMs: Long = VERSIONS_MAX_AGE_MS): List<ServerVersion> {
@@ -139,7 +140,7 @@ internal class InstallManager(context: Context, private val runtime: NodeRuntime
             val fetched = try {
                 fetchVersions()
             } catch (e: IOException) {
-                cached?.second ?: throw e
+                cached?.second?.takeIf { maxAgeMs > 0 } ?: throw e
             }
             // Only a cache: an answer npm gave is used even when it cannot be kept.
             if (fetched !== cached?.second) {

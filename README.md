@@ -34,7 +34,7 @@ This app runs the real [Signal K Server](https://github.com/SignalK/signalk-serv
 2. Open the downloaded file. Android asks once whether your browser may install apps: allow it, then tap **Install**.
 3. Open **Signal K Server**.
 
-The app is published here only, not on Google Play or F-Droid. Updates come to it on their own: when a newer release is out, **Phone → App update** offers it. The app downloads it and checks that it is genuine, then Android asks you to confirm. If you would rather have one app keep all your sideloaded apps current, [Obtainium](https://github.com/ImranR98/Obtainium) can follow this repository.
+Updates come to the app on their own: when a newer release is out, **Phone → App update** offers it. The app downloads it and checks that it is genuine, then Android asks you to confirm. If you would rather have one app keep all your sideloaded apps current, [Obtainium](https://github.com/ImranR98/Obtainium) can follow this repository.
 
 ## First start
 

@@ -86,6 +86,7 @@ internal fun VersionsPage(model: AppModel, actions: AppActions, onBack: () -> Un
                 if (model.installing) CircularProgressIndicator(modifier = Modifier.padding(end = 12.dp).size(24.dp))
                 Text(installStateText(model.install), color = if (model.installing) Color.Unspecified else MaterialTheme.colorScheme.error)
             }
+            if (model.needsApp) Note(stringResource(R.string.stay_in_app))
             installTail(model.install).takeIf { it.isNotEmpty() }?.let { LogText(it.lines().takeLast(INSTALL_LINES).joinToString("\n")) }
         }
         val offer = serverOffer(model)
@@ -311,7 +312,12 @@ internal fun BackupPage(model: AppModel, actions: AppActions, onBack: () -> Unit
     // An install, a reset or the app's update refuses a backup or restore, so the buttons wait for them.
     val working = model.busy
     val stopped = model.server is ServerState.Stopped || model.server is ServerState.Failed
-    job?.let { Block { BackupOutcome(it) } }
+    job?.let {
+        Block {
+            BackupOutcome(it)
+            if (it is BackupJob.State.Working && model.needsApp) Note(stringResource(R.string.stay_in_app))
+        }
+    }
     Section(stringResource(R.string.backup_save_title)) {
         var passphrase by remember { mutableStateOf("") }
         var again by remember { mutableStateOf("") }
@@ -577,7 +583,7 @@ internal fun WebappsPage(model: AppModel, actions: AppActions, onBack: () -> Uni
                     )
                 }
                 Column(modifier = Modifier.weight(1f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(w.title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                    Text(w.title, style = MaterialTheme.typography.titleMedium)
                     Text(stringResource(R.string.webapps_opens), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (model.canPin) {

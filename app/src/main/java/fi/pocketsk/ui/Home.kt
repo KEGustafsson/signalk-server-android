@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fi.pocketsk.BuildConfig
+import fi.pocketsk.LocalNetwork
 import fi.pocketsk.R
 import fi.pocketsk.ServerActions
 import fi.pocketsk.bridge.AlarmBook
@@ -310,7 +311,7 @@ private fun MainAction(model: AppModel, actions: AppActions, open: (Page) -> Uni
 internal fun AddressCard(model: AppModel, open: ((Page) -> Unit)?) {
     val running = model.server as? ServerState.Running
     // The run's own reach, not the setting's: a change takes effect with the restart it asks for.
-    val lanOn = running?.lan ?: model.lanAccess
+    val lanOn = LocalNetwork.letsIn(running?.lan ?: model.lanAccess, model.permissions.localNetwork)
     val lan = model.lanAddress?.takeIf { lanOn }
     if (running == null && lan == null) return
     Card(
@@ -364,7 +365,8 @@ internal fun AddressCard(model: AppModel, open: ((Page) -> Unit)?) {
                     when {
                         running == null -> R.string.reach_when_running
                         lan != null -> R.string.reach_type_it
-                        running.lan -> R.string.reach_no_network
+                        lanOn -> R.string.reach_no_network
+                        running.lan -> R.string.reach_not_allowed
                         else -> R.string.reach_phone_only
                     },
                 ),

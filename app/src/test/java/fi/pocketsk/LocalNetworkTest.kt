@@ -21,4 +21,12 @@ class LocalNetworkTest {
         assertTrue(LocalNetwork.forServer(android17, lanAccess = true))
         assertFalse(LocalNetwork.forServer(android17, lanAccess = false))
     }
+
+    @Test
+    fun refusedNobodyElseIsLetIn() {
+        assertTrue(LocalNetwork.letsIn(lan = true, allowed = true))
+        assertFalse(LocalNetwork.letsIn(lan = true, allowed = false))
+        assertTrue("before Android 17", LocalNetwork.letsIn(lan = true, allowed = null))
+        assertFalse(LocalNetwork.letsIn(lan = false, allowed = true))
+    }
 }
