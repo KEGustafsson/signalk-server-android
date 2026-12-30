@@ -75,8 +75,7 @@ internal class PhoneAlarm(
     private var shown = AlarmBook.View.NONE
     private val notice = AlarmNotice()
     private var ringing = false
-    /** Since when the alarm shown first has stood in the place of another one (monotonic); null when it did not. */
-    private var movedUp: Long? = null
+    private val places = AlarmPlaces()
     private var player: MediaPlayer? = null
     private var focus: AudioFocusRequest? = null
     private var vibrator: Vibrator? = null
@@ -113,11 +112,13 @@ internal class PhoneAlarm(
         show(book.update(list))
     }
 
-    /** The owner's Silence for the alarm [id], shown offering [action]: quiet on the phone now, and on the server as it allows. */
+    /**
+     * The owner's Silence for the alarm [id], shown offering [action]: quiet on the phone now, and on
+     * the server as it allows. Not for one that has only just come under the thumb ([AlarmPlaces]).
+     */
     fun silence(id: String, action: String?) = handler.post {
-        // The next alarm that rings takes a silenced one's place, its button under the same thumb: a
-        // second tap, meant for the first, must not silence one nobody has read.
-        if (id == shown.head?.id && movedUp?.let { SystemClock.elapsedRealtime() - it < READ_MS } == true) return@post
+        val meant = shown.alarms.firstOrNull { it.id == id }
+        if (meant != null && !places.isRead(meant.path, SystemClock.elapsedRealtime())) return@post
         val alarm = book.silence(id, action) ?: return@post
         note("alarm: ${alarm.path} silenced on the phone")
         alarm.action?.let { send(BridgeProtocol.silence(id, it)) }
@@ -174,9 +175,8 @@ internal class PhoneAlarm(
         val before = shown.alarms.associate { it.id to it.state }
         for (a in view.alarms) if (before[a.id] != a.state) note("alarm: ${a.state} ${a.path}: ${a.message}")
         val rang = shown.ring
-        val was = shown.head?.path
-        if (view.head?.path != was) movedUp = if (was == null) null else SystemClock.elapsedRealtime()
         shown = view
+        places.shown(view, SystemClock.elapsedRealtime())
         ServerStatus.publishAlarms(view)
         ring(view.ring)
         notify(view, alert = view.ring && !rang)
@@ -373,9 +373,6 @@ internal class PhoneAlarm(
         private const val ID = 3
         private const val SILENCE_CODE = 20
         private const val SWIPED_CODE = 21
-
-        /** How long an alarm has stood in a silenced one's place before a Silence for it is taken. */
-        private const val READ_MS = 1_000L
 
         /** How long the alarms stand without the plugin, for a server restart to bring it back. */
         private const val LOST_MS = 2 * 60_000L
