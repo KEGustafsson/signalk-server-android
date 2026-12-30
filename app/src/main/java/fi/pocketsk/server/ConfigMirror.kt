@@ -140,7 +140,8 @@ internal class ConfigMirror(
     /**
      * The data has gone from [root] to another place, and the copies go too: a card given away must
      * not take the server's users and the plugins' passwords along. A copy the computer changed is
-     * the owner's and stays, until a reset ([forget]). What no record names is not ours and stays
+     * the owner's and stays, until a reset ([forget]), unless the phone has the same: taken in, and
+     * the app killed before the record said so. What no record names is not ours and stays
      * whatever happens: the owner's own files, and a card of another phone's. In a place that is
      * [mine] alone, the phone's shared storage, the record of an earlier version of the app
      * ([MANIFEST]) counts too.
@@ -165,14 +166,18 @@ internal class ConfigMirror(
                 failed = failed ?: e
             }
         }
-        for ((rel, sums) in going) delete(File(root, rel)) { if (ANY in sums) isFile(it) else digest(it) in sums }
+        for ((rel, sums) in going) {
+            val f = File(root, rel)
+            if (ANY in sums && isFile(f)) note("$f is from before the reset and is deleted")
+            delete(f) { if (ANY in sums) isFile(it) else digest(it)?.let { sum -> sum in sums || sum == digest(File(configDir, rel)) } == true }
+        }
         for (half in halves(root)) delete(half) { true }
         delete(File(root, README)) { it.isFile && it.readText() == readme }
-        failed?.let { throw it }
         // The card is out, and the copies on it with it; a folder thrown away has none left.
-        if (root.parentFile?.isDirectory != true) throw IOException("$root is not there any more")
+        if (root.parentFile?.isDirectory != true) throw failed ?: IOException("$root is not there any more")
         val stay = going.filterKeys { isFile(File(root, it)) }
-        if (stay.isEmpty()) Files.delete(leaving.toPath()) else write(leaving, stay)
+        if (stay.isEmpty() && failed == null) Files.delete(leaving.toPath()) else write(leaving, stay)
+        failed?.let { throw it }
     }
 
     /** What is known of the copies in a place the data has left, or is about to. */
@@ -305,15 +310,18 @@ internal class ConfigMirror(
          * In a reset every copy on record in the app's [home] is to go, changed on a computer or
          * not, or an old `security.json` would bring the old users back once its place is chosen
          * again. [leave] deletes them: at once, or once the card that is out is back. Not those of
-         * the place in use, [now], which the reset empties itself.
+         * the place in use, [now], which the reset empties itself. An earlier version's record is in
+         * the [phone]'s own folder.
          */
         @Throws(IOException::class)
-        fun forget(home: File, now: File?) {
-            for (record in File(home, LISTS).listFiles().orEmpty().filterNot { it.name.endsWith(PART) }) {
-                val list = File(record.path.removeSuffix(LEAVING))
+        fun forget(home: File, now: File?, phone: File?) {
+            val records = File(home, LISTS).listFiles().orEmpty().filterNot { it.name.endsWith(PART) }.associateWith { File(it.path.removeSuffix(LEAVING)) } +
+                listOfNotNull(phone).associate { File(it, MANIFEST) to listFor(home, it) }.filterKeys { it.isFile }
+            for ((record, list) in records) {
                 if (now != null && list == listFor(home, now)) continue
-                WholeFile.write(File(list.path + LEAVING), record.readLines().joinToString("") { "$ANY\t${it.substringAfter('\t')}\n" })
-                if (record == list) Files.delete(record.toPath())
+                val leaving = File(list.path + LEAVING)
+                WholeFile.write(leaving, record.readLines().joinToString("") { "$ANY\t${it.substringAfter('\t')}\n" })
+                if (record != leaving) Files.delete(record.toPath())
             }
         }
 

@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -356,7 +357,7 @@ class ConfigMirrorTest {
     @Test
     fun aResetTakesTheEditedCopiesAsWellAndNothingElse() {
         leftWithAnEdit()
-        ConfigMirror.forget(config.parentFile, now = null)
+        ConfigMirror.forget(config.parentFile, now = null, phone = null)
         // Cut short here, the next start does the rest.
         mirror().leave()
         assertFalse(File(shown, "security.json").exists())
@@ -367,7 +368,7 @@ class ConfigMirrorTest {
     @Test
     fun whatIsPutThereAfterAResetIsTheOwnersAgain() {
         leftWithAnEdit()
-        ConfigMirror.forget(config.parentFile, now = null)
+        ConfigMirror.forget(config.parentFile, now = null, phone = null)
         mirror().leave()
         // Even the very file the phone copied last.
         write(File(shown, "security.json"), "users")
@@ -384,11 +385,40 @@ class ConfigMirrorTest {
         write(File(shown, "security.json"), "edited on a computer")
         // The place in use is the reset's own to empty.
         val before = list.readText()
-        ConfigMirror.forget(config.parentFile, now = shown)
+        ConfigMirror.forget(config.parentFile, now = shown, phone = null)
         assertEquals(before, list.readText())
-        ConfigMirror.forget(config.parentFile, now = File(tmp.root, "the phone"))
+        ConfigMirror.forget(config.parentFile, now = File(tmp.root, "the phone"), phone = null)
         mirror().leave()
         assertFalse(File(shown, "security.json").exists())
+    }
+
+    @Test
+    fun aResetKnowsTheRecordOfAnEarlierVersionToo() {
+        write(File(shown, "security.json"), "edited on a computer")
+        write(File(shown, ConfigMirror.MANIFEST), "${"users".byteInputStream().sha256()}\tsecurity.json\n")
+        // Not while the data is there: that is the reset's own to empty.
+        ConfigMirror.forget(config.parentFile, now = shown, phone = shown)
+        assertTrue(File(shown, ConfigMirror.MANIFEST).isFile)
+        ConfigMirror.forget(config.parentFile, now = null, phone = shown)
+        mirror().leave(mine = true)
+        assertEquals("nothing is left there", emptyList<String>(), shown.walk().filter { it.isFile }.map { it.name }.toList())
+    }
+
+    @Test
+    fun onlyWhatCouldNotBeDeletedStaysOnRecord() {
+        write(File(config, "security.json"), "users")
+        write(File(config, "plugin-config-data/mqtt.json"), "password")
+        mirror().sync(running = true)
+        ConfigMirror.forget(config.parentFile, now = null, phone = null)
+        val plugins = File(shown, "plugin-config-data")
+        assumeTrue("not as root, who may do anything", plugins.setWritable(false) && !Files.isWritable(plugins.toPath()))
+        assertThrows(IOException::class.java) { mirror().leave() }
+        assertTrue(plugins.setWritable(true))
+        // The owner's own, put there since, stays; what the reset could not delete goes now.
+        write(File(shown, "security.json"), "saved users")
+        mirror().leave()
+        assertEquals("saved users", File(shown, "security.json").readText())
+        assertFalse(File(plugins, "mqtt.json").exists())
     }
 
     @Test
@@ -397,7 +427,7 @@ class ConfigMirrorTest {
         val card = shown.parentFile
         val out = File(card.path + "-out")
         assertTrue(card.renameTo(out))
-        ConfigMirror.forget(config.parentFile, now = null)
+        ConfigMirror.forget(config.parentFile, now = null, phone = null)
         write(File(config, "security.json"), "new users")
         assertTrue(out.renameTo(card))
         // Chosen again: the owner's own file is taken in, the old users are not.
@@ -416,6 +446,18 @@ class ConfigMirrorTest {
         File(shown, "security.json").delete()
         assertEquals(listOf("security.json"), mirror().sync(running = false).taken)
         assertFalse(File(config, "security.json").exists())
+    }
+
+    @Test
+    fun anEditThatThePhoneHasTooDoesNotStay() {
+        write(File(config, "security.json"), "users")
+        mirror().sync(running = true)
+        write(File(shown, "security.json"), "edited on a computer")
+        // Taken in, and the app killed before the record said so.
+        write(File(config, "security.json"), "edited on a computer")
+        mirror().leave()
+        assertFalse(File(shown, "security.json").exists())
+        assertEquals("edited on a computer", File(config, "security.json").readText())
     }
 
     @Test
