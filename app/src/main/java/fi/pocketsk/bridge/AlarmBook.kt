@@ -27,6 +27,9 @@ internal class AlarmBook {
         /** The one on the screen and in the notification: the most urgent. */
         val head: Alarm? get() = alarms.firstOrNull()
 
+        /** The one to answer first: the most urgent that still rings here, else the most urgent. */
+        val first: Alarm? get() = alarms.firstOrNull { hush(it) == Hush.NONE } ?: head
+
         /** Where [alarm] is quiet, so the owner knows whether the boat's other screens still sound. */
         fun hush(alarm: Alarm): Hush = when {
             alarm.sound -> when (alarm.id) {

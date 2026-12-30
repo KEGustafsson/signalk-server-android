@@ -609,6 +609,8 @@ class MainActivity : ComponentActivity() {
 
         override fun silenceAlarm(alarm: Alarm) = SignalKService.silence(this@MainActivity, alarm)
 
+        override fun openAlarms() = startActivity(Intent(this@MainActivity, AlarmActivity::class.java))
+
         override fun openFullScreenSettings() = this@MainActivity.openFullScreenSettings()
 
         override fun restartWithLocation() {

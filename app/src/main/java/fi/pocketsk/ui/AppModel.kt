@@ -231,6 +231,8 @@ internal interface AppActions {
     fun askBluetooth()
     /** Silence (or Acknowledge) for the boat's [alarm], as it was shown. */
     fun silenceAlarm(alarm: BridgeProtocol.Alarm)
+    /** The alarm screen: every alarm, and where each is quiet. */
+    fun openAlarms()
     /** The system's page that allows the app full-screen alarms (Android 14 and later). */
     fun openFullScreenSettings()
     /** Stops the server and starts it again from this screen, so its service may take location. */

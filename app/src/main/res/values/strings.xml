@@ -368,8 +368,8 @@
     <string name="alarm_state_warn">Warning</string>
     <string name="alarm_state_alert">Alert</string>
     <plurals name="alarm_more">
-        <item quantity="one">and %1$d more</item>
-        <item quantity="other">and %1$d more</item>
+        <item quantity="one">%1$d more</item>
+        <item quantity="other">%1$d more</item>
     </plurals>
     <string name="alarm_silence">Silence</string>
     <string name="alarm_acknowledge">Acknowledge</string>
@@ -388,7 +388,7 @@
     <string name="alarm_acknowledge_what">Tells the server that it has been seen, and quiets this phone.</string>
     <string name="alarm_silence_here_what">Quiets this phone only: the server does not let this one be silenced.</string>
     <string name="alarm_line">%1$s: %2$s</string>
-    <string name="dock_alarms_title">Alarms</string>
+    <string name="alarm_bar_quiet">quiet on this phone</string>
     <!-- Choosing a version (the setup and the Updates card's Other versions), reinstall -->
     <string name="versions_open">Other versions…</string>
     <string name="versions_close">Hide other versions</string>

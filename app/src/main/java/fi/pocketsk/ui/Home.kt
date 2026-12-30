@@ -3,6 +3,7 @@ package fi.pocketsk.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.Build
+import android.os.SystemClock
 import android.text.format.DateUtils
 import android.text.format.Formatter
 import android.widget.Toast
@@ -37,27 +38,35 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fi.pocketsk.BuildConfig
 import fi.pocketsk.R
 import fi.pocketsk.ServerActions
+import fi.pocketsk.bridge.AlarmBook
+import fi.pocketsk.bridge.BridgeProtocol.Alarm
+import fi.pocketsk.bridge.PhoneAlarm
 import fi.pocketsk.server.ServerState
 import fi.pocketsk.server.ServerUsage
 import java.util.Locale
@@ -79,21 +88,69 @@ internal fun HomeTab(model: AppModel, actions: AppActions, open: (Page) -> Unit)
             TextButton(onClick = actions::openRuntimeChecks) { Text(stringResource(R.string.dock_runtime_checks)) }
         }
     }
-    if (model.alarms.alarms.isNotEmpty()) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-        ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.dock_alarms_title), style = MaterialTheme.typography.titleMedium)
-                AlarmRows(model.alarms, actions::silenceAlarm)
-            }
-        }
-    }
+    AlarmBar(model.alarms, actions)
     StatusRing(model)
     MainAction(model, actions, open)
     AddressCard(model, open)
+}
+
+/**
+ * The boat's alarms in one bar, however many there are, so that the server under it stays in view:
+ * the most urgent that still rings, with its Silence, and how many more there are. Once all are
+ * quiet the bar steps back into the page's own colour. A tap opens the alarm screen, which has
+ * every alarm and says where each is quiet.
+ */
+@Composable
+private fun AlarmBar(view: AlarmBook.View, actions: AppActions) {
+    val alarm = view.first ?: return
+    val more = view.alarms.size - 1
+    val says = listOfNotNull(
+        PhoneAlarm.stateLabel(LocalContext.current, alarm.state),
+        if (view.ring) null else stringResource(R.string.alarm_bar_quiet),
+        if (more > 0) pluralStringResource(R.plurals.alarm_more, more, more) else null,
+    ).joinToString(" · ")
+    // A silenced alarm makes way for the next one that rings, whose button is then under the same
+    // thumb: a second tap meant for the first must not silence one nobody has read.
+    val since = remember(alarm.id) { SystemClock.uptimeMillis() }
+    val silence: (Alarm) -> Unit = { if (SystemClock.uptimeMillis() - since >= READ_MS) actions.silenceAlarm(it) }
+    // Beside a large font's button there is no room for the words: it goes under them.
+    val stacked = LocalDensity.current.fontScale > LARGE_FONT
+    Card(
+        onClick = actions::openAlarms,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (view.ring) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainer,
+        ),
+    ) {
+        Column(modifier = Modifier.padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.heightIn(min = 56.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(AlarmBook.text(alarm), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        says,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (view.ring) Color.Unspecified else MaterialTheme.colorScheme.error,
+                    )
+                }
+                if (!view.ring) {
+                    Icon(
+                        painterResource(R.drawable.ic_chevron),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                } else if (!stacked) {
+                    SilenceButton(alarm, silence)
+                }
+            }
+            if (view.ring && stacked) SilenceButton(alarm, silence, Modifier.fillMaxWidth())
+        }
+    }
 }
 
 /** How the server stands, as the ring's colour. */
@@ -361,6 +418,12 @@ private fun CopyButton(url: String) {
 }
 
 private const val RING_SIZE = 200
+
+/** Above this font setting an alarm's button goes under its words rather than beside them. */
+private const val LARGE_FONT = 1.3f
+
+/** How long an alarm has been in the bar before its button takes a tap. */
+private const val READ_MS = 1_000L
 
 /**
  * The smallest the address shrinks to on one line. In sp, so it grows with the phone's font

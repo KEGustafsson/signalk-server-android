@@ -40,6 +40,17 @@ class AlarmBookTest {
     }
 
     @Test
+    fun theOneToAnswerFirstIsTheMostUrgentThatStillRings() {
+        assertEquals(anchor, book.update(listOf(engine, anchor)).first)
+        book.silence("a", Alarm.SILENCE)
+        assertEquals(engine, book.view().first)
+        // None rings any more: the most urgent again.
+        book.silence("e", Alarm.SILENCE)
+        assertEquals(anchor, book.view().first)
+        assertNull(book.clear().first)
+    }
+
+    @Test
     fun aSilenceTheServerNeverShowedIsUnconfirmedAndOneItTookIsNot() {
         book.update(listOf(anchor, engine))
         book.silence("a", "silence")
