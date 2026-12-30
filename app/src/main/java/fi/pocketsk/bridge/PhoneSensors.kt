@@ -133,7 +133,16 @@ internal class PhoneSensors(context: Context, private val send: (String) -> Unit
     private var cellularHzOn = BridgeProtocol.CELLULAR_DEFAULT_HZ
     private var toldNoCellular = false
 
-    private val gnssListener = LocationListenerCompat { location -> gnss(location) }
+    private val gnssListener = object : LocationListenerCompat {
+        override fun onLocationChanged(location: Location) = gnss(location)
+
+        /** Location switched off in the phone's settings: the last position is no longer the boat's. */
+        override fun onProviderDisabled(provider: String) {
+            if (!gnssOn || Readings.SRC_GNSS !in published.values) return
+            note("gnss: location was turned off in the phone's settings: no position until it is on again")
+            clear(Readings.SRC_GNSS)
+        }
+    }
 
     private val gnssStatus = object : GnssStatusCompat.Callback() {
         override fun onSatelliteStatusChanged(status: GnssStatusCompat) {

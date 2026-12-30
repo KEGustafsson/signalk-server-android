@@ -210,6 +210,8 @@ class SignalKService : Service() {
         getSystemService(NotificationManager::class.java)?.cancel(ALERT_ID)
         acquireLocks()
         address = LanAddress.ofThisPhone()
+        main.removeCallbacks(lookAgain)
+        main.postDelayed(lookAgain, ADDRESS_POLL_MS)
         bridge.start()
         supervisor.start(rollbackFirst)
     }
@@ -321,6 +323,19 @@ class SignalKService : Service() {
         // Taken again, not kept: a lock taken on the network that went away does not carry over.
         multicastLock?.let { if (it.isHeld) it.release() }
         multicastLock?.acquire()
+        lookUpAddress()
+    }
+
+    /** Android tells an app of the networks the phone joins, and nothing of its own hotspot: the address is looked up now and then. */
+    private val lookAgain = object : Runnable {
+        override fun run() {
+            if (!foreground) return
+            lookUpAddress()
+            main.postDelayed(this, ADDRESS_POLL_MS)
+        }
+    }
+
+    private fun lookUpAddress() {
         val now = LanAddress.ofThisPhone()
         if (now != address) {
             address = now
@@ -484,6 +499,9 @@ class SignalKService : Service() {
 
         /** Shortest time between two notification updates; the shade cannot show more anyway. */
         private const val NOTIFY_GAP_MS = 250L
+
+        /** How often the phone's address is looked up while the server runs. */
+        private const val ADDRESS_POLL_MS = 60_000L
 
         private fun intent(context: Context, action: String) = Intent(context, SignalKService::class.java).setAction(action)
 

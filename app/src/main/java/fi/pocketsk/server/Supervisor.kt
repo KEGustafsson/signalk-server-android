@@ -95,14 +95,6 @@ internal class Supervisor(
     private var gate: HealthGate? = null
     private var gateFor: String? = null
 
-    /**
-     * Whether the gate's version has been spawned since its gate opened: its clock starts at that
-     * first spawn, not when the gate opened, since a run may wait first (a backup being restored,
-     * which npm can take minutes over, or a card) and a server that has not started yet cannot be
-     * blamed for not answering.
-     */
-    private var gateRan = false
-
     private var rollbackFirst = false
     private var gateFailure: String? = null
 
@@ -313,10 +305,7 @@ internal class Supervisor(
             synchronized(this) {
                 node = n
                 runSlot = slot
-                if (trial && gateFor == version && !gateRan) {
-                    gate = HealthGate(promotedAt = startedAt)
-                    gateRan = true
-                }
+                if (trial && gateFor == version) gate?.started(startedAt)
                 // A stop or restart that came while this was spawning found no node to signal.
                 if (ask != Ask.NONE) {
                     publish(ServerState.Stopping)
@@ -352,7 +341,10 @@ internal class Supervisor(
                     if (whole) "" else " (no process group: anything it started may still run)",
             )
             when (why) {
-                Ask.STOP, Ask.RESTART -> continue
+                Ask.STOP, Ask.RESTART -> {
+                    synchronized(this) { gate?.asked() }
+                    continue
+                }
                 Ask.ROLLBACK -> {
                     if (rollBackBad(version, synchronized(this) { gateFailure } ?: "failed after its update")) continue
                     // Nothing to roll back to: the restart policy's from here, as below for a
@@ -485,9 +477,8 @@ internal class Supervisor(
             return false
         }
         if (gateFor != version) {
-            gate = HealthGate(promotedAt = SystemClock.elapsedRealtime())
+            gate = HealthGate()
             gateFor = version
-            gateRan = false
         }
         true
     }

@@ -7,7 +7,7 @@ import org.junit.Test
 /** The promotion health gate of PLAN §5.2: answer within 90 s, and no crash loop for 5 min. */
 class HealthGateTest {
     private val t0 = 1_000_000L
-    private fun gate() = HealthGate(promotedAt = t0)
+    private fun gate() = HealthGate().also { it.started(t0) }
     private fun s(seconds: Long) = t0 + seconds * 1_000
 
     @Test
@@ -23,6 +23,37 @@ class HealthGateTest {
         gate.crashed(s(401))
         gate.crashed(s(402))
         assertEquals(Verdict.HEALTHY, gate.verdict(s(403)))
+    }
+
+    @Test
+    fun aRestartAskedForBeforeTheFirstAnswerGivesTheNextRunTheWholeTime() {
+        val gate = gate()
+        gate.asked()
+        gate.started(s(80))
+        assertEquals(Verdict.PENDING, gate.verdict(s(170)))
+        assertEquals(Verdict.FAILED, gate.verdict(s(171)))
+    }
+
+    @Test
+    fun onceItHasAnsweredARestartChangesNothing() {
+        val gate = gate()
+        gate.answered(s(30))
+        gate.asked()
+        gate.started(s(200))
+        assertEquals(Verdict.HEALTHY, gate.verdict(s(301)))
+    }
+
+    @Test
+    fun aRunAfterACrashHasNoMoreTimeThanTheFirst() {
+        val gate = gate()
+        gate.crashed(s(40))
+        gate.started(s(45))
+        assertEquals(Verdict.FAILED, gate.verdict(s(91)))
+    }
+
+    @Test
+    fun beforeItsFirstRunNothingIsDecided() {
+        assertEquals(Verdict.PENDING, HealthGate().verdict(s(1_000)))
     }
 
     @Test
@@ -55,7 +86,7 @@ class HealthGateTest {
 
     @Test
     fun crashesFurtherApartThanTheWindowDoNotAddUp() {
-        val gate = HealthGate(promotedAt = t0, openMs = 20 * 60_000L)
+        val gate = HealthGate(openMs = 20 * 60_000L).also { it.started(t0) }
         gate.answered(s(10))
         gate.crashed(s(20))
         gate.crashed(s(200))
