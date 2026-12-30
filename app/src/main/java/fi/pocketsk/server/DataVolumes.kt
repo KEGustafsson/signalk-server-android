@@ -78,7 +78,8 @@ internal object DataVolumes {
      * The places the data can be in give up their copies of the settings files, the users and the
      * plugins' passwords among them, all but the one it is in [now]; after a reset the [edited] ones
      * too ([ConfigMirror.leave]). Every place is tried before the first failure is thrown; what is
-     * left is tried again at the next start. Under [DataStore.LOCK].
+     * left is tried again at the next start, the edited ones by the next reset. Under
+     * [DataStore.LOCK].
      */
     @Throws(IOException::class)
     fun leaveOthers(context: Context, runtime: NodeRuntime, now: File?, edited: Boolean = false, note: (String) -> Unit) {

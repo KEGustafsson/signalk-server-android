@@ -46,7 +46,7 @@ internal class ConfigMirror(
     private val readme: String,
     private val note: (String) -> Unit,
 ) {
-    /** The record of copies that are being deleted ([leave]), until the last has gone. */
+    /** The record of copies that have to go ([leave]), until the last has gone. */
     private val leaving = File(list.path + LEAVING)
 
     /**
@@ -65,8 +65,12 @@ internal class ConfigMirror(
      */
     @Throws(IOException::class)
     fun sync(running: Boolean, ours: Set<String> = emptySet()): Result {
-        // Chosen again before its old copies had gone: they are not the computer's edits.
-        if (leaving.isFile) leave()
+        // Chosen again before its old copies had gone: they are not the computer's edits. What is
+        // left then is, and is taken in below.
+        if (leaving.isFile) {
+            leave()
+            Files.deleteIfExists(leaving.toPath())
+        }
         Files.createDirectories(root.toPath())
         Files.createDirectories(File(root, DataStore.PLUGIN_DATA).toPath())
         sweep(configDir)
@@ -137,25 +141,22 @@ internal class ConfigMirror(
     /**
      * The data has gone from [root] to another place, and the copies go too: a card given away must
      * not take the server's users and the plugins' passwords along. A copy the computer changed is
-     * the owner's and stays, and so does everything in a place this phone has no [list] of, a card
-     * of another phone's among them. In a place that is [mine] alone, the phone's shared storage, the
-     * record of an earlier version of the app ([MANIFEST]) counts too.
+     * the owner's and stays, but in a reset the [edited] ones go as well, or an old `security.json`
+     * would bring the old users back once the place is chosen again. What no record names is not
+     * ours and stays whatever happens: the owner's own files, and a card of another phone's. In a
+     * place that is [mine] alone, the phone's shared storage, the record of an earlier version of the
+     * app ([MANIFEST]) counts too.
      *
-     * After a reset the [edited] ones go as well, or an old `security.json` would bring the old users
-     * back once the place is chosen again; and where the place is [mine], those no record names.
-     *
-     * What has to go is written down first ([leaving]) and the record taken away: with it and without
-     * the copies, the next sync here would take them for files deleted on the computer, and delete
-     * the phone's. It is forgotten last, so what a card pulled out, a kill or one file cut short is
-     * finished the next time.
+     * The record is set aside first ([leaving]): in its place and without the copies, the next sync
+     * here would take them for files deleted on the computer, and delete the phone's. It goes with
+     * the last copy, so what a card pulled out, a kill or one file cut short is finished the next
+     * time, and a reset knows of the edited ones that stayed.
      */
     @Throws(IOException::class)
     fun leave(mine: Boolean = false, edited: Boolean = false) {
         val earlier = File(root, MANIFEST)
-        val record = listOf(leaving, list, earlier).firstOrNull { it.isFile && (it != earlier || mine) }
-        val going = record?.let(::read).orEmpty().toSortedMap()
-        if (edited) for (rel in going.keys.toSet() + if (mine) files(root, phone = false) else emptyList()) going[rel] = WHATEVER
-        if (record == null && going.isEmpty()) return
+        val record = listOf(leaving, list, earlier).firstOrNull { it.isFile && (it != earlier || mine) } ?: return
+        val going = read(record)
         write(leaving, going)
         Files.deleteIfExists(list.toPath())
         if (mine) Files.deleteIfExists(earlier.toPath())
@@ -168,12 +169,17 @@ internal class ConfigMirror(
                 failed = failed ?: e
             }
         }
-        for ((rel, sum) in going) delete(File(root, rel)) { f -> digest(f)?.let { it == sum || sum == WHATEVER } == true }
+        for ((rel, sum) in going) {
+            delete(File(root, rel)) { if (edited) isFile(it) else digest(it) == sum }
+            // A copy that was being written when the app was killed.
+            delete(File(root, rel + PART), ::isFile)
+        }
         delete(File(root, README)) { it.isFile && it.readText() == readme }
         failed?.let { throw it }
         // The card is out, and the copies on it with it; a folder thrown away has none left.
         if (root.parentFile?.isDirectory != true) throw IOException("$root is not there any more")
-        Files.delete(leaving.toPath())
+        val stay = going.filterKeys { isFile(File(root, it)) }
+        if (stay.isEmpty()) Files.delete(leaving.toPath()) else write(leaving, stay)
     }
 
     /**
@@ -185,7 +191,7 @@ internal class ConfigMirror(
         fun scan(d: File, prefix: String) {
             for (f in d.listFiles().orEmpty()) {
                 val name = f.name
-                if (!Files.isRegularFile(f.toPath(), LinkOption.NOFOLLOW_LINKS) || !mirrored(name, phone)) continue
+                if (!isFile(f) || !mirrored(name, phone)) continue
                 if (tooBig(f)) {
                     note("${prefix + name} is over ${MAX_BYTES / MB} MB and is not copied to the USB folder")
                     continue
@@ -246,12 +252,13 @@ internal class ConfigMirror(
             '\u0000' !in name && mirrored(name, phone = false)
     }
 
-    private fun other(f: File): Boolean =
-        Files.exists(f.toPath(), LinkOption.NOFOLLOW_LINKS) && !Files.isRegularFile(f.toPath(), LinkOption.NOFOLLOW_LINKS)
+    private fun isFile(f: File): Boolean = Files.isRegularFile(f.toPath(), LinkOption.NOFOLLOW_LINKS)
+
+    private fun other(f: File): Boolean = Files.exists(f.toPath(), LinkOption.NOFOLLOW_LINKS) && !isFile(f)
 
     /** [f]'s SHA-256 in hex, or null when it is not there. */
     private fun digest(f: File): String? {
-        if (!Files.isRegularFile(f.toPath(), LinkOption.NOFOLLOW_LINKS)) return null
+        if (!isFile(f)) return null
         return f.inputStream().use { it.sha256() }
     }
 
@@ -284,9 +291,6 @@ internal class ConfigMirror(
         /** The records' folder, beside `.signalk`: kept out of backups with it. */
         private const val LISTS = ".pocketsk-copies"
         private const val LEAVING = ".leaving"
-
-        /** In place of a digest: the copy goes whatever is in it. */
-        private const val WHATEVER = "*"
 
         /** The record of [root]'s copies, a file of its own for each place, in the app's [home]. A card's path has its UUID. */
         fun listFor(home: File, root: File): File = File(File(home, LISTS), root.path.trim('/').replace('/', '_'))

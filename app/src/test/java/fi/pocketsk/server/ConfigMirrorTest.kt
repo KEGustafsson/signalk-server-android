@@ -340,35 +340,47 @@ class ConfigMirrorTest {
         assertEquals("changed on the computer", File(shown, "settings.json").readText())
     }
 
-    @Test
-    fun afterAResetTheEditedCopiesGoTooAlsoWhenACardWasOut() {
+    /** [shown] left with one copy of its two edited on a computer, and a file of the owner's own. */
+    private fun leftWithAnEdit() {
         write(File(config, "security.json"), "users")
         write(File(config, "plugin-config-data/mqtt.json"), "password")
         mirror().sync(running = true)
         write(File(shown, "security.json"), "edited on a computer")
-        val card = shown.parentFile
-        val out = File(card.path + "-out")
-        assertTrue(card.renameTo(out))
-        assertThrows(IOException::class.java) { mirror().leave(edited = true) }
-        assertTrue(out.renameTo(card))
-        // The next start finishes what the reset began.
+        write(File(shown, "notes.txt"), "the owner's own")
         mirror().leave()
-        assertFalse(File(shown, "security.json").exists())
+        mirror().leave()
+        assertEquals("edited on a computer", File(shown, "security.json").readText())
         assertFalse(File(shown, "plugin-config-data/mqtt.json").exists())
+    }
+
+    @Test
+    fun aResetTakesTheEditedCopiesAsWellAndNothingElse() {
+        leftWithAnEdit()
+        mirror().leave(edited = true)
+        assertFalse(File(shown, "security.json").exists())
+        assertEquals("the owner's own", File(shown, "notes.txt").readText())
         assertEquals("no record is left", emptyList<File>(), list.parentFile.listFiles().orEmpty().toList())
     }
 
     @Test
-    fun afterAResetThePhonesOwnFolderKeepsNoneWithoutARecordEither() {
-        write(File(shown, "security.json"), "edited, and left when the data went to a card")
-        write(File(shown, "charts/bay.mbtiles"), "tiles")
-        mirror().leave(mine = true)
-        assertTrue("only a reset may", File(shown, "security.json").exists())
-        mirror().leave(edited = true)
-        assertTrue("and not on a card, which may be another phone's", File(shown, "security.json").exists())
-        mirror().leave(mine = true, edited = true)
-        assertFalse(File(shown, "security.json").exists())
-        assertEquals("tiles", File(shown, "charts/bay.mbtiles").readText())
+    fun anEditThatStayedIsTakenInOnceThePlaceIsChosenAgain() {
+        leftWithAnEdit()
+        assertEquals(listOf("notes.txt", "security.json"), mirror().sync(running = false).taken)
+        assertEquals("edited on a computer", File(config, "security.json").readText())
+        assertEquals("one record, of a place in use", listOf(list), list.parentFile.listFiles().orEmpty().toList())
+        // A copy like any other from now on: deleted on the computer, it goes from the phone.
+        File(shown, "security.json").delete()
+        assertEquals(listOf("security.json"), mirror().sync(running = false).taken)
+        assertFalse(File(config, "security.json").exists())
+    }
+
+    @Test
+    fun aCopyHalfWrittenWhenTheAppWasKilledGoesToo() {
+        write(File(config, "security.json"), "users")
+        mirror().sync(running = true)
+        write(File(shown, "security.json.pocketsk-part"), "use")
+        mirror().leave()
+        assertEquals(emptyList<String>(), shown.walk().filter { it.isFile }.map { it.name }.toList())
     }
 
     @Test
