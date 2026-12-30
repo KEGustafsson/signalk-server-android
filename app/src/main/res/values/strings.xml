@@ -1,7 +1,9 @@
 <resources>
-    <string name="app_name">Signal K Server</string>
+    <!-- The app's own name, which says that it is not the Signal K project's. The server it installs is Signal K Server. -->
+    <string name="app_name">Signal K Server - Community</string>
 
     <string name="no_browser">No browser to open %1$s</string>
+    <string name="no_file_picker">This phone has no app to choose files with. Turn on its Files app, or install one.</string>
 
     <!-- Setup wizard (docs/PLAN.md §5.3) -->
     <string name="setup_title">Set up Signal K Server</string>
@@ -10,7 +12,7 @@
     <string name="setup_back">Back</string>
     <string name="setup_retry">Try again</string>
     <string name="setup_welcome_title">Welcome</string>
-    <string name="setup_welcome_text">This phone will run the real Signal K Server, the same one a Raspberry Pi runs. The app downloads it from the internet now, about 90 MB, so it needs a connection: Wi-Fi is best, and mobile data works too. Once installed, the server runs without it.</string>
+    <string name="setup_welcome_text">This phone will run the real Signal K Server, the same one a Raspberry Pi runs. The app downloads it from the internet now, about 90 MB, so it needs a connection: Wi-Fi is best, and mobile data works too. Once installed, the server runs without it. It takes about 500 MB of the phone\'s storage.</string>
     <string name="setup_version_title">Which version</string>
     <string name="setup_version_loading">Looking up the versions…</string>
     <string name="setup_version_latest">Signal K Server %1$s is the latest release.</string>
@@ -24,7 +26,7 @@
     <string name="install_file_gone">the file picked is no longer there; pick it again</string>
     <!-- Why an install failed: each follows "The install failed:". -->
     <string name="install_no_folder">the phone\'s storage could not be written to</string>
-    <string name="install_slow">it took too long (over %1$d min); try again on a faster connection</string>
+    <string name="install_slow">it was not done within %1$d min: check the phone\'s internet connection, then try again</string>
     <string name="install_npm_failed">npm, which installs it, stopped with error %1$d</string>
     <string name="install_not_server">what was downloaded is not Signal K Server</string>
     <string name="install_old_run">the server is still stopping; try again in a moment</string>
@@ -39,12 +41,14 @@
     <string name="setup_install_title">Installing</string>
     <string name="setup_install_preparing">Getting ready…</string>
     <string name="setup_install_npm">Downloading and installing Signal K Server. This takes a few minutes…</string>
+    <string name="stay_in_app">Keep the app open until it is done: Android stops it when it is out of sight. The screen stays on meanwhile.</string>
     <string name="setup_install_verifying">Checking that the new server starts…</string>
     <string name="setup_install_done">Signal K Server %1$s is installed.</string>
     <string name="setup_install_failed">The install failed: %1$s</string>
     <string name="setup_install_not_running">The install is not running: it could not begin while something else was under way, or it stopped when the app was closed. Go back and install again.</string>
     <string name="setup_permissions_title">What the server needs</string>
-    <string name="setup_permissions_text">Notifications show that the server runs and warn when it has trouble. Nearby devices lets tablets and plotters on the boat\'s network reach it; without it only this phone can. An unrestricted battery keeps Android from stopping the server overnight.</string>
+    <string name="setup_permissions_text">Notifications show that the server runs and warn when it has trouble. An unrestricted battery keeps Android from stopping the server overnight.</string>
+    <string name="setup_permissions_nearby">Nearby devices lets tablets and plotters on the boat\'s network reach the server; without it only this phone can.</string>
     <string name="setup_done_title">Ready</string>
     <string name="setup_done_text">Start the server now. Once it runs, tap Open the admin UI and create your admin user there first: until then, anyone on the boat\'s network can change the server. Plugins and webapps are installed there too, as on any Signal K server.</string>
     <string name="setup_done_start">Start the server</string>
@@ -57,11 +61,11 @@
     <string name="perm_granted">Allowed</string>
     <string name="perm_not_granted">Not allowed</string>
     <string name="perm_location">Precise location (the phone\'s GPS)</string>
-    <string name="perm_location_why">Gives Signal K this phone\'s position, speed and course. Only while the server runs; never asked for in the background.</string>
+    <string name="perm_location_why">This app collects location data to show the boat\'s position, speed and course on charts and instruments, even when the app is closed or not in use, for as long as the server runs. Every device connected to the server can see it.</string>
     <string name="perm_location_allow">Allow location</string>
     <string name="perm_battery">Unrestricted battery</string>
     <string name="perm_battery_why_app">In the page that opens, tap Battery (App battery usage on some phones), then choose Unrestricted.</string>
-    <string name="perm_battery_why_list">In the list that opens, choose All apps, then Signal K Server, then Don\'t optimise.</string>
+    <string name="perm_battery_why_list">In the list that opens, choose All apps, then Signal K Server - Community, then Don\'t optimise.</string>
     <string name="perm_battery_open">Open the setting</string>
     <string name="perm_battery_none">This phone has no battery optimisation settings to open</string>
     <string name="perm_full_screen">Full-screen alarms</string>
@@ -221,7 +225,7 @@
     <string name="dock_log_none_match">No recent line matches</string>
     <string name="dock_log_share">Share diagnostics</string>
     <string name="dock_log_share_why">A zip of the server\'s log, the last install\'s log, the app\'s own settings and the phone\'s model, for whoever helps you. The server\'s settings, security and the plugins\' settings files stay out. The logs hold whatever the server, the installer and the plugins printed: read them before posting the zip in public.</string>
-    <string name="dock_log_share_subject">Signal K Server app %1$s diagnostics</string>
+    <string name="dock_log_share_subject">Signal K Server - Community %1$s diagnostics</string>
     <string name="dock_log_share_failed">Could not write the diagnostics: %1$s</string>
     <string name="dock_log_share_none">No app to share the diagnostics with</string>
     <string name="dock_app_version">App %1$s (%2$s)</string>
@@ -316,7 +320,7 @@
     <string name="server_waiting">Stopped (%1$s); starting again in %2$d s</string>
     <string name="server_storage_waiting">Waiting for %1$s, where the server\'s data is</string>
     <string name="server_storage_phone">the phone\'s shared storage</string>
-    <string name="data_readme">The Signal K server\'s .signalk folder (Signal K Server for Android)\n\nThis is the server\'s configuration folder, as /home/node/.signalk is on a Linux box.\n\nThe folders here (charts, serverstate, applicationData, logs, and each plugin\'s data in plugin-config-data) are the server\'s own: what you copy in, the server sees at once.\n\nThe files directly here and in plugin-config-data (settings.json, security.json, the SSL key and certificate, the plugins\' settings) are copies of the server\'s, brought up to date every 30 seconds while it runs. A copy you change, add or delete goes into the server when it next starts: stop and start it in the Signal K Server app, or restart it from the admin UI. Until then the server\'s own changes to that file do not overwrite yours. Deleting security.json and restarting the server resets its users and passwords, as on a Linux box.\n\nnode_modules, the installed plugins and webapps, is not here: Android runs code only from the app\'s private storage. Install and remove them in the admin UI\'s App Store.\n\nsecurity.json holds the server\'s users and the key its logins are signed with: anyone who can open this folder can read it.\n</string>
+    <string name="data_readme">The Signal K server\'s .signalk folder, kept by the app Signal K Server - Community\n\nThis is the server\'s configuration folder, as /home/node/.signalk is on a Linux box.\n\nThe folders here (charts, serverstate, applicationData, logs, and each plugin\'s data in plugin-config-data) are the server\'s own: what you copy in, the server sees at once.\n\nThe files directly here and in plugin-config-data (settings.json, security.json, the SSL key and certificate, the plugins\' settings) are copies of the server\'s, brought up to date every 30 seconds while it runs. A copy you change, add or delete goes into the server when it next starts: stop and start it in the app, or restart it from the admin UI. Until then the server\'s own changes to that file do not overwrite yours. Deleting security.json and restarting the server resets its users and passwords, as on a Linux box.\n\nnode_modules, the installed plugins and webapps, is not here: Android runs code only from the app\'s private storage. Install and remove them in the admin UI\'s App Store.\n\nsecurity.json holds the server\'s users and the key its logins are signed with: anyone who can open this folder can read it.\n</string>
     <string name="server_storage_moving">Moving the server\'s data to %1$s</string>
     <string name="server_storage_moving_phone">Moving the server\'s data to the phone</string>
     <string name="server_stopping">Stopping…</string>
@@ -352,6 +356,7 @@
     <string name="failure_npm_unreadable">npm\'s answer could not be read. It said: %1$s</string>
     <string name="failure_npm_silent">npm gave no answer</string>
     <string name="failure_npm_no_space">the phone is out of storage space</string>
+    <string name="failure_npm_untrusted">the connection cannot be trusted: check the phone\'s date and time, and whether the Wi-Fi wants you to sign in first</string>
 
     <!-- SignalKClient failure details -->
     <string name="signalk_http">HTTP %1$d</string>
@@ -362,14 +367,16 @@
     <!-- The boat's alarms (PhoneAlarm, AlarmActivity) -->
     <string name="alarm_channel">Boat alarms</string>
     <string name="alarm_channel_description">The boat\'s alarms from Signal K, such as an anchor alarm. The alarm sound is the phone\'s own alarm sound, on the alarm volume.</string>
+    <string name="alarm_channel_loud">Boat alarms after an automatic start</string>
+    <string name="alarm_channel_loud_description">The same alarms, with the sound here: when the server started with the phone, Android lets the app itself play none until it is opened.</string>
     <string name="alarm_title">%1$s on board</string>
     <string name="alarm_state_emergency">Emergency</string>
     <string name="alarm_state_alarm">Alarm</string>
     <string name="alarm_state_warn">Warning</string>
     <string name="alarm_state_alert">Alert</string>
     <plurals name="alarm_more">
-        <item quantity="one">and %1$d more</item>
-        <item quantity="other">and %1$d more</item>
+        <item quantity="one">%1$d more</item>
+        <item quantity="other">%1$d more</item>
     </plurals>
     <string name="alarm_silence">Silence</string>
     <string name="alarm_acknowledge">Acknowledge</string>
@@ -388,7 +395,7 @@
     <string name="alarm_acknowledge_what">Tells the server that it has been seen, and quiets this phone.</string>
     <string name="alarm_silence_here_what">Quiets this phone only: the server does not let this one be silenced.</string>
     <string name="alarm_line">%1$s: %2$s</string>
-    <string name="dock_alarms_title">Alarms</string>
+    <string name="alarm_bar_quiet">quiet on this phone</string>
     <!-- Choosing a version (the setup and the Updates card's Other versions), reinstall -->
     <string name="versions_open">Other versions…</string>
     <string name="versions_close">Hide other versions</string>
@@ -470,6 +477,7 @@
     <string name="reach_copy">Copy the address</string>
     <string name="reach_copied">Address copied</string>
     <string name="reach_no_network">The phone is on no network the boat can reach it on: join the boat\'s Wi-Fi or turn on the hotspot.</string>
+    <string name="reach_not_allowed">Nearby devices is not allowed for the app, so only this phone reaches the server. Allow it under Phone, Permissions.</string>
     <string name="reach_phone_only">Only this phone reaches the server: tablets and plotters on board cannot.</string>
 
     <!-- Devices tab. -->
@@ -480,6 +488,8 @@
     <string name="sensors_summary_no_gps">GPS not allowed</string>
     <string name="sensors_summary_no_gps_now">The GPS is not reaching Signal K</string>
     <string name="level_title">Level the phone</string>
+    <string name="level_done">Levelled: heel and pitch read zero as the phone sits now.</string>
+    <string name="level_not_done">Not levelled: the phone\'s heel and pitch are not being read. They are off in the bridge plugin\'s settings or in Battery saver, or the phone has no sensor for them.</string>
     <string name="level_needs_server">The server has to be running to level.</string>
     <string name="bridge_settings_title">Settings in the admin UI</string>
     <string name="bridge_settings_sensors">Which sensors are sent, how often, and which way the phone points on the boat.</string>

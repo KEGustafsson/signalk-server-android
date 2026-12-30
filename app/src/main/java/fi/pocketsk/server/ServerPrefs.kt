@@ -1,6 +1,7 @@
 package fi.pocketsk.server
 
 import android.content.Context
+import android.provider.Settings
 import androidx.core.content.edit
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
@@ -15,8 +16,20 @@ import kotlin.reflect.KProperty
 internal class ServerPrefs(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
-    /** Started by someone and not stopped since. */
-    var running by flag(RUNNING)
+    /**
+     * Started by someone and not stopped since, in this run of the phone ([runs]): a server that did
+     * not come back when the phone restarted, autostart being off, is not running any more, and an
+     * update of the app weeks later must not start it, on whatever network the phone is then.
+     */
+    var running: Boolean
+        get() = runs(prefs.getBoolean(RUNNING, false), if (prefs.contains(RAN_IN_BOOT)) prefs.getInt(RAN_IN_BOOT, 0) else null, boot)
+        set(value) = prefs.edit {
+            putBoolean(RUNNING, value)
+            putInt(RAN_IN_BOOT, boot)
+        }
+
+    /** How many times the phone has started: this tells one run of it from the next. */
+    private val boot by lazy { Settings.Global.getInt(context.applicationContext.contentResolver, Settings.Global.BOOT_COUNT, 0) }
 
     /** The setup wizard has been finished once; the Dock comes first from then on. */
     var setupDone by flag(SETUP_DONE)
@@ -105,23 +118,30 @@ internal class ServerPrefs(context: Context) {
         override fun setValue(thisRef: ServerPrefs, property: KProperty<*>, value: Boolean) = prefs.edit { putBoolean(key, value) }
     }
 
-    private companion object {
-        /** Process-wide: the installer's thread and the supervisor's each hold their own ServerPrefs. */
-        val GATE_LOCK = Any()
+    companion object {
+        /**
+         * Whether a server that was [started] in the phone's run [inBoot] is running in its run [boot].
+         * One started by an earlier version of the app did not say in which: it counts as running.
+         */
+        fun runs(started: Boolean, inBoot: Int?, boot: Int): Boolean = started && (inBoot == null || inBoot == boot)
 
-        const val FILE = "server"
-        const val RUNNING = "running"
-        const val AUTOSTART = "autostart"
-        const val LAN_ACCESS = "lan_access"
-        const val APP_UPDATE_CHECKS = "app_update_checks"
-        const val SETUP_DONE = "setup_done"
-        const val SETTING_UP = "setting_up"
-        const val LOCATION_ASKED = "location_asked"
-        const val BLUETOOTH_ASKED = "bluetooth_asked"
-        const val BLUETOOTH_SCAN_ASKED = "bluetooth_scan_asked"
-        const val PERMISSIONS_ASKED = "permissions_asked"
-        const val GATE_VERSION = "gate_version"
-        const val DATA_VOLUME = "data_volume"
-        const val DATA_VOLUME_NAME = "data_volume_name"
+        /** Process-wide: the installer's thread and the supervisor's each hold their own ServerPrefs. */
+        private val GATE_LOCK = Any()
+
+        private const val FILE = "server"
+        private const val RUNNING = "running"
+        private const val RAN_IN_BOOT = "ran_in_boot"
+        private const val AUTOSTART = "autostart"
+        private const val LAN_ACCESS = "lan_access"
+        private const val APP_UPDATE_CHECKS = "app_update_checks"
+        private const val SETUP_DONE = "setup_done"
+        private const val SETTING_UP = "setting_up"
+        private const val LOCATION_ASKED = "location_asked"
+        private const val BLUETOOTH_ASKED = "bluetooth_asked"
+        private const val BLUETOOTH_SCAN_ASKED = "bluetooth_scan_asked"
+        private const val PERMISSIONS_ASKED = "permissions_asked"
+        private const val GATE_VERSION = "gate_version"
+        private const val DATA_VOLUME = "data_volume"
+        private const val DATA_VOLUME_NAME = "data_volume_name"
     }
 }

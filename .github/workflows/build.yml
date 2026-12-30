@@ -290,7 +290,7 @@ jobs:
           gh release create "v$VERSION" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$COMMIT" \
-            --title "Signal K Server for Android $VERSION" \
+            --title "Signal K Server - Community $VERSION" \
             --notes-file release-notes.md \
             "SignalKServer-$VERSION.apk" \
             "SignalKServer-$VERSION.apk.sha256" \

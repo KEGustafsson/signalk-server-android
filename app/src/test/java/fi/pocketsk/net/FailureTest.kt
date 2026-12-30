@@ -60,6 +60,10 @@ class FailureTest {
         assertEquals(Phrase.Words(R.string.failure_npm_no_answer), Failure.npmPhrase("npm error code ETIMEDOUT"))
         assertEquals(Phrase.Words(R.string.failure_npm_no_route), Failure.npmPhrase("npm error code ENETUNREACH"))
         assertEquals(Phrase.Words(R.string.failure_npm_no_space), Failure.npmPhrase("npm error code ENOSPC"))
+        assertEquals(Phrase.Words(R.string.failure_npm_no_space), Failure.npmPhrase("npm warn tar TAR_ENTRY_ERROR ENOSPC: no space left on device, write"))
+        for (code in listOf("CERT_NOT_YET_VALID", "CERT_HAS_EXPIRED", "ERR_TLS_CERT_ALTNAME_INVALID", "SELF_SIGNED_CERT_IN_CHAIN")) {
+            assertEquals(Phrase.Words(R.string.failure_npm_untrusted), Failure.npmPhrase("npm error code $code"))
+        }
         assertEquals(null, Failure.npmPhrase("npm error code E404"))
         assertEquals(null, Failure.npmPhrase("npm error errno ENOTFOUND"))
         assertEquals(null, Failure.npmPhrase("added 758 packages in 3m"))

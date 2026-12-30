@@ -69,6 +69,8 @@ internal fun SetupScreen(model: AppModel, actions: AppActions, installed: Boolea
             )
             SetupStep.PERMISSIONS -> Section(stringResource(R.string.setup_permissions_title)) {
                 Text(stringResource(R.string.setup_permissions_text))
+                // Android 17 asks for it; before, nothing has to be allowed for the boat's network.
+                if (model.permissions.localNetwork != null) Text(stringResource(R.string.setup_permissions_nearby))
                 PermissionRows(model.permissions, actions)
                 Button(onClick = { step = SetupStep.DONE }) { Text(stringResource(R.string.setup_next)) }
             }
@@ -146,6 +148,7 @@ private fun InstallPage(model: AppModel, onBack: () -> Unit, onNext: () -> Unit)
                 },
             )
         }
+        if (model.needsApp) Note(stringResource(R.string.stay_in_app))
         installTail(state).takeIf { it.isNotEmpty() }?.let { LogText(it.lines().takeLast(TAIL_LINES).joinToString("\n")) }
         when {
             model.installing -> Unit

@@ -16,13 +16,13 @@ import java.util.Locale
  * is kept out of backups and device transfer like the rest (data_extraction_rules.xml). What a
  * plugin chooses to print is its own business, as on any Signal K server.
  */
-internal class ServerLog(dir: File) {
+internal class ServerLog(dir: File, private val now: () -> Long = { System.nanoTime() / 1_000_000 }) {
     private val ring = LogRing()
     private val files = LogFiles(dir)
     private val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.ROOT)
 
-    /** True once a write to disk has failed (a full disk); said once in the ring, then not again. */
-    private var filesFailed = false
+    /** When a write to disk last failed (a full disk), monotonic; null while the file takes the lines. */
+    private var filesFailed: Long? = null
 
     /** Told after every line, on the thread that added it. */
     @Volatile var listener: (() -> Unit)? = null
@@ -43,16 +43,26 @@ internal class ServerLog(dir: File) {
         synchronized(this) {
             val line = "${stamp.format(Date())}  $text"
             ring.add(line)
-            if (!filesFailed) {
+            // After a failure the file is left alone for a while, then tried again: room may have been made.
+            val failed = filesFailed
+            if (failed == null || now() - failed >= RETRY_MS) {
                 try {
+                    if (failed != null) files.append("${stamp.format(Date())}  [pocketsk] the log file could not be written for a while: lines are missing here")
                     files.append(line)
+                    filesFailed = null
                 } catch (e: IOException) {
-                    filesFailed = true
+                    // Said when it begins, not at every try.
+                    if (failed == null) ring.add("${stamp.format(Date())}  [pocketsk] the log file cannot be written now, only the log on the screen: $e")
+                    filesFailed = now()
                     files.close()
-                    ring.add("${stamp.format(Date())}  [pocketsk] the log file cannot be written any more: $e")
                 }
             }
         }
         listener?.invoke()
+    }
+
+    private companion object {
+        /** How long the file is left alone after a write to it failed. */
+        const val RETRY_MS = 60_000L
     }
 }

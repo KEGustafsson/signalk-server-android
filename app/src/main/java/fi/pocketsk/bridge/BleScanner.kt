@@ -69,6 +69,18 @@ internal class BleScanner(
     private var toldFailure = false
     private val apply = Runnable { look() }
 
+    /**
+     * Android turns a scan without filters that has run for half an hour (ten minutes from Android
+     * 14) into one that hears only what another app scans for, and says so to nobody. So it is
+     * ended and started again before that.
+     */
+    private val renew = Runnable {
+        if (!openOn) return@Runnable
+        adapter?.bluetoothLeScanner?.let { reporting({ note("ble: the open scan: $it") }) { it.stopScan(open) } }
+        openOn = false
+        look()
+    }
+
     private val open = Callback("open")
     private val watch = Callback("watch")
 
@@ -208,6 +220,8 @@ internal class BleScanner(
                         scanner.startScan(null, settings(), open)
                         budget.started(now)
                         openOn = true
+                        handler.removeCallbacks(renew)
+                        handler.postDelayed(renew, RENEW_MS)
                     }
                 }
             }
@@ -243,6 +257,7 @@ internal class BleScanner(
         }
         openOn = false
         watching = emptyList()
+        handler.removeCallbacks(renew)
     }
 
     /** One result from either scan, on [thread], to the plugin unless the other scan just passed the same packet on. */
@@ -268,6 +283,9 @@ internal class BleScanner(
     }
 
     companion object {
+        /** Under the ten minutes after which Android 14 and later stop hearing for an open scan. */
+        private const val RENEW_MS = 9 * 60_000L
+
         /** Balanced: a sensor that advertises every second or two is heard nearly every time, at a fraction of low latency's draw. */
         private fun settings(): ScanSettings = ScanSettings.Builder()
             .setScanMode(ScanSettings.SCAN_MODE_BALANCED)

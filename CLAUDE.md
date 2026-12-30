@@ -1,4 +1,4 @@
-# Signal K Server for Android — project guide for Claude Code
+# Signal K Server - Community — project guide for Claude Code
 
 Android app (package `fi.pocketsk`, working name "Pocket SK") that runs the real Node.js
 Signal K Server on a phone or tablet. The APK ships a Node runtime and an installer; the server
@@ -113,7 +113,7 @@ app/                 the Android app
                      BridgePlugin (puts the plugin in place before every start);
                      BridgeProtocol, LineQueue (the lines waiting for the plugin), CurrentLine (a
                      line read and sent as one step), Json, Readings,
-                     Attitude, SerialIds, DeviceList, AlarmBook,
+                     Attitude, SerialIds, DeviceList, AlarmBook, AlarmNotice, AlarmPlaces,
                      BleRules (ScanBudget, Repeats) (pure, tested)
   fi.pocketsk.update AppUpdater (the app's own update: GitHub's latest release, the download, the
                      checks, the PackageInstaller session), UpdateReceiver (the installer's status

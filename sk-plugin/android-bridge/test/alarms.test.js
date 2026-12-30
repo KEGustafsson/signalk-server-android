@@ -4,6 +4,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { Alarms, MAX_ALARMS, rank } = require("../lib/alarms");
+const { MAX_LINE } = require("../lib/protocol");
 
 const ID = "0c1f3f5e-6f43-4d8e-9a8b-6a3b1c2d4e5f";
 const ID2 = "1d2e3f4a-5b6c-4d7e-8f90-a1b2c3d4e5f6";
@@ -53,6 +54,19 @@ test("below the level, back to normal or cleared, an alarm is let go", () => {
   a.update("notifications.navigation.anchor", anchor());
   a.update("notifications.navigation.anchor", null);
   assert.deepEqual(sent.at(-1).list, []);
+});
+
+test("the longest list there can be is a line the phone still takes", () => {
+  // Three bytes a character, and six for half an emoji, which JSON writes as an escape. The phone
+  // closes the connection on a longer line, and would be sent the same list each time it is back.
+  for (const c of ["冷", "\ud83d"]) {
+    const { a, sent } = alarms();
+    for (let i = 10; i < 10 + MAX_ALARMS; i++) {
+      a.update(`notifications.${c.repeat(240)}${i}`, { state: "alarm", message: c.repeat(300) });
+    }
+    assert.equal(sent.at(-1).list.length, MAX_ALARMS);
+    assert.ok(Buffer.byteLength(JSON.stringify(sent.at(-1))) < MAX_LINE);
+  }
 });
 
 test("the level may be warn or emergency; anything else is alarm", () => {
@@ -108,10 +122,19 @@ test("a closest-approach alarm, its path naming a vessel by URN, is kept and kno
   assert.deepEqual(sent.at(-1).list.map((x) => [x.id, x.path]), [[path, path]]);
 });
 
+test("an alarm on a path with a space, a slash or an ä in it reaches the phone", () => {
+  const { a, sent } = alarms();
+  const paths = ["notifications.environment.inside.fridge 1.temperature", "notifications.environment.inside.jääkaappi.temperature", "notifications.AIS Heading lost/invalid"];
+  for (const path of paths) a.update(path, anchor({ id: undefined }));
+  assert.deepEqual(sent.at(-1).list.map((x) => x.path), [...paths].sort());
+});
+
 test("a path that is not a notification's is ignored", () => {
   const { a, sent } = alarms();
   a.update("navigation.position", anchor());
   a.update("notifications", anchor());
+  a.update("notifications..a", anchor());
+  a.update("notifications.a\nb", anchor());
   a.update(`notifications.${"x".repeat(300)}`, anchor());
   a.update(42, anchor());
   assert.equal(sent.length, 0);

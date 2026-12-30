@@ -80,7 +80,7 @@ class ServerResetTest {
         write(File(config, "settings.json"), "{\"port\":3000}")
         write(File(config, "security.json"), "{\"users\":[]}")
         write(File(config, "plugin-config-data/anchoralarm.json"), "{\"enabled\":true}")
-        val mirror = ConfigMirror(config, shown, "what this folder is\n") {}
+        val mirror = ConfigMirror(config, shown, File(tmp.root, "copies"), "what this folder is\n") {}
         mirror.sync(running = false)
         assertTrue(File(shown, "settings.json").exists())
         write(File(shown, "charts/a.mbtiles"), "a chart")
@@ -99,7 +99,7 @@ class ServerResetTest {
     @Test
     fun aCardOutDuringTheResetHasItsUnchangedCopiesDeletedAtTheNextSync() {
         write(File(config, "settings.json"), "{\"port\":3000}")
-        val mirror = ConfigMirror(config, shown, "what this folder is\n") {}
+        val mirror = ConfigMirror(config, shown, File(tmp.root, "copies"), "what this folder is\n") {}
         mirror.sync(running = false)
 
         ServerReset.settings(config, mirror = null, marker = marker)
@@ -119,7 +119,7 @@ class ServerResetTest {
     @Test
     fun aSettingsFileOnlyTheComputerHasGoesTooItsFolderFilesStay() {
         write(File(config, "settings.json"), "{\"port\":3000}")
-        val mirror = ConfigMirror(config, shown, "what this folder is\n") {}
+        val mirror = ConfigMirror(config, shown, File(tmp.root, "copies"), "what this folder is\n") {}
         mirror.sync(running = false)
         // Put there on a computer while the phone had none: it would be taken in at the next start.
         write(File(shown, "security.json"), "{\"users\":[{\"username\":\"someone\"}]}")
@@ -138,7 +138,7 @@ class ServerResetTest {
     fun aCopyEditedOnACardThatWasOutDuringTheResetIsNotTakenBackIn() {
         write(File(config, "settings.json"), "{\"port\":3000}")
         write(File(config, "security.json"), "{\"users\":[{\"username\":\"admin\"}]}")
-        val mirror = ConfigMirror(config, shown, "what this folder is\n") {}
+        val mirror = ConfigMirror(config, shown, File(tmp.root, "copies"), "what this folder is\n") {}
         mirror.sync(running = false)
         // Edited on a computer, then the card went out of the phone before the reset.
         File(shown, "security.json").writeText("{\"users\":[{\"username\":\"edited\"}]}")
@@ -165,7 +165,7 @@ class ServerResetTest {
     fun aDotFileTheUsbFolderCopiesIsMarkedToo() {
         // The mirror copies .npmrc; a backup does not keep it, but a reset's mark must.
         write(File(config, ".npmrc"), "registry=https://registry.npmjs.org/")
-        val mirror = ConfigMirror(config, shown, "what this folder is\n") {}
+        val mirror = ConfigMirror(config, shown, File(tmp.root, "copies"), "what this folder is\n") {}
         mirror.sync(running = false)
         File(shown, ".npmrc").writeText("registry=https://example.org/")
 

@@ -240,7 +240,7 @@ module.exports = function androidBridge(app, deps = {}) {
       connected = false;
       const socketPath = env[ENV];
       if (!socketPath) {
-        app.setPluginStatus("Not running in the Signal K Server app for Android: there is no phone to bridge");
+        app.setPluginStatus("Not running in the Signal K Server - Community app for Android: there is no phone to bridge");
         return;
       }
       Parser = "Parser" in deps ? deps.Parser : loadNmeaParser();

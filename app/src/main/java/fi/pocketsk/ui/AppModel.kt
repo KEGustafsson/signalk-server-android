@@ -107,6 +107,13 @@ internal class AppModel {
      */
     val busy: Boolean get() = serverJob || appUpdating || installerStuck
 
+    /**
+     * An install or a restore runs with no server beside it, whose service would keep the app at
+     * work: Android stops an app that is out of sight within a minute, npm with it, and the
+     * processor sleeps with the screen. So the screen is kept on, and the owner asked to stay.
+     */
+    val needsApp: Boolean get() = !server.isActive && (installing || backup.let { it is BackupJob.State.Working && it.restore })
+
     /** An install, a backup, a restore or a reset runs, which the app's update waits for. */
     val serverJob: Boolean get() = installing || resetting || backup is BackupJob.State.Working
 
@@ -231,6 +238,8 @@ internal interface AppActions {
     fun askBluetooth()
     /** Silence (or Acknowledge) for the boat's [alarm], as it was shown. */
     fun silenceAlarm(alarm: BridgeProtocol.Alarm)
+    /** The alarm screen: every alarm, and where each is quiet. */
+    fun openAlarms()
     /** The system's page that allows the app full-screen alarms (Android 14 and later). */
     fun openFullScreenSettings()
     /** Stops the server and starts it again from this screen, so its service may take location. */

@@ -4,6 +4,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const plugin = require("..");
+const { MAX_LINE } = require("../lib/protocol");
 const { socketPath, listen, messages, until } = require("./helpers");
 
 function fakeApp() {
@@ -41,7 +42,7 @@ test("without the app's socket the plugin says so and does nothing", () => {
   const app = fakeApp();
   const p = plugin(app, { env: {} });
   p.start({});
-  assert.deepEqual(app.status, ["Not running in the Signal K Server app for Android: there is no phone to bridge"]);
+  assert.deepEqual(app.status, ["Not running in the Signal K Server - Community app for Android: there is no phone to bridge"]);
   p.stop();
   assert.equal(p.statusNow().connected, false);
 });
@@ -560,7 +561,7 @@ test("a main server that cannot be followed ends following the last one, and the
   follow({ url: "http://192.168.1.11:3000", token: "a.b.c" });
   await until(() => made.length === 3);
   const long = conn;
-  const line = JSON.stringify({ t: "satellite", url: "http://192.168.1.12:3000", token: "a".repeat(200 * 1024) });
+  const line = JSON.stringify({ t: "satellite", url: "http://192.168.1.12:3000", token: "a".repeat(MAX_LINE) });
   long.on("error", () => {});
   long.write(line.slice(0, 50 * 1024));
   long.write(line.slice(50 * 1024));

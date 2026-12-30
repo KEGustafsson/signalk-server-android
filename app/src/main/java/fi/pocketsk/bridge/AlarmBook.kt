@@ -9,14 +9,16 @@ import fi.pocketsk.bridge.BridgeProtocol.Alarm
  * The plugin's list is the truth (`alarms` lines, [BridgeProtocol.Incoming.Alarms]): an alarm on
  * it is shown, and rings while the server still wants it heard ([Alarm.sound]). The owner's
  * Silence quiets the phone at once ([silence]), without waiting for the server's answer, and the
- * phone stays quiet for that alarm until it gets worse (an alarm that becomes an emergency) or
- * goes and comes back; so a Silence the server could not take (no notification API, an emergency
- * it refused) still quiets the phone, and an escalation is never missed for it.
+ * phone stays quiet for that alarm until it gets worse (an alarm that becomes an emergency, or
+ * eased and is one again) or goes and comes back; so a Silence the server could not take (no
+ * notification API, an emergency it refused) still quiets the phone, and an escalation is never
+ * missed for it.
  */
 internal class AlarmBook {
     /**
-     * What to show: the [alarms], the most urgent first, whether to [ring], and the ids of those
-     * silenced on the phone ([quiet]), those among them the server has not taken ([untaken]).
+     * What to show: the [alarms], those that ring before those that are quiet, each the most
+     * urgent first, whether to [ring], and the ids of those silenced on the phone ([quiet]), those
+     * among them the server has not taken ([untaken]).
      */
     data class View(
         val alarms: List<Alarm>,
@@ -24,7 +26,11 @@ internal class AlarmBook {
         val quiet: Set<String> = emptySet(),
         val untaken: Set<String> = emptySet(),
     ) {
-        /** The one on the screen and in the notification: the most urgent. */
+        /**
+         * The one on the screen, on Home and in the notification: the most urgent that rings, else
+         * the most urgent. One silenced hours ago that still stands (a low battery) must not be
+         * what a phone shows that rings for the anchor.
+         */
         val head: Alarm? get() = alarms.firstOrNull()
 
         /** Where [alarm] is quiet, so the owner knows whether the boat's other screens still sound. */
@@ -61,7 +67,7 @@ internal class AlarmBook {
 
     private var alarms: List<Alarm> = emptyList()
 
-    /** The alarms silenced on the phone, by id, with the state each was silenced in. */
+    /** The alarms silenced on the phone, by id, with the least urgent state each has been in since. */
     private val quiet = HashMap<String, Int>()
 
     /**
@@ -79,8 +85,9 @@ internal class AlarmBook {
         // Stable: alarms as urgent as each other stay in the plugin's order.
         alarms = list.sortedByDescending { it.rank }
         val now = list.associateBy { it.id }
-        // Gone, or worse than when it was silenced: it rings again.
+        // Gone, or worse than when it was silenced, or than it had eased to since: it rings again.
         quiet.entries.removeAll { (id, rank) -> now[id]?.let { it.rank > rank } ?: true }
+        for (e in quiet) e.setValue(minOf(e.value, now.getValue(e.key).rank))
         untaken.entries.removeAll { (id, action) ->
             id !in quiet || now[id]?.let { it.action == action && (it.sound || action == Alarm.ACKNOWLEDGE) } != true
         }
@@ -126,12 +133,12 @@ internal class AlarmBook {
         return view()
     }
 
-    fun view(): View = View(
-        if (followed != null) alarms.map { if (it.main == Alarm.Main.NONE) it.copy(main = Alarm.Main.UNHEARD) else it } else alarms,
-        ring = alarms.any { it.sound && it.id !in quiet },
-        quiet = quiet.keys.toSet(),
-        untaken = untaken.keys.toSet(),
-    )
+    fun view(): View {
+        val told = if (followed != null) alarms.map { if (it.main == Alarm.Main.NONE) it.copy(main = Alarm.Main.UNHEARD) else it } else alarms
+        // Stable: the most urgent first among those that ring, and among those that do not.
+        val (rings, quietly) = told.partition { it.sound && it.id !in quiet }
+        return View(rings + quietly, ring = rings.isNotEmpty(), quiet = quiet.keys.toSet(), untaken = untaken.keys.toSet())
+    }
 
     companion object {
         private val HUMP = Regex("(?<=[a-z0-9])[A-Z]")

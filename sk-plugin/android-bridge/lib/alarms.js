@@ -30,8 +30,12 @@ const LEVELS = ["warn", "alarm", "emergency"];
 const MAX_ALARMS = 32;
 const MAX_MESSAGE = 200;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** A notification's path; a colon is allowed, since a closest-approach alarm names a vessel by URN. */
-const PATH = /^notifications(\.[A-Za-z0-9_:-]+)+$/;
+/**
+ * A notification's path, as the server takes it: whatever its parts are named (a vessel's URN, a
+ * sensor called "fridge 1" or "jääkaappi"), since an alarm that rings on the server must not be
+ * missing on the phone.
+ */
+const PATH = /^notifications(\.[^.\u0000-\u001f\u007f]+)+$/;
 const MAX_PATH = 256;
 
 /** The rank of a state, 0 for one that is no alarm or not a state at all. */

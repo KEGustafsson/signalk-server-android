@@ -34,8 +34,13 @@ internal data class InstallHistory(val entries: List<Entry> = emptyList()) {
         val detail: String? = null,
     )
 
-    /** True once the health gate has rolled [version] back on this phone. */
-    fun isBad(version: String): Boolean = entries.any { it.version == version && it.outcome == Outcome.BAD }
+    /**
+     * Whether [version] does not run on this phone, by the last word on it. One the health gate
+     * took back and the owner put in place again is good until the gate takes it back once more:
+     * it may be the only version to go back to when the next one fails.
+     */
+    fun isBad(version: String): Boolean =
+        entries.lastOrNull { it.version == version && (it.outcome == Outcome.BAD || it.outcome == Outcome.PROMOTED) }?.outcome == Outcome.BAD
 
     /** Newest first, as the Updates card lists them. */
     val newestFirst: List<Entry> get() = entries.sortedByDescending { it.at }
@@ -49,5 +54,11 @@ internal data class InstallHistory(val entries: List<Entry> = emptyList()) {
          * again, which is what anyone would expect of a release that old.
          */
         const val MAX_ENTRIES = 100
+
+        /**
+         * What going back from [from] to [to] says of [from]: that it is bad here when its health gate
+         * [failed], unless both slots hold the same version, which then runs well from the other.
+         */
+        fun goingBack(failed: Boolean, from: String?, to: String): Outcome = if (failed && from != to) Outcome.BAD else Outcome.ROLLED_BACK
     }
 }

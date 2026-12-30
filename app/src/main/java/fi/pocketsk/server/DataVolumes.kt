@@ -5,7 +5,9 @@ import android.os.Environment
 import android.os.StatFs
 import android.os.storage.StorageManager
 import fi.pocketsk.R
+import fi.pocketsk.node.NodeRuntime
 import java.io.File
+import java.io.IOException
 
 /**
  * Where the server's data may go ([DataStore]): the app's folder on the phone's shared storage
@@ -71,6 +73,28 @@ internal object DataVolumes {
      * null while that storage is not available.
      */
     fun inbox(context: Context): File? = context.getExternalFilesDir(null)?.let { File(it, Inbox.DIR) }
+
+    /**
+     * The places the data can be in give up their copies of the settings files, the users and the
+     * plugins' passwords among them ([ConfigMirror.leave]), all but the one it is in [now]. Every
+     * place is tried before the first failure is thrown; what is left is tried again at the next
+     * start. Under [DataStore.LOCK].
+     */
+    @Throws(IOException::class)
+    fun leaveOthers(context: Context, runtime: NodeRuntime, now: File?, note: (String) -> Unit) {
+        val phone = phone(context)
+        var failed: IOException? = null
+        for (place in listOfNotNull(phone) + list(context).filter { it.mounted }.map { it.root }) {
+            if (place == now) continue
+            try {
+                ConfigMirror(runtime.configDir, place, ConfigMirror.listFor(runtime.home, place), context.getString(R.string.data_readme), note)
+                    .leave(mine = place == phone)
+            } catch (e: IOException) {
+                failed = failed ?: e
+            }
+        }
+        failed?.let { throw it }
+    }
 
     /** The card [uuid], when it is in the phone and mounted. */
     fun mounted(context: Context, uuid: String): Volume? = list(context).firstOrNull { it.uuid == uuid && it.mounted }

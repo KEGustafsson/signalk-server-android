@@ -25,4 +25,10 @@ internal object LocalNetwork {
      * server) it does, a server that listens on loopback alone does not.
      */
     fun forServer(sdk: Int, lanAccess: Boolean): Boolean = lanAccess && sdk >= Build.VERSION_CODES.CINNAMON_BUN
+
+    /**
+     * Whether other devices reach a server with LAN access on ([lan]): not with the permission
+     * refused, whatever it listens on. [allowed] is null where Android does not ask for it.
+     */
+    fun letsIn(lan: Boolean, allowed: Boolean?): Boolean = lan && allowed != false
 }

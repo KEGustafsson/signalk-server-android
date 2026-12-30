@@ -104,6 +104,9 @@ internal class Bridge(context: Context, private val log: ServerLog) {
     /** Silence for the alarm [id], shown offering [action], from its notification, its screen or the Dock ([PhoneAlarm.silence]). */
     fun silence(id: String, action: String?) = alarms.silence(id, action)
 
+    /** An alarm's notification was swiped away ([PhoneAlarm.swiped]). */
+    fun alarmSwiped() = alarms.swiped()
+
     /** The owner chose another power profile in the Dock: what the plugin asked for is served again under it. */
     fun powerChanged() = synchronized(serving) { serve() }
 

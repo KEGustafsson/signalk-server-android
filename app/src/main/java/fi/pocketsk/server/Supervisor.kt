@@ -95,14 +95,6 @@ internal class Supervisor(
     private var gate: HealthGate? = null
     private var gateFor: String? = null
 
-    /**
-     * Whether the gate's version has been spawned since its gate opened: its clock starts at that
-     * first spawn, not when the gate opened, since a run may wait first (a backup being restored,
-     * which npm can take minutes over, or a card) and a server that has not started yet cannot be
-     * blamed for not answering.
-     */
-    private var gateRan = false
-
     private var rollbackFirst = false
     private var gateFailure: String? = null
 
@@ -313,10 +305,7 @@ internal class Supervisor(
             synchronized(this) {
                 node = n
                 runSlot = slot
-                if (trial && gateFor == version && !gateRan) {
-                    gate = HealthGate(promotedAt = startedAt)
-                    gateRan = true
-                }
+                if (trial && gateFor == version) gate?.started(startedAt)
                 // A stop or restart that came while this was spawning found no node to signal.
                 if (ask != Ask.NONE) {
                     publish(ServerState.Stopping)
@@ -352,7 +341,10 @@ internal class Supervisor(
                     if (whole) "" else " (no process group: anything it started may still run)",
             )
             when (why) {
-                Ask.STOP, Ask.RESTART -> continue
+                Ask.STOP, Ask.RESTART -> {
+                    synchronized(this) { gate?.asked() }
+                    continue
+                }
                 Ask.ROLLBACK -> {
                     if (rollBackBad(version, synchronized(this) { gateFailure } ?: "failed after its update")) continue
                     // Nothing to roll back to: the restart policy's from here, as below for a
@@ -363,7 +355,7 @@ internal class Supervisor(
             }
             val failedGate = synchronized(this) {
                 gate?.let {
-                    it.crashed(now)
+                    if (policy.failed(code, startedAt, now)) it.crashed(now)
                     it.verdict(now) == HealthGate.Verdict.FAILED
                 } == true
             }
@@ -485,9 +477,8 @@ internal class Supervisor(
             return false
         }
         if (gateFor != version) {
-            gate = HealthGate(promotedAt = SystemClock.elapsedRealtime())
+            gate = HealthGate()
             gateFor = version
-            gateRan = false
         }
         true
     }
@@ -617,7 +608,7 @@ internal class Supervisor(
                 // Moved and recorded in one hold of the lock: a sync from the last run's health
                 // thread that reads [shown] in between would put the copies where the data was.
                 synchronized(DataStore.LOCK) {
-                    DataStore(runtime.configDir, log::note, DataVolumes::free).place(root) { rel ->
+                    DataStore(runtime.configDir, log::note, DataVolumes::free).place(root, where = to ?: "the phone") { rel ->
                         log.note("moving $rel to ${to ?: "the phone"}")
                         publish(ServerState.Storage(waiting = false, volume = to))
                     }
@@ -625,6 +616,7 @@ internal class Supervisor(
                 }
                 // The computer's changes to the settings files' copies, while nothing reads them.
                 mirror(running = false)
+                leaveOthers(root)
                 // What a computer left in the USB inbox, now the folders are where they belong; a
                 // folder new to the server is made where they are.
                 DataVolumes.inbox(app)?.let { dir ->
@@ -648,6 +640,13 @@ internal class Supervisor(
         }
     }
 
+    /** The places the data is not in any more give up their copies of the settings files; a failure costs only that. */
+    private fun leaveOthers(root: File) = try {
+        synchronized(DataStore.LOCK) { DataVolumes.leaveOthers(app, runtime, now = root, note = log::note) }
+    } catch (e: IOException) {
+        log.note("the settings files' copies where the data was before could not all be removed: ${e.message ?: e}")
+    }
+
     /**
      * Brings the copies of `.signalk`'s files in the folder a computer sees in line ([ConfigMirror]),
      * the computer's changes taken in only when not [running]. A failure is said once and costs
@@ -660,7 +659,7 @@ internal class Supervisor(
                 // A backup restored since the last sync: its files are the phone's, whatever the
                 // computer did to their copies before it.
                 val marker = BackupJob.restoredMarker(runtime)
-                val r = ConfigMirror(runtime.configDir, root, app.getString(R.string.data_readme)) { if (mirrorNoted.add(it)) log.note(it) }
+                val r = ConfigMirror(runtime.configDir, root, ConfigMirror.listFor(runtime.home, root), app.getString(R.string.data_readme)) { if (mirrorNoted.add(it)) log.note(it) }
                     .sync(running, ours = Backup.restored(marker))
                 marker.delete()
                 if (r.taken.isNotEmpty()) log.note("taken in from ${root.path}: ${r.taken.joinToString()}")

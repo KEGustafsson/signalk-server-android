@@ -15,7 +15,6 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.keepScreenOn
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
@@ -79,6 +79,7 @@ import fi.pocketsk.ui.PocketTheme
 import fi.pocketsk.ui.SetupScreen
 import fi.pocketsk.ui.SlotsView
 import fi.pocketsk.ui.StorageView
+import fi.pocketsk.ui.edgeToEdgeAtNight
 import fi.pocketsk.update.AppUpdater
 import java.io.File
 import java.io.IOException
@@ -238,13 +239,14 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        edgeToEdgeAtNight()
         super.onCreate(savedInstanceState)
         runtime = NodeRuntime(this)
         installs = InstallManager(this, runtime)
         prefs = ServerPrefs(this)
         setContent {
             PocketTheme {
+                if (model.needsApp) Box(Modifier.keepScreenOn())
                 // The Dock has a scaffold of its own, for its bottom bar.
                 if (setupDone == true) {
                     DockScreen(model, actions)
@@ -423,6 +425,7 @@ class MainActivity : ComponentActivity() {
         if (intent != null && (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return
         when {
             intent?.action == ACTION_START && intent.component?.className == START_FROM_TILE -> startServer()
+            intent?.action == ACTION_ALLOW_OVERLAY -> openOverlaySettings()
             intent?.action == Intent.ACTION_VIEW && intent.data?.scheme == Webapps.SCHEME -> {
                 val name = Webapps.nameOf(intent.data?.host, intent.data?.path) ?: return
                 requestWebapp(name)
@@ -535,7 +538,7 @@ class MainActivity : ComponentActivity() {
         }
         SatelliteJob.follow(this, url, name)
         // Android 17 holds every connection to the boat's network behind Nearby devices.
-        askPermissions()
+        askPermissions(LocalNetwork.PERMISSION)
     }
 
     /** A new issue on GitHub asking for [missing]'s Android build, in the browser. */
@@ -609,6 +612,8 @@ class MainActivity : ComponentActivity() {
 
         override fun silenceAlarm(alarm: Alarm) = SignalKService.silence(this@MainActivity, alarm)
 
+        override fun openAlarms() = startActivity(Intent(this@MainActivity, AlarmActivity::class.java))
+
         override fun openFullScreenSettings() = this@MainActivity.openFullScreenSettings()
 
         override fun restartWithLocation() {
@@ -629,12 +634,12 @@ class MainActivity : ComponentActivity() {
 
         override fun saveBackup(passphrase: CharArray) {
             holdPassphrase(passphrase)
-            createBackup.launch(Backup.fileName(System.currentTimeMillis()))
+            picking { createBackup.launch(Backup.fileName(System.currentTimeMillis())) }
         }
 
         override fun restoreBackup(passphrase: CharArray) {
             holdPassphrase(passphrase)
-            openBackup.launch(BACKUP_TYPES)
+            picking { openBackup.launch(BACKUP_TYPES) }
         }
 
         override fun resetSettings() {
@@ -868,7 +873,18 @@ class MainActivity : ComponentActivity() {
 
     // Any file: Android calls a .tgz application/x-gtar-compressed, a browser or a cloud's app
     // something else, and one not asked for cannot be chosen. What was picked is checked instead.
-    private fun pickTarball() = pickFile.launch(arrayOf("*/*"))
+    private fun pickTarball() = picking { pickFile.launch(arrayOf("*/*")) }
+
+    /** Opens Android's file picker with [pick]; a phone whose Files app is missing or switched off has none, and is told so. */
+    private fun picking(pick: () -> Unit) {
+        try {
+            pick()
+        } catch (_: ActivityNotFoundException) {
+            pendingPassphrase?.fill(' ')
+            pendingPassphrase = null
+            Toast.makeText(this, R.string.no_file_picker, Toast.LENGTH_LONG).show()
+        }
+    }
 
     /** Back to the other slot's version, by hand: no version is marked bad, and a running server moves to it. */
     private fun rollBack(fromSlot: String) {
@@ -887,10 +903,11 @@ class MainActivity : ComponentActivity() {
      * Asks for what the server needs (notifications, local network), or, once Android has stopped
      * showing the dialog for every one still missing (refused twice, or "don't ask again"), opens
      * this app's settings page, where they can still be allowed, as [askLocation] does: without
-     * it the Allow button did nothing and the row stayed red for good.
+     * it the Allow button did nothing and the row stayed red for good. [only] asks for that one
+     * alone, for something just turned on that needs it and not the others.
      */
-    private fun askPermissions() {
-        val wanted = ServerActions.missingPermissions(this)
+    private fun askPermissions(only: String? = null) {
+        val wanted = ServerActions.missingPermissions(this).filter { only == null || it == only }
         if (wanted.isEmpty()) return
         val asked = prefs.permissionsAsked
         if (wanted.all { it in asked && !shouldShowRequestPermissionRationale(it) } && openAppSettings()) return
@@ -978,7 +995,7 @@ class MainActivity : ComponentActivity() {
         prefs.lanAccess = on
         model.lanAccess = on
         SignalKService.restart(this)
-        if (on) askPermissions()
+        if (on) askPermissions(LocalNetwork.PERMISSION)
     }
 
     private fun finishSetup(startServer: Boolean) {
@@ -1236,6 +1253,9 @@ class MainActivity : ComponentActivity() {
          * this activity, but not start the server through it.
          */
         const val START_FROM_TILE = "fi.pocketsk.StartFromTile"
+
+        /** Android's page that lets the app draw over other apps, for the night filter's tile ([fi.pocketsk.night.NightTile]). */
+        const val ACTION_ALLOW_OVERLAY = "fi.pocketsk.action.ALLOW_OVERLAY"
 
         private const val LOG_LINES = 60
 

@@ -4,4 +4,10 @@
 <resources>
     <string name="dock_missing_text">Some plugins need parts that this version of the app does not have, so these plugins do not work:</string>
     <string name="dock_missing_after">Once an update of the app brings the part, install the plugin again from the App Store and the app puts it in place.</string>
+    <string name="backup_busy">An install or a reset is running: try again when it is done.</string>
+    <string name="reset_busy">An install, a backup or a restore is running: try again when it is done.</string>
+    <plurals name="missing_summary">
+        <item quantity="one">%1$d part a plugin needs is not in this version of the app</item>
+        <item quantity="other">%1$d parts plugins need are not in this version of the app</item>
+    </plurals>
 </resources>

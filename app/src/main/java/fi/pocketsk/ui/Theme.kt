@@ -1,5 +1,8 @@
 package fi.pocketsk.ui
 
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -37,6 +40,15 @@ internal fun PocketTheme(content: @Composable () -> Unit) {
         ),
         content = content,
     )
+}
+
+/**
+ * Edge to edge under the system's bars, their icons light whatever the phone's own theme is: the
+ * app is dark only, and on a phone in its light theme they were dark on near-black.
+ */
+internal fun ComponentActivity.edgeToEdgeAtNight() {
+    val bar = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+    enableEdgeToEdge(bar, bar)
 }
 
 /** The Home ring's colour for the server's state: running, on its way, stopped, failed. */

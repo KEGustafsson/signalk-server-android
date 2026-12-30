@@ -2,6 +2,8 @@ package fi.pocketsk.server
 
 import fi.pocketsk.server.RestartPolicy.Decision
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The supervisor's restart rules of PLAN §6: restart, back off, give up. */
@@ -15,12 +17,15 @@ class RestartPolicyTest {
         repeat(20) { i ->
             val start = i * 10 * min
             assertEquals(Decision.Restart(0), policy.exited(0, start, start + min))
+            // Nor is it held against a version on trial, which plugins are updated and the server restarted under.
+            assertFalse(policy.failed(0, start, start + min))
         }
     }
 
     @Test
     fun aCleanExitStraightAfterTheStartIsAFailure() {
         val policy = RestartPolicy()
+        assertTrue(policy.failed(0, 0, 1 * s))
         assertEquals(Decision.Restart(2 * s), policy.exited(0, 0, 1 * s))
     }
 

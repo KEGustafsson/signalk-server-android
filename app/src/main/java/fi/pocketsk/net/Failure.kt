@@ -60,19 +60,21 @@ internal object Failure {
     /**
      * npm's own error code in a line of its output (`npm error code ENOTFOUND`), as a phrase, or
      * null for any other line. npm exits 1 for all of them, so "exit code 1" told the owner
-     * nothing; the code says whether the phone was offline, the registry silent or the storage
-     * full.
+     * nothing; the code says whether the phone was offline, the registry silent or its certificate
+     * not to be trusted. A full storage npm names in a warning alone.
      */
     fun npm(line: String): String? = npmPhrase(line)?.let(::say)
 
     /** Which sentence npm's error code in [line] gets, if it has one. */
-    fun npmPhrase(line: String): Phrase? = when (NPM_CODE.find(line)?.groupValues?.get(1)) {
+    fun npmPhrase(line: String): Phrase? = when (if (NO_SPACE.containsMatchIn(line)) "ENOSPC" else NPM_CODE.find(line)?.groupValues?.get(1)) {
         // npm fetches from the registry and, for some packages, from elsewhere (GitHub): the
         // phrases name no host, since the line does not say which one failed.
         "ENOTFOUND", "EAI_AGAIN" -> Phrase.Words(R.string.failure_npm_offline)
         "ENETUNREACH" -> Phrase.Words(R.string.failure_npm_no_route)
         "ETIMEDOUT", "ESOCKETTIMEDOUT", "ECONNRESET", "ECONNREFUSED" -> Phrase.Words(R.string.failure_npm_no_answer)
         "ENOSPC" -> Phrase.Words(R.string.failure_npm_no_space)
+        // A phone whose clock is wrong, or a Wi-Fi that answers for everyone until one has signed in.
+        in UNTRUSTED -> Phrase.Words(R.string.failure_npm_untrusted)
         else -> null
     }
 
@@ -111,5 +113,12 @@ internal object Failure {
     private const val MAX_SAID = 200
     private val SPACES = Regex("\\s+")
     private val QUOTED = Regex("\"([^\"]+)\"")
-    private val NPM_CODE = Regex("""^npm (?:error|ERR!) code (E[A-Z_]+)\b""")
+    private val NPM_CODE = Regex("""^npm (?:error|ERR!) code ([A-Z][A-Z0-9_]+)\b""")
+    private val NO_SPACE = Regex("""^npm .*\bENOSPC\b""")
+
+    /** OpenSSL's names, as Node gives them, for a certificate that is not the registry's own or not of now. */
+    private val UNTRUSTED = setOf(
+        "CERT_NOT_YET_VALID", "CERT_HAS_EXPIRED", "ERR_TLS_CERT_ALTNAME_INVALID", "SELF_SIGNED_CERT_IN_CHAIN",
+        "DEPTH_ZERO_SELF_SIGNED_CERT", "UNABLE_TO_GET_ISSUER_CERT_LOCALLY", "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+    )
 }

@@ -23,8 +23,8 @@ import java.util.Base64
 internal object BridgeProtocol {
     const val VERSION = 1
 
-    /** Longest line either side sends or accepts. */
-    const val MAX_LINE = 64 * 1024
+    /** Longest line either side sends or accepts: room for the longest list of alarms, in any script. */
+    const val MAX_LINE = 256 * 1024
 
     /** The sensors a subscribe may name, as the plugin calls them. */
     const val BATTERY = "battery"
@@ -188,11 +188,12 @@ internal object BridgeProtocol {
 
     /**
      * An alarm's id: the server's notification id (a UUID), or its path where the server gives
-     * none. A path may carry a colon: a closest-approach alarm names the other vessel by its URN
-     * (`notifications.navigation.closestApproach.urn:mrn:imo:mmsi:230099999`).
+     * none. A path's parts may be named anything the server took: the other vessel's URN in a
+     * closest-approach alarm (`notifications.navigation.closestApproach.urn:mrn:imo:mmsi:230099999`),
+     * a sensor's own name, spaces and all.
      */
-    private val ALARM_ID = Regex("^[A-Za-z0-9._:-]{1,256}$")
-    private val NOTIFICATION_PATH = Regex("^notifications(\\.[A-Za-z0-9_:-]+)+$")
+    private val ALARM_ID = Regex("^[^\\u0000-\\u001f\\u007f]{1,256}$")
+    private val NOTIFICATION_PATH = Regex("^notifications(\\.[^.\\u0000-\\u001f\\u007f]+)+$")
 
     /**
      * One of the boat's alarms, a Signal K notification: [id] to silence it by, its [path], its

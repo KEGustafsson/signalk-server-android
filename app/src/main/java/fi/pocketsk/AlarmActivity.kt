@@ -4,7 +4,6 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.getValue
@@ -16,6 +15,7 @@ import fi.pocketsk.server.ServerStatus
 import fi.pocketsk.server.SignalKService
 import fi.pocketsk.ui.AlarmScreen
 import fi.pocketsk.ui.PocketTheme
+import fi.pocketsk.ui.edgeToEdgeAtNight
 
 /**
  * The boat's alarm on the whole screen (docs/PLAN.md §7.1, alarms in), opened by the alarm
@@ -33,7 +33,7 @@ class AlarmActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        edgeToEdgeAtNight()
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent {
@@ -45,6 +45,12 @@ class AlarmActivity : ComponentActivity() {
         }
         // Tells the observer the alarms at once, which closes a screen opened after they ended.
         ServerStatus.observe(observer)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // With a screen in front Android 17 lets the app play the alarm itself, and its service be heard on once it is gone.
+        SignalKService.permissionsChanged(this)
     }
 
     override fun onDestroy() {

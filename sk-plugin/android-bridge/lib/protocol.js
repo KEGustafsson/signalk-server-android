@@ -65,8 +65,8 @@
  */
 
 const VERSION = 1;
-/** Longest line either side sends or accepts; a longer one is a broken peer, not a message. */
-const MAX_LINE = 64 * 1024;
+/** Longest line either side sends or accepts, room for the longest list of alarms in any script; a longer one is a broken peer, not a message. */
+const MAX_LINE = 256 * 1024;
 /** The sensors a subscribe may name; the app ignores any other. */
 const SENSORS = ["battery", "baro", "gnss", "attitude", "heading", "environment", "cellular"];
 /** Longest text a sensor value may be (an operator's name), as the app cuts it. */
@@ -88,7 +88,7 @@ const DEVICE_STATES = ["open", "connecting", "needs-permission", "idle", "error"
 const MAX_DEVICES = 32;
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 /** An alarm's id, as lib/alarms.js gives them: the server's notification id, or the path. */
-const ALARM_ID = /^[A-Za-z0-9._:-]{1,256}$/;
+const ALARM_ID = /^[^\u0000-\u001f\u007f]{1,256}$/;
 /** A Bluetooth address as Android gives it, upper case. */
 const MAC = /^[0-9A-F]{2}(:[0-9A-F]{2}){5}$/;
 /** A main server as the app names it: plain http, a host name, an IPv4 or a bracketed IPv6 address, a port. */

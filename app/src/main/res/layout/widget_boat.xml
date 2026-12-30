@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The boat widget (BoatWidget): depth, speed over ground and the apparent wind in three columns,
      or the server's state in their place while it is not running. RemoteViews: plain views only.
-     Laid out for two cells, the widget's smallest size: the units are in the labels, the values are
+     Laid out for three cells, the size it is placed at: the units are in the labels, the values are
      bare numbers, and the wind's angle is small beside its speed. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"

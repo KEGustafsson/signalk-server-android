@@ -15,8 +15,8 @@ import java.nio.file.LinkOption
  * the installed server versions, which are not in `.signalk`.
  *
  * The settings files' copies in the folder a computer sees ([ConfigMirror]) go too, a copy only
- * the computer has among them, so the next start takes nothing back in; its manifest and README
- * stay. The removed names are also added to the marker a restore keeps for the next sync
+ * the computer has among them, so the next start takes nothing back in; its README stays. The
+ * removed names are also added to the marker a restore keeps for the next sync
  * ([Backup.restored]): on a card that is out now, the next sync after it is back deletes their
  * copies however the computer changed them, rather than take an edited one in.
  *
@@ -50,7 +50,7 @@ internal object ServerReset {
         }
         if (mirror != null) {
             for (rel in settingsFiles(mirror)) {
-                if (rel != ConfigMirror.MANIFEST && rel != ConfigMirror.README) Files.delete(File(mirror, rel).toPath())
+                if (rel != ConfigMirror.README) Files.delete(File(mirror, rel).toPath())
             }
         }
         return removed

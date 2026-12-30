@@ -149,7 +149,7 @@ class SignalKService : Service() {
         lastStartId = startId
         when (intent?.action) {
             // Restarted by the system after it killed the process.
-            null -> if (prefs.running) begin() else stopIfIdle()
+            null -> comeBack()
             ACTION_START -> begin()
             ACTION_ROLLBACK -> begin(rollbackFirst = true)
             ACTION_STOP -> {
@@ -165,8 +165,9 @@ class SignalKService : Service() {
             ACTION_SATELLITE -> if (foreground) bridge.satelliteChanged() else stopIfIdle()
             ACTION_SILENCE -> {
                 val id = intent.getStringExtra(EXTRA_ALARM)
-                if (foreground && id != null) bridge.silence(id, intent.getStringExtra(EXTRA_ALARM_ACTION)) else stopIfIdle()
+                if (foreground && id != null) bridge.silence(id, intent.getStringExtra(EXTRA_ALARM_ACTION)) else comeBack()
             }
+            ACTION_ALARM_SWIPED -> if (foreground) bridge.alarmSwiped() else comeBack()
         }
         return START_STICKY
     }
@@ -209,6 +210,8 @@ class SignalKService : Service() {
         getSystemService(NotificationManager::class.java)?.cancel(ALERT_ID)
         acquireLocks()
         address = LanAddress.ofThisPhone()
+        main.removeCallbacks(lookAgain)
+        main.postDelayed(lookAgain, ADDRESS_POLL_MS)
         bridge.start()
         supervisor.start(rollbackFirst)
     }
@@ -277,6 +280,13 @@ class SignalKService : Service() {
         stopIfIdle()
     }
 
+    /**
+     * After the system killed the process: the server that ran is started again. Not only by the
+     * system's own start: an alarm's notification outlives the process, and a tap on it or a swipe
+     * that comes first takes that start's place.
+     */
+    private fun comeBack() = if (prefs.running) begin() else stopIfIdle()
+
     /** Stops the service unless a newer start command is on its way. */
     private fun stopIfIdle() {
         if (!supervisor.isActive) stopSelfResult(lastStartId)
@@ -313,6 +323,19 @@ class SignalKService : Service() {
         // Taken again, not kept: a lock taken on the network that went away does not carry over.
         multicastLock?.let { if (it.isHeld) it.release() }
         multicastLock?.acquire()
+        lookUpAddress()
+    }
+
+    /** Android tells an app of the networks the phone joins, and nothing of its own hotspot: the address is looked up now and then. */
+    private val lookAgain = object : Runnable {
+        override fun run() {
+            if (!foreground) return
+            lookUpAddress()
+            main.postDelayed(this, ADDRESS_POLL_MS)
+        }
+    }
+
+    private fun lookUpAddress() {
         val now = LanAddress.ofThisPhone()
         if (now != address) {
             address = now
@@ -464,6 +487,9 @@ class SignalKService : Service() {
 
         /** Silence for an alarm ([silenceIntent]), from its notification ([fi.pocketsk.bridge.PhoneAlarm]), its screen or the Dock. */
         internal const val ACTION_SILENCE = "fi.pocketsk.action.SILENCE"
+
+        /** An alarm's notification was swiped away ([alarmSwipedIntent]). */
+        private const val ACTION_ALARM_SWIPED = "fi.pocketsk.action.ALARM_SWIPED"
         private const val EXTRA_ALARM = "fi.pocketsk.extra.ALARM"
         private const val EXTRA_ALARM_ACTION = "fi.pocketsk.extra.ALARM_ACTION"
         private const val CHANNEL = "server"
@@ -473,6 +499,9 @@ class SignalKService : Service() {
 
         /** Shortest time between two notification updates; the shade cannot show more anyway. */
         private const val NOTIFY_GAP_MS = 250L
+
+        /** How often the phone's address is looked up while the server runs. */
+        private const val ADDRESS_POLL_MS = 60_000L
 
         private fun intent(context: Context, action: String) = Intent(context, SignalKService::class.java).setAction(action)
 
@@ -572,6 +601,9 @@ class SignalKService : Service() {
         fun satelliteChanged(context: Context) {
             if (ServerPrefs(context).running) send(context, ACTION_SATELLITE)
         }
+
+        /** What an alarm's notification sends once it is swiped away ([fi.pocketsk.bridge.PhoneAlarm.swiped]). */
+        internal fun alarmSwipedIntent(context: Context): Intent = intent(context, ACTION_ALARM_SWIPED)
 
         /**
          * Silence for [alarm] as it was shown: its id, and what the button offered, which the

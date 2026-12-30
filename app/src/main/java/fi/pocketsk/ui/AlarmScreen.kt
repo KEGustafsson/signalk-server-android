@@ -25,7 +25,7 @@ import fi.pocketsk.bridge.PhoneAlarm
 /**
  * The alarm screen: the most urgent alarm large, with its Silence right under it, as big as a
  * thumb on a moving boat needs; the others below it; and Hide, which leaves the alarm ringing and
- * says so. Also the Dock's alarms card, in [AlarmRows].
+ * says so. Home's alarm bar opens it too.
  */
 @Composable
 internal fun AlarmScreen(view: AlarmBook.View, onSilence: (Alarm) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
@@ -57,14 +57,21 @@ internal fun AlarmScreen(view: AlarmBook.View, onSilence: (Alarm) -> Unit, onClo
     }
 }
 
-/** Every alarm with its Silence, or a word on where it is silenced. */
+/** A ringing alarm's Silence (or Acknowledge), in the alarm's colour; [large] as the alarm screen's head has it. */
 @Composable
-internal fun AlarmRows(view: AlarmBook.View, onSilence: (Alarm) -> Unit) {
-    for (a in view.alarms) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(alarmLine(a))
-            SilenceControl(view, a, onSilence)
-        }
+internal fun SilenceButton(alarm: Alarm, onSilence: (Alarm) -> Unit, modifier: Modifier = Modifier, large: Boolean = false) {
+    Button(
+        onClick = { onSilence(alarm) },
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.error,
+            contentColor = MaterialTheme.colorScheme.onError,
+        ),
+        modifier = if (large) modifier.heightIn(min = 88.dp) else modifier,
+    ) {
+        Text(
+            stringResource(PhoneAlarm.actionLabel(alarm)),
+            style = if (large) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.labelLarge,
+        )
     }
 }
 
@@ -78,21 +85,12 @@ internal fun AlarmRows(view: AlarmBook.View, onSilence: (Alarm) -> Unit) {
 private fun SilenceControl(view: AlarmBook.View, alarm: Alarm, onSilence: (Alarm) -> Unit, large: Boolean = false) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val hush = view.hush(alarm)
-        val action = stringResource(PhoneAlarm.actionLabel(alarm))
         val wide = if (large) Modifier.fillMaxWidth() else Modifier
         when {
-            hush == AlarmBook.Hush.NONE -> Button(
-                onClick = { onSilence(alarm) },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
-                ),
-                modifier = if (large) wide.heightIn(min = 88.dp) else wide,
-            ) {
-                Text(action, style = if (large) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.labelLarge)
-            }
+            hush == AlarmBook.Hush.NONE -> SilenceButton(alarm, onSilence, wide, large)
             alarm.action != null -> OutlinedButton(onClick = { onSilence(alarm) }, modifier = wide) {
-                Text(if (hush == AlarmBook.Hush.ASKED || hush == AlarmBook.Hush.UNSEEN) stringResource(R.string.alarm_ask_again) else action)
+                val again = hush == AlarmBook.Hush.ASKED || hush == AlarmBook.Hush.UNSEEN
+                Text(stringResource(if (again) R.string.alarm_ask_again else PhoneAlarm.actionLabel(alarm)))
             }
         }
         val says = when (hush) {

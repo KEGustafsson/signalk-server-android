@@ -16,7 +16,7 @@ import fi.pocketsk.server.ServerStatus
 
 /**
  * The home-screen widget (docs/PLAN.md §8.3): the boat's depth, speed over ground and apparent
- * wind, two cells by one, from the server's own data. The bridge's plugin sends them every 2 s
+ * wind, three cells by one, from the server's own data. The bridge's plugin sends them every 2 s
  * while [GlanceWatch] asks it to (a widget placed, the screen on), and each one is drawn as it
  * comes ([render]); a reading gone stale shows as a dash ([GlanceView]). While the server is not
  * running the widget says so in their place. A tap opens the Dock.
@@ -41,16 +41,21 @@ class BoatWidget : AppWidgetProvider() {
     companion object {
         private fun component(context: Context) = ComponentName(context, BoatWidget::class.java)
 
+        /**
+         * Android's widget service, null on a device that has no home-screen widgets (a Chromebook,
+         * some small phones). Android's own code does not say that it may be.
+         */
+        private fun manager(context: Context): AppWidgetManager? = AppWidgetManager.getInstance(context)
+
         /** Whether a boat widget is on a home screen. */
-        fun placed(context: Context): Boolean =
-            AppWidgetManager.getInstance(context).getAppWidgetIds(component(context)).isNotEmpty()
+        fun placed(context: Context): Boolean = manager(context)?.getAppWidgetIds(component(context))?.isNotEmpty() == true
 
         /**
          * Draws every boat widget from the server's state and its latest glance. Any thread: the
          * update is a call to the system, which redraws the launcher's copy.
          */
         fun render(context: Context) {
-            val manager = AppWidgetManager.getInstance(context)
+            val manager = manager(context) ?: return
             val ids = manager.getAppWidgetIds(component(context))
             if (ids.isEmpty()) return
             manager.updateAppWidget(ids, views(context, ServerStatus.state, ServerStatus.glance, System.currentTimeMillis()))
@@ -73,7 +78,7 @@ class BoatWidget : AppWidgetProvider() {
             views.setViewVisibility(R.id.widget_status, View.GONE)
             val view = glance?.let { GlanceView.of(it, now) } ?: GlanceView.EMPTY
             val dash = context.getString(R.string.widget_no_value)
-            // Bare numbers under labels that carry the units, so three columns fit in two cells.
+            // Bare numbers under labels that carry the units, so three columns fit in three cells.
             views.setTextViewText(R.id.widget_depth, view.depth ?: dash)
             views.setTextViewText(R.id.widget_sog, view.sog ?: dash)
             views.setTextViewText(R.id.widget_wind, view.windSpeed ?: dash)

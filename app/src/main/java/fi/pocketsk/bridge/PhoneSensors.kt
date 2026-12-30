@@ -18,12 +18,14 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
 import android.telephony.TelephonyManager
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.location.GnssStatusCompat
 import androidx.core.location.LocationListenerCompat
 import androidx.core.location.LocationManagerCompat
 import androidx.core.location.LocationRequestCompat
 import androidx.core.os.ExecutorCompat
+import fi.pocketsk.R
 import fi.pocketsk.bridge.BridgeProtocol.Subscription
 import fi.pocketsk.net.reporting
 
@@ -131,7 +133,16 @@ internal class PhoneSensors(context: Context, private val send: (String) -> Unit
     private var cellularHzOn = BridgeProtocol.CELLULAR_DEFAULT_HZ
     private var toldNoCellular = false
 
-    private val gnssListener = LocationListenerCompat { location -> gnss(location) }
+    private val gnssListener = object : LocationListenerCompat {
+        override fun onLocationChanged(location: Location) = gnss(location)
+
+        /** Location switched off in the phone's settings: the last position is no longer the boat's. */
+        override fun onProviderDisabled(provider: String) {
+            if (!gnssOn || Readings.SRC_GNSS !in published.values) return
+            note("gnss: location was turned off in the phone's settings: no position until it is on again")
+            clear(Readings.SRC_GNSS)
+        }
+    }
 
     private val gnssStatus = object : GnssStatusCompat.Callback() {
         override fun onSatelliteStatusChanged(status: GnssStatusCompat) {
@@ -241,7 +252,8 @@ internal class PhoneSensors(context: Context, private val send: (String) -> Unit
     /**
      * "Level now": the boat lies level and still, and the phone's present tilt becomes its
      * mounting ([Attitude.mount]), kept in [SensorPrefs] for every later start. Needs the
-     * rotation sensor running (the attitude or heading subscribed); the log says how it went.
+     * rotation sensor running (the attitude or heading subscribed). A short message on the screen
+     * says whether it worked, and the log how it went.
      */
     fun level() {
         handler.post {
@@ -249,12 +261,14 @@ internal class PhoneSensors(context: Context, private val send: (String) -> Unit
                 val r = freshRotation()
                 if (r == null) {
                     note("attitude: cannot level while the attitude is not running; it runs with the server, with attitude on in the bridge plugin's settings")
+                    Toast.makeText(app, R.string.level_not_done, Toast.LENGTH_LONG).show()
                     return@reporting
                 }
                 val down = r.downInPhone
                 sensorPrefs.level = down
                 mount = Attitude.mount(down, Math.toRadians(bowOffsetDegOn))
                 note("attitude: levelled; roll and pitch read 0 with the phone as it sits now")
+                Toast.makeText(app, R.string.level_done, Toast.LENGTH_SHORT).show()
             }
         }
     }
