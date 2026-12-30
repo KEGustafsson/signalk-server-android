@@ -81,7 +81,7 @@ internal object ResetJob {
                 ServerReset.settings(runtime.configDir, mirror, BackupJob.restoredMarker(runtime)).also {
                     // Where the data was before, too: the owner is told that the passwords are deleted,
                     // and one left on a card is a reset that failed.
-                    DataVolumes.leaveOthers(app, runtime, now = mirror, edited = true, note = log::note)
+                    DataVolumes.leaveOthers(app, runtime, now = mirror, reset = true, note = log::note)
                 }
             }
         } catch (e: IOException) {

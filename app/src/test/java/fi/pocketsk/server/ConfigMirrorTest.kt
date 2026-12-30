@@ -356,10 +356,32 @@ class ConfigMirrorTest {
     @Test
     fun aResetTakesTheEditedCopiesAsWellAndNothingElse() {
         leftWithAnEdit()
-        mirror().leave(edited = true)
+        mirror().claim()
+        // Cut short here, the next start does the rest.
+        mirror().leave()
         assertFalse(File(shown, "security.json").exists())
         assertEquals("the owner's own", File(shown, "notes.txt").readText())
         assertEquals("no record is left", emptyList<File>(), list.parentFile.listFiles().orEmpty().toList())
+    }
+
+    @Test
+    fun whatIsPutThereAfterAResetIsTheOwnersAgain() {
+        leftWithAnEdit()
+        mirror().claim()
+        write(File(shown, "security.json"), "saved users, put back")
+        mirror().leave()
+        assertEquals("saved users, put back", File(shown, "security.json").readText())
+        assertEquals("saved users, put back", File(config, "security.json").run { mirror().sync(running = false); readText() })
+    }
+
+    @Test
+    fun aResetTakesTheEditsInAPlaceNotLeftYetToo() {
+        write(File(config, "security.json"), "users")
+        mirror().sync(running = true)
+        write(File(shown, "security.json"), "edited on a computer")
+        mirror().claim()
+        mirror().leave()
+        assertFalse(File(shown, "security.json").exists())
     }
 
     @Test

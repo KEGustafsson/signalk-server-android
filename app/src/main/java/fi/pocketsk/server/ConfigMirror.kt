@@ -141,11 +141,10 @@ internal class ConfigMirror(
     /**
      * The data has gone from [root] to another place, and the copies go too: a card given away must
      * not take the server's users and the plugins' passwords along. A copy the computer changed is
-     * the owner's and stays, but in a reset the [edited] ones go as well, or an old `security.json`
-     * would bring the old users back once the place is chosen again. What no record names is not
-     * ours and stays whatever happens: the owner's own files, and a card of another phone's. In a
-     * place that is [mine] alone, the phone's shared storage, the record of an earlier version of the
-     * app ([MANIFEST]) counts too.
+     * the owner's and stays, until a reset ([claim]). What no record names is not ours and stays
+     * whatever happens: the owner's own files, and a card of another phone's. In a place that is
+     * [mine] alone, the phone's shared storage, the record of an earlier version of the app
+     * ([MANIFEST]) counts too.
      *
      * The record is set aside first ([leaving]): in its place and without the copies, the next sync
      * here would take them for files deleted on the computer, and delete the phone's. It goes with
@@ -153,13 +152,11 @@ internal class ConfigMirror(
      * time, and a reset knows of the edited ones that stayed.
      */
     @Throws(IOException::class)
-    fun leave(mine: Boolean = false, edited: Boolean = false) {
-        val earlier = File(root, MANIFEST)
-        val record = listOf(leaving, list, earlier).firstOrNull { it.isFile && (it != earlier || mine) } ?: return
-        val going = read(record)
+    fun leave(mine: Boolean = false) {
+        val going = read(record(mine) ?: return)
         write(leaving, going)
         Files.deleteIfExists(list.toPath())
-        if (mine) Files.deleteIfExists(earlier.toPath())
+        if (mine) Files.deleteIfExists(File(root, MANIFEST).toPath())
         var failed: IOException? = null
         // One that cannot be deleted does not keep the others.
         fun delete(f: File, ours: (File) -> Boolean) {
@@ -170,7 +167,7 @@ internal class ConfigMirror(
             }
         }
         for ((rel, sum) in going) {
-            delete(File(root, rel)) { if (edited) isFile(it) else digest(it) == sum }
+            delete(File(root, rel)) { digest(it) == sum }
             // A copy that was being written when the app was killed.
             delete(File(root, rel + PART), ::isFile)
         }
@@ -181,6 +178,28 @@ internal class ConfigMirror(
         val stay = going.filterKeys { isFile(File(root, it)) }
         if (stay.isEmpty()) Files.delete(leaving.toPath()) else write(leaving, stay)
     }
+
+    /**
+     * In a reset the copies the computer changed are ours too, as they are now: [leave] deletes them
+     * with the others, at the next start if it was cut short, or an old `security.json` would bring
+     * the old users back once the place is chosen again. What is put there later is the owner's.
+     */
+    @Throws(IOException::class)
+    fun claim(mine: Boolean = false) {
+        val now = read(record(mine) ?: return).mapValues { (rel, sum) ->
+            // One that cannot be read is said when it cannot be deleted.
+            try {
+                digest(File(root, rel))
+            } catch (_: IOException) {
+                null
+            } ?: sum
+        }
+        write(leaving, now)
+    }
+
+    /** What is known of the copies in a place the data has left, or is about to. */
+    private fun record(mine: Boolean): File? =
+        listOfNotNull(leaving, list, File(root, MANIFEST).takeIf { mine }).firstOrNull { it.isFile }
 
     /**
      * The settings files directly in [dir] and in its `plugin-config-data`, by their path under
