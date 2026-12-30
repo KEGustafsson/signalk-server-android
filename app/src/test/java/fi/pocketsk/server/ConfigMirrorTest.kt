@@ -368,10 +368,12 @@ class ConfigMirrorTest {
     fun whatIsPutThereAfterAResetIsTheOwnersAgain() {
         leftWithAnEdit()
         mirror().claim()
-        write(File(shown, "security.json"), "saved users, put back")
+        // Even the very file the phone copied last.
+        write(File(shown, "security.json"), "users")
+        write(File(config, "security.json"), "new users")
         mirror().leave()
-        assertEquals("saved users, put back", File(shown, "security.json").readText())
-        assertEquals("saved users, put back", File(config, "security.json").run { mirror().sync(running = false); readText() })
+        assertEquals("users", File(shown, "security.json").readText())
+        assertEquals("users", File(config, "security.json").run { mirror().sync(running = false); readText() })
     }
 
     @Test
@@ -456,6 +458,14 @@ class ConfigMirrorTest {
         // From then on it is a copy like any other.
         File(shown, "ssl-key.pem").delete()
         assertEquals(listOf("ssl-key.pem"), mirror().sync(running = false).taken)
+        // So is one that was made after all, and changed on the computer before the record said so.
+        write(File(config, "ssl-key.pem"), "key")
+        write(File(shown, "ssl-key.pem"), "changed on the computer")
+        list.appendText("-\tssl-key.pem\n${"key".byteInputStream().sha256()}\tssl-key.pem\n")
+        assertEquals(listOf("ssl-key.pem"), mirror().sync(running = true).waiting)
+        File(shown, "ssl-key.pem").delete()
+        assertEquals(listOf("ssl-key.pem"), mirror().sync(running = false).taken)
+        assertFalse(File(config, "ssl-key.pem").exists())
     }
 
     @Test

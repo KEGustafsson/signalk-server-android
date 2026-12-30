@@ -107,7 +107,8 @@ internal class ConfigMirror(
             when {
                 edited && running -> {
                     waiting += rel
-                    last?.let { next[rel] = it }
+                    // It was there, so without it from now on it is deleted.
+                    last?.let { next[rel] = it - NONE }
                 }
                 edited -> {
                     copyIn(there, here)
@@ -183,7 +184,7 @@ internal class ConfigMirror(
     fun claim(mine: Boolean = false) {
         val now = read(record(mine) ?: return).mapValues { (rel, sums) ->
             try {
-                sums + setOfNotNull(digest(File(root, rel)))
+                digest(File(root, rel))?.let(::setOf) ?: sums
             } catch (_: IOException) {
                 // Said when it cannot be deleted either.
                 sums
