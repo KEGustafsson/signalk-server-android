@@ -251,7 +251,7 @@ internal class PhoneAlarm(
             },
         )
         channel(CHANNEL, R.string.alarm_channel, R.string.alarm_channel_description, null)
-        if (Build.VERSION.SDK_INT >= ANDROID_17) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
             channel(CHANNEL_LOUD, R.string.alarm_channel_loud, R.string.alarm_channel_loud_description, sounds().firstOrNull())
         }
     }
@@ -297,7 +297,7 @@ internal class PhoneAlarm(
      * Whether [answer] is Android 17's way of saying that the app may play nothing now (see above).
      * A phone call refuses the focus as well, and there the alarm's own sound is heard.
      */
-    private fun refused(audio: AudioManager, answer: Int): Boolean = Build.VERSION.SDK_INT >= ANDROID_17 &&
+    private fun refused(audio: AudioManager, answer: Int): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN &&
         answer == AudioManager.AUDIOFOCUS_REQUEST_FAILED && audio.mode == AudioManager.MODE_NORMAL
 
     private fun stopRinging() {
@@ -334,9 +334,6 @@ internal class PhoneAlarm(
     companion object {
         private const val CHANNEL = "alarms"
         private const val CHANNEL_LOUD = "alarms-loud"
-
-        /** API level 37, written out: the first whose background sound is held back. */
-        private const val ANDROID_17 = 37
 
         /** The service's own notifications are 1 and 2. */
         private const val ID = 3
