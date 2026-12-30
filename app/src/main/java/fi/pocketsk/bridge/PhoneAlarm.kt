@@ -86,10 +86,10 @@ internal class PhoneAlarm(
         show(book.clear())
     }
 
-    /** Where Android gave the alarm no sound of the app's own: asks for it again, or has the notification ring anew. */
+    /** Asks Android again whether the app may play, and has a notification that rings do so anew ([AlarmNotice]). */
     private val again = Runnable {
         val rang = notice.rings
-        startSound()
+        sound()
         if (rang || notice.rings) {
             notice.gone()
             notify(shown, alert = false)
@@ -133,8 +133,8 @@ internal class PhoneAlarm(
 
     /**
      * A screen of the app is in front, and a permission may have been granted (notifications,
-     * full-screen alarms): an alarm that had no sound of the app's own may have it now, and one that
-     * could not be shown is posted, as if it had just begun.
+     * full-screen alarms): the app may play an alarm it could not play before, and one that could not
+     * be shown is posted, as if it had just begun.
      */
     fun refresh() = handler.post {
         if (handler.hasCallbacks(again)) again.run()
@@ -279,7 +279,7 @@ internal class PhoneAlarm(
         if (app.getSystemService(AudioManager::class.java)?.getStreamVolume(AudioManager.STREAM_ALARM) == 0) {
             note("alarm: the phone's alarm volume is at 0: the alarm vibrates but is not heard")
         }
-        startSound()
+        sound()
         if (notice.rings) {
             note("alarm: Android gives the app no sound until it is opened, so the notification rings in its place")
         } else if (player == null) {
@@ -302,32 +302,33 @@ internal class PhoneAlarm(
 
     /**
      * The app's own sound, or the notification's where Android 17 says, by refusing the focus, that
-     * the app may play none: then it is asked for again later.
+     * the app may play nothing now. That can change either way, so it is asked again later.
      */
-    private fun startSound() {
-        stopSound()
+    private fun sound() {
+        handler.removeCallbacks(again)
+        val mayRefuse = Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN
         val audio = app.getSystemService(AudioManager::class.java)
         if (audio != null) {
             val ask = focus ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(attributes).build()
             focus = ask
             reporting({}) {
-                val refused = audio.requestAudioFocus(ask) == AudioManager.AUDIOFOCUS_REQUEST_FAILED &&
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN
-                notice.answered(refused, inCall = audio.mode != AudioManager.MODE_NORMAL, shows = mayNotify())
-                if (refused) handler.postDelayed(again, AlarmNotice.AGAIN_MS)
+                val refused = audio.requestAudioFocus(ask) == AudioManager.AUDIOFOCUS_REQUEST_FAILED && mayRefuse
+                if (notice.answered(refused, inCall = audio.mode != AudioManager.MODE_NORMAL, shows = mayNotify())) hush()
             }
         }
-        if (!notice.rings) player = sounds().firstNotNullOfOrNull(::play)
+        if (notice.rings) hush() else if (player == null) player = sounds().firstNotNullOfOrNull(::play)
+        if (mayRefuse) handler.postDelayed(again, AlarmNotice.AGAIN_MS)
     }
 
-    private fun stopSound() {
-        handler.removeCallbacks(again)
+    /** Ends the app's own sound. */
+    private fun hush() {
         player?.let { p -> reporting({}) { p.stop() }; p.release() }
         player = null
     }
 
     private fun stopRinging() {
-        stopSound()
+        handler.removeCallbacks(again)
+        hush()
         notice.quiet()
         vibrator?.let { v -> reporting({}) { v.cancel() } }
         vibrator = null

@@ -65,4 +65,17 @@ class AlarmNoticeTest {
         refused(shows = false)
         assertFalse("one not shown cannot ring", notice.rings)
     }
+
+    @Test
+    fun theAppsSoundBeginsAnewOnlyWhenItWasNotHeard() {
+        fun allowed() = notice.answered(refused = false, inCall = false, shows = true)
+        assertFalse(allowed())
+        assertFalse("heard all along", allowed())
+        refused()
+        assertTrue("its screen was closed and opened again", allowed())
+        assertFalse(allowed())
+        refused(inCall = true)
+        notice.quiet()
+        assertFalse("another alarm begins with its own", allowed())
+    }
 }

@@ -47,6 +47,12 @@ class AlarmActivity : ComponentActivity() {
         ServerStatus.observe(observer)
     }
 
+    override fun onResume() {
+        super.onResume()
+        // With a screen in front Android 17 lets the app play the alarm itself, and its service be heard on once it is gone.
+        SignalKService.permissionsChanged(this)
+    }
+
     override fun onDestroy() {
         ServerStatus.detach(observer)
         super.onDestroy()
