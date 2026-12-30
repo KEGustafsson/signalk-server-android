@@ -73,12 +73,11 @@ internal class ConfigMirror(
         }
         Files.createDirectories(root.toPath())
         Files.createDirectories(File(root, DataStore.PLUGIN_DATA).toPath())
-        sweep(configDir)
-        sweep(File(configDir, DataStore.PLUGIN_DATA))
-        sweep(root)
-        sweep(File(root, DataStore.PLUGIN_DATA))
+        for (half in halves(configDir) + halves(root)) Files.delete(half.toPath())
         // A copy gone is a file deleted; all of them gone, and the README with them, is a folder emptied.
         val known = read(if (list.isFile) list else File(root, MANIFEST)).takeIf { all -> File(root, README).isFile || all.keys.any { File(root, it).isFile } }.orEmpty()
+        // A place on record from the first write on, half a copy included ([leave]).
+        if (!list.isFile) write(list, known)
         val next = sortedMapOf<String, Set<String>>()
         val taken = mutableListOf<String>()
         val waiting = mutableListOf<String>()
@@ -165,11 +164,8 @@ internal class ConfigMirror(
                 failed = failed ?: e
             }
         }
-        for ((rel, sums) in going) {
-            delete(File(root, rel)) { digest(it) in sums }
-            // A copy that was being written when the app was killed.
-            delete(File(root, rel + PART), ::isFile)
-        }
+        for ((rel, sums) in going) delete(File(root, rel)) { digest(it) in sums }
+        for (half in halves(root)) delete(half) { true }
         delete(File(root, README)) { it.isFile && it.readText() == readme }
         failed?.let { throw it }
         // The card is out, and the copies on it with it; a folder thrown away has none left.
@@ -256,10 +252,9 @@ internal class ConfigMirror(
         return sum
     }
 
-    /** Half a copy left by a process killed in [copyIn] or [copyOut]. */
-    private fun sweep(dir: File) {
-        for (f in dir.listFiles().orEmpty()) if (f.name.endsWith(PART) && f.isFile) Files.delete(f.toPath())
-    }
+    /** The copies in [dir] left half written by a process killed in [copyIn] or [copyOut]. */
+    private fun halves(dir: File): List<File> =
+        listOf(dir, File(dir, DataStore.PLUGIN_DATA)).flatMap { it.listFiles().orEmpty().filter { f -> f.name.endsWith(PART) && isFile(f) } }
 
     private fun tooBig(f: File): Boolean = f.isFile && f.length() > MAX_BYTES
 

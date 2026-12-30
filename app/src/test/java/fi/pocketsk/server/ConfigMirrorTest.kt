@@ -398,11 +398,19 @@ class ConfigMirrorTest {
 
     @Test
     fun aCopyHalfWrittenWhenTheAppWasKilledGoesToo() {
+        // The very first one, with no copy made yet.
         write(File(config, "security.json"), "users")
-        mirror().sync(running = true)
-        write(File(shown, "security.json.pocketsk-part"), "use")
+        write(File(shown, "security.json/in the way"), "")
+        write(File(config, "settings.json"), "settings")
+        val inTheWay = File(shown, "settings.json.pocketsk-part")
+        write(File(inTheWay, "x"), "")
+        assertThrows(IOException::class.java) { mirror().sync(running = true) }
+        inTheWay.deleteRecursively()
+        write(inTheWay, "sett")
+        write(File(shown, "plugin-config-data/mqtt.json.pocketsk-part"), "pass")
         mirror().leave()
-        assertEquals(emptyList<String>(), shown.walk().filter { it.isFile }.map { it.name }.toList())
+        assertEquals(listOf("in the way"), shown.walk().filter { it.isFile }.map { it.name }.toList())
+        assertEquals("no record is left", emptyList<File>(), list.parentFile.listFiles().orEmpty().toList())
     }
 
     /** A first sync to [shown] that ends after the copy of `security.json`, as when the app is killed. */
