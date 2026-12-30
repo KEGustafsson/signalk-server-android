@@ -291,7 +291,11 @@ class BridgeProtocolTest {
             BridgeProtocol.parse(line),
         )
         assertEquals(Incoming.Alarms(emptyList()), BridgeProtocol.parse("""{"t":"alarms","list":[]}"""))
-        val named = listOf("navigation.closestApproach.urn:mrn:imo:mmsi:230099999", "environment.inside.fridge 1.temperature", "environment.inside.jääkaappi.temperature", "AIS Heading lost/invalid")
+        // The last has a character that only Android's \p{Cntrl} takes for a control, and the plugin sends.
+        val named = listOf(
+            "navigation.closestApproach.urn:mrn:imo:mmsi:230099999", "environment.inside.fridge 1.temperature",
+            "environment.inside.jääkaappi.temperature", "AIS Heading lost/invalid", "environment.inside.fridge\u0085.temperature",
+        )
         for (path in named.map { "notifications.$it" }) {
             assertEquals(
                 Incoming.Alarms(listOf(BridgeProtocol.Alarm(path, path, "alarm", "", sound = true, action = null))),

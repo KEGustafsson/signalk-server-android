@@ -124,11 +124,14 @@ internal class PhoneAlarm(
         show(book.view())
     }
 
-    /** The alarm was swiped from the shade, as Android 14 and later allow: while it rings it is shown again, with its Silence. */
+    /**
+     * The alarm was swiped from the shade, as Android 14 and later allow: while it rings it is shown
+     * again, with its Silence. A quiet one stays away until it has something else to say.
+     */
     fun swiped() = handler.post {
-        if (!notice.isShown) return@post
+        if (!shown.ring) return@post
         notice.gone()
-        if (shown.ring) notify(shown, alert = false)
+        notify(shown, alert = false)
     }
 
     /**
@@ -138,7 +141,7 @@ internal class PhoneAlarm(
      */
     fun refresh() = handler.post {
         if (handler.hasCallbacks(again)) again.run()
-        if (!notice.isShown) notify(shown, alert = shown.ring)
+        if (!notice.isPosted) notify(shown, alert = shown.ring)
     }
 
     /** The boat's main server at [url] is followed, or none ([AlarmBook.follow]). */
@@ -302,18 +305,23 @@ internal class PhoneAlarm(
 
     /**
      * The app's own sound, or the notification's where Android 17 says, by refusing the focus, that
-     * the app may play nothing now. That can change either way, so it is asked again later.
+     * the app may play nothing now. That can change either way, so it is asked again later. A focus
+     * that may come later is good enough: a phone call puts it off then, and does not refuse it.
      */
     private fun sound() {
         handler.removeCallbacks(again)
         val mayRefuse = Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN
         val audio = app.getSystemService(AudioManager::class.java)
         if (audio != null) {
-            val ask = focus ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(attributes).build()
+            val ask = focus ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                .setAudioAttributes(attributes)
+                .setAcceptsDelayedFocusGain(true)
+                .setOnAudioFocusChangeListener({}, handler)
+                .build()
             focus = ask
             reporting({}) {
                 val refused = audio.requestAudioFocus(ask) == AudioManager.AUDIOFOCUS_REQUEST_FAILED && mayRefuse
-                if (notice.answered(refused, inCall = audio.mode != AudioManager.MODE_NORMAL, shows = mayNotify())) hush()
+                if (notice.answered(refused, shows = mayNotify())) hush()
             }
         }
         if (notice.rings) hush() else if (player == null) player = sounds().firstNotNullOfOrNull(::play)

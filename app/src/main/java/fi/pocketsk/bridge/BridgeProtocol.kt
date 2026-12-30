@@ -192,8 +192,8 @@ internal object BridgeProtocol {
      * closest-approach alarm (`notifications.navigation.closestApproach.urn:mrn:imo:mmsi:230099999`),
      * a sensor's own name, spaces and all.
      */
-    private val ALARM_ID = Regex("^[^\\p{Cntrl}]{1,256}$")
-    private val NOTIFICATION_PATH = Regex("^notifications(\\.[^.\\p{Cntrl}]+)+$")
+    private val ALARM_ID = Regex("^[^\\u0000-\\u001f\\u007f]{1,256}$")
+    private val NOTIFICATION_PATH = Regex("^notifications(\\.[^.\\u0000-\\u001f\\u007f]+)+$")
 
     /**
      * One of the boat's alarms, a Signal K notification: [id] to silence it by, its [path], its

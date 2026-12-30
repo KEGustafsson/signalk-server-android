@@ -32,21 +32,21 @@ internal class AlarmNotice {
     /** Whether the app was let play when it last asked. */
     private var allowed = true
 
-    /** What it says, as far as that decides whether it is posted again; null while none is shown. */
+    /** What it says, as far as that decides whether it is posted again; null while there is none. */
     private var said: List<Any?>? = null
 
-    val isShown: Boolean get() = said != null
+    /** Whether it has been posted; one the owner has swiped away since counts, until it is [gone]. */
+    val isPosted: Boolean get() = said != null
 
     /**
-     * Android's answer to the app asking whether it may play, which it [refused] or not. A phone
-     * call refuses it as well, and there the app's own sound is heard, unless the notification rang
-     * before it. One that may not be shown ([shows]) cannot ring. True when the app's sound has to
+     * Android's answer to the app asking whether it may play, which it [refused] or not. A
+     * notification that may not be shown ([shows]) cannot ring. True when the app's sound has to
      * begin anew: it may play again, and what it played in between was not heard.
      */
-    fun answered(refused: Boolean, inCall: Boolean, shows: Boolean): Boolean {
+    fun answered(refused: Boolean, shows: Boolean): Boolean {
         val anew = !refused && !allowed
         allowed = !refused
-        rings = refused && shows && (rings || !inCall)
+        rings = refused && shows
         return anew
     }
 
@@ -65,12 +65,12 @@ internal class AlarmNotice {
             listOf(head.id, head.state, head.message, head.action, view.alarms.size, view.ring, head.id in view.quiet)
         }
         if (says == said && !begins) return Step.NOTHING
-        val soon = rings && isShown && !begins
+        val soon = rings && isPosted && !begins
         said = says
         return if (soon) Step.SOON else Step.POST
     }
 
-    /** None is shown any more, or the one shown is to be posted anew. */
+    /** There is none any more, or the one there is has to be posted anew. */
     fun gone() {
         said = null
     }

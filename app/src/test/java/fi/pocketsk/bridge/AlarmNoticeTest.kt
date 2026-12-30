@@ -15,7 +15,8 @@ class AlarmNoticeTest {
     private val fire = Alarm("f", "notifications.fire", "emergency", "Fire", sound = true, action = Alarm.ACKNOWLEDGE)
 
     private fun step(vararg alarms: Alarm, begins: Boolean = false) = notice.step(book.update(alarms.toList()), begins)
-    private fun refused(inCall: Boolean = false, shows: Boolean = true) = notice.answered(refused = true, inCall = inCall, shows = shows)
+    private fun refused(shows: Boolean = true) = notice.answered(refused = true, shows = shows)
+    private fun allowed() = notice.answered(refused = false, shows = true)
 
     @Test
     fun aSilentOneIsPostedForWhateverElseItSays() {
@@ -36,7 +37,7 @@ class AlarmNoticeTest {
         assertEquals(Step.NOTHING, step(further, fire))
         // When it rings anew, and after a swipe.
         notice.gone()
-        assertFalse(notice.isShown)
+        assertFalse(notice.isPosted)
         assertEquals(Step.POST, step(further, fire))
     }
 
@@ -52,15 +53,11 @@ class AlarmNoticeTest {
 
     @Test
     fun itRingsOnlyWhereTheAppMayNot() {
-        notice.answered(refused = false, inCall = false, shows = true)
+        allowed()
         assertFalse(notice.rings)
-        refused(inCall = true)
-        assertFalse("a phone call refuses every app", notice.rings)
         refused()
-        assertTrue("and after it only this one", notice.rings)
-        refused(inCall = true)
-        assertTrue("which rings on through the next", notice.rings)
-        notice.answered(refused = false, inCall = false, shows = true)
+        assertTrue(notice.rings)
+        allowed()
         assertFalse("the app was opened, and plays its own", notice.rings)
         refused(shows = false)
         assertFalse("one not shown cannot ring", notice.rings)
@@ -68,13 +65,12 @@ class AlarmNoticeTest {
 
     @Test
     fun theAppsSoundBeginsAnewOnlyWhenItWasNotHeard() {
-        fun allowed() = notice.answered(refused = false, inCall = false, shows = true)
         assertFalse(allowed())
         assertFalse("heard all along", allowed())
         refused()
         assertTrue("its screen was closed and opened again", allowed())
         assertFalse(allowed())
-        refused(inCall = true)
+        refused()
         notice.quiet()
         assertFalse("another alarm begins with its own", allowed())
     }
