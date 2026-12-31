@@ -31,4 +31,12 @@ internal object LocalNetwork {
      * refused, whatever it listens on. [allowed] is null where Android does not ask for it.
      */
     fun letsIn(lan: Boolean, allowed: Boolean?): Boolean = lan && allowed != false
+
+    /**
+     * Whether to look for other servers on the network: not before the permission is given.
+     * Without it Android 17 answers a search with its own device picker, over the app. That pauses
+     * the app, which ends the search and with it the picker, and brings the app back to search
+     * again: a flicker without end, on the first page of a new install. [allowed] as above.
+     */
+    fun maySearch(allowed: Boolean?): Boolean = allowed != false
 }

@@ -23,6 +23,13 @@ class LocalNetworkTest {
     }
 
     @Test
+    fun aSearchWaitsForThePermission() {
+        assertFalse("Android 17 would open its device picker over the app", LocalNetwork.maySearch(allowed = false))
+        assertTrue(LocalNetwork.maySearch(allowed = true))
+        assertTrue("before Android 17", LocalNetwork.maySearch(allowed = null))
+    }
+
+    @Test
     fun refusedNobodyElseIsLetIn() {
         assertTrue(LocalNetwork.letsIn(lan = true, allowed = true))
         assertFalse(LocalNetwork.letsIn(lan = true, allowed = false))
