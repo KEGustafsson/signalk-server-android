@@ -505,6 +505,8 @@ class MainActivity : ComponentActivity() {
      */
     private fun findServers() {
         model.satelliteFound = emptyList()
+        // Given later, the permission brings the screen back to the front, and with it this search.
+        if (!LocalNetwork.maySearch(model.permissions.localNetwork)) return
         try {
             discovery.start(
                 onFound = { found ->
@@ -515,7 +517,7 @@ class MainActivity : ComponentActivity() {
                 onDone = {},
             )
         } catch (_: SecurityException) {
-            // Android 17 without Nearby devices finds nothing; the card's address field still works.
+            // Refused all the same: nothing is found, and the page's address field still works.
         }
     }
 
